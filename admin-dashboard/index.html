@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zoddir Admin Panel</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body class="bg-[#0F172A] text-slate-100 min-h-screen font-sans">
 
@@ -27,7 +29,7 @@
     <div class="flex flex-wrap justify-between items-center gap-3 bg-slate-900 p-4 rounded-2xl border border-slate-800">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-[#0F172A] border border-[#00D2B8] flex items-center justify-center font-black text-xl text-[#00D2B8]">Z</div>
-        <div><h1 class="text-lg font-extrabold">Zoddir Control Center</h1><p class="text-[11px] text-[#A3E635]">● Live Connected</p></div>
+        <div><h1 class="text-lg font-extrabold">Zoddir 64-District Control Center</h1><p class="text-[11px] text-[#A3E635]">● Live Connected</p></div>
       </div>
       <div class="flex gap-2">
         <button onclick="loadDashboard()" class="bg-slate-800 px-3.5 py-2 rounded-xl text-xs font-bold">🔄 রিফ্রেশ</button>
@@ -43,50 +45,80 @@
     </div>
 
     <div class="flex overflow-x-auto gap-2 pb-1">
-      <button onclick="showTab('RIDES')" id="t_RIDES" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap">🗺️ লাইভ রাইডস</button>
-      <button onclick="showTab('SURGE')" id="t_SURGE" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚡ Surge ও Peak Hour</button>
-      <button onclick="showTab('SUPPORT')" id="t_SUPPORT" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💬 Support চ্যাট</button>
-      <button onclick="showTab('DRIVERS')" id="t_DRIVERS" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🪪 ড্রাইভার (Go/Prem/XL)</button>
-      <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📅 Monthly Rentals</button>
-      <button onclick="showTab('RIDERS')" id="t_RIDERS" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">👥 যাত্রী</button>
-      <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚙️ ভাড়া ও প্রমো</button>
-      <button onclick="showTab('WITHDRAWS')" id="t_WITHDRAWS" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💸 উইথড্র ও বকেয়া</button>
-      <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📄 সেটিংস ও রেফারেল</button>
+      <button onclick="showTab('RIDES')" id="t_RIDES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap">🗺️ লাইভ রাইডস</button>
+      <button onclick="showTab('DISTRICTS')" id="t_DISTRICTS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🇧🇩 ৬৪ জেলা ও লাইভ ম্যাপ</button>
+      <button onclick="showTab('SURGE')" id="t_SURGE" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚡ Surge ও Peak Hours</button>
+      <button onclick="showTab('SUPPORT')" id="t_SUPPORT" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💬 Support চ্যাট</button>
+      <button onclick="showTab('DRIVERS')" id="t_DRIVERS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🪪 ড্রাইভার</button>
+      <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📅 Monthly Rentals</button>
+      <button onclick="showTab('RIDERS')" id="t_RIDERS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">👥 যাত্রী</button>
+      <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚙️ Local ও Intercity ভাড়া</button>
+      <button onclick="showTab('WITHDRAWS')" id="t_WITHDRAWS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💸 উইথড্র</button>
+      <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📄 সেটিংস</button>
     </div>
 
     <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs"></div>
 
-    <div id="sec_SURGE" class="tabSec hidden space-y-4">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
-        <h2 class="font-extrabold text-[#A3E635] text-sm">🔥 Peak Hour Boost (ম্যাপ ক্লাউড ছাড়া নির্দিষ্ট সময়ে ভাড়া বাড়ানো)</h2>
-        <div class="flex flex-wrap gap-3 items-center">
-          <label class="flex items-center gap-2 font-bold text-[#00D2B8]"><input type="checkbox" id="pk_en" class="w-4 h-4" /> Peak Hour চালু</label>
-          <input id="pk_start" placeholder="08:00" class="w-24 p-2 rounded bg-slate-800 border border-slate-700" /> থেকে
-          <input id="pk_end" placeholder="11:00" class="w-24 p-2 rounded bg-slate-800 border border-slate-700" />
-          Multiplier: <input id="pk_mult" placeholder="1.25" class="w-20 p-2 rounded bg-slate-800 border border-slate-700" /> x
-          <button onclick="savePeakHour()" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-4 py-2 rounded-xl">সেভ</button>
+    <!-- ৬৪ জেলা ইন্টারসিটি জিওফেন্স + লাইভ অনলাইন ড্রাইভার ম্যাপ -->
+    <div id="sec_DISTRICTS" class="tabSec hidden space-y-4">
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <h2 class="font-extrabold text-[#00D2B8]">🇧🇩 ৬৪ জেলা Local/Intercity রেডিয়াস ও লাইভ ড্রাইভার ম্যাপ</h2>
+          <span id="onlineDriversBadge" class="px-3 py-1 rounded-xl bg-[#A3E635]/20 text-[#A3E635] text-xs font-extrabold">অনলাইন ড্রাইভার: 0</span>
         </div>
+        <div id="bdMap" class="w-full h-80 rounded-2xl border border-slate-700 z-10"></div>
+        <div id="onlineDriversList" class="flex flex-wrap gap-2 text-xs"></div>
       </div>
 
       <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
-        <h2 class="font-extrabold text-[#00D2B8] text-sm">☁️ এরিয়া Surge Zone তৈরি (ড্রাইভার ম্যাপে ক্লাউড দেখাবে)</h2>
+        <div class="flex flex-wrap gap-2">
+          <select id="divFilter" onchange="renderDistricts()" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
+            <option value="">সব বিভাগ (৬৪ জেলা)</option>
+            <option>ঢাকা বিভাগ</option><option>চট্টগ্রাম বিভাগ</option><option>রাজশাহী বিভাগ</option>
+            <option>খুলনা বিভাগ</option><option>সিলেট বিভাগ</option><option>রংপুর বিভাগ</option>
+            <option>বরিশাল বিভাগ</option><option>ময়মনসিংহ বিভাগ</option>
+          </select>
+          <input id="distSearch" oninput="renderDistricts()" placeholder="জেলার নাম লিখুন..." class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        </div>
+        <div id="districtsList" class="space-y-2 max-h-[500px] overflow-y-auto"></div>
+      </div>
+    </div>
+
+    <!-- SURGE & MULTIPLE PEAK HOURS -->
+    <div id="sec_SURGE" class="tabSec hidden space-y-4">
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
+        <h2 class="font-extrabold text-[#A3E635] text-sm">🔥 একাধিক Peak Hour Boost যোগ করুন (কোনো ম্যাপ ক্লাউড ছাড়া)</h2>
+        <div class="grid md:grid-cols-5 gap-2">
+          <input id="pk_title" placeholder="নাম (Morning Rush)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="pk_st" placeholder="শুরু (08:00)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="pk_et" placeholder="শেষ (11:00)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="pk_m" placeholder="Multiplier (1.25)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <button onclick="addPeakHour()" class="bg-[#A3E635] text-[#0F172A] font-extrabold rounded-xl py-2.5">+ যোগ করুন</button>
+        </div>
+        <div id="peakList" class="space-y-1.5"></div>
+      </div>
+
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
+        <h2 class="font-extrabold text-[#00D2B8] text-sm">☁️ আনলিমিটেড Surge Zone তৈরি (বসুন্ধরা, এয়ারপোর্ট ও যেকোনো এরিয়া)</h2>
         <div class="flex flex-wrap gap-2">
           <button onclick="presetArea('Mirpur',23.8069,90.3687)" class="bg-slate-800 px-3 py-1.5 rounded-lg">Mirpur</button>
           <button onclick="presetArea('Uttara',23.8759,90.3795)" class="bg-slate-800 px-3 py-1.5 rounded-lg">Uttara</button>
+          <button onclick="presetArea('Airport (DAC)',23.8433,90.3978)" class="bg-slate-800 px-3 py-1.5 rounded-lg">✈️ Airport</button>
+          <button onclick="presetArea('Bashundhara R/A',23.8191,90.4526)" class="bg-slate-800 px-3 py-1.5 rounded-lg">🏘️ Bashundhara</button>
           <button onclick="presetArea('Gulshan',23.7946,90.4143)" class="bg-slate-800 px-3 py-1.5 rounded-lg">Gulshan</button>
           <button onclick="presetArea('Dhanmondi',23.7461,90.3742)" class="bg-slate-800 px-3 py-1.5 rounded-lg">Dhanmondi</button>
           <button onclick="presetArea('Motijheel',23.7330,90.4172)" class="bg-slate-800 px-3 py-1.5 rounded-lg">Motijheel</button>
           <span id="areaOnlineBadge" class="px-3 py-1.5 rounded-lg bg-[#00D2B8]/20 text-[#00D2B8] font-bold"></span>
         </div>
         <div class="grid md:grid-cols-4 gap-2">
-          <input id="sz_name" placeholder="এরিয়া নাম (Mirpur)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="sz_lat" placeholder="Latitude (23.8069)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="sz_lng" placeholder="Longitude (90.3687)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_name" placeholder="কাস্টম এরিয়া নাম" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_lat" placeholder="Latitude" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_lng" placeholder="Longitude" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <div class="flex gap-1"><input id="sz_st" value="00:00" class="w-1/2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /><input id="sz_et" value="23:59" class="w-1/2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
-          <input id="sz_r1" value="5" placeholder="প্রথম দূরত্ব (5 km)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="sz_m1" value="1.3" placeholder="১ম গুন (1.3x)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="sz_r2" value="10" placeholder="২য় দূরত্ব (10 km)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="sz_m2" value="1.15" placeholder="২য় গুন (1.15x)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_r1" value="2" placeholder="Inner KM (2)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_m1" value="1.3" placeholder="1.3x" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_r2" value="5" placeholder="Outer KM (5)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="sz_m2" value="1.15" placeholder="1.15x" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
         </div>
         <button onclick="createSurge()" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-5 py-2.5 rounded-xl">Surge Zone চালু করুন</button>
         <div id="surgeList" class="space-y-2 pt-2"></div>
@@ -99,19 +131,20 @@
     <div id="sec_RIDERS" class="tabSec hidden bg-slate-900 p-4 rounded-2xl border border-slate-800 grid md:grid-cols-2 gap-2"></div>
 
     <div id="sec_RATES" class="tabSec hidden space-y-4">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800"><h2 class="font-extrabold text-[#A3E635] mb-3">⚙️ ভাড়া ও কমিশন</h2><div id="ratesList" class="grid md:grid-cols-5 gap-3"></div></div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800"><h2 class="font-extrabold text-[#00D2B8] mb-3">🚕 Local ভাড়া ও কমিশন</h2><div id="localRatesList" class="grid md:grid-cols-5 gap-3"></div></div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800"><h2 class="font-extrabold text-[#A3E635] mb-3">🛣️ Intercity ভাড়া ও কমিশন (রেডিয়াস পার হলে)</h2><div id="icRatesList" class="grid md:grid-cols-4 gap-3"></div></div>
       <div class="grid md:grid-cols-2 gap-4">
         <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
           <h2 class="font-extrabold text-[#00D2B8]">🎟️ যাত্রী প্রমো</h2>
           <input id="pCode" placeholder="কোড (ZODDIR50)" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
-          <div class="flex gap-2"><select id="pType" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm"><option value="FIXED">Fixed (৳)</option><option value="PERCENT">Percent (%)</option></select><input id="pVal" type="number" placeholder="ছাড় (50)" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
+          <div class="flex gap-2"><select id="pType" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm"><option value="FIXED">Fixed (৳)</option><option value="PERCENT">Percent (%)</option></select><input id="pVal" type="number" placeholder="ছাড়" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
           <button onclick="createPromo()" class="w-full bg-[#00D2B8] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">প্রমো চালু করুন</button>
           <div id="promosList" class="space-y-1.5 text-xs"></div>
         </div>
         <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
           <h2 class="font-extrabold text-[#A3E635]">🏆 ড্রাইভার বোনাস (Quest)</h2>
           <input id="qTitle" placeholder="টাইটেল" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
-          <div class="flex gap-2"><input id="qTrips" type="number" placeholder="ট্রিপ (10)" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /><input id="qBonus" type="number" placeholder="বোনাস (300)" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
+          <div class="flex gap-2"><input id="qTrips" type="number" placeholder="ট্রিপ" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /><input id="qBonus" type="number" placeholder="বোনাস" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
           <button onclick="createQuest()" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">অফার চালু করুন</button>
           <div id="questsList" class="space-y-1.5 text-xs"></div>
         </div>
@@ -125,20 +158,21 @@
 
     <div id="sec_SETTINGS" class="tabSec hidden bg-slate-900 p-5 rounded-2xl border border-slate-800 space-y-5">
       <div>
-        <h2 class="font-extrabold text-[#00D2B8] text-base mb-2">💳 যাত্রী অ্যাপে পেমেন্ট মেথড ON / OFF</h2>
-        <div class="flex flex-wrap gap-5 bg-slate-800 p-4 rounded-xl border border-slate-700 text-sm">
-          <label class="flex items-center gap-2 font-bold text-[#00D2B8]"><input type="checkbox" id="en_bkash" class="w-4 h-4" /> bKash চালু</label>
-          <label class="flex items-center gap-2 font-bold text-[#F37021]"><input type="checkbox" id="en_nagad" class="w-4 h-4" /> Nagad চালু</label>
-          <label class="flex items-center gap-2 font-bold text-[#A3E635]"><input type="checkbox" id="en_card" class="w-4 h-4" /> Card চালু</label>
+        <h2 class="font-extrabold text-[#00D2B8] text-base mb-2">💳 পেমেন্ট মেথড ON/OFF ও 📞 অ্যাডমিন সাপোর্ট কল নম্বর</h2>
+        <div class="flex flex-wrap gap-5 bg-slate-800 p-4 rounded-xl border border-slate-700 text-sm items-center">
+          <label class="flex items-center gap-2 font-bold text-[#00D2B8]"><input type="checkbox" id="en_bkash" class="w-4 h-4" /> bKash</label>
+          <label class="flex items-center gap-2 font-bold text-[#F37021]"><input type="checkbox" id="en_nagad" class="w-4 h-4" /> Nagad</label>
+          <label class="flex items-center gap-2 font-bold text-[#A3E635]"><input type="checkbox" id="en_card" class="w-4 h-4" /> Card</label>
+          <div class="flex items-center gap-2 text-xs">📞 Call Admin নম্বর: <input id="set_sup_phone" class="p-2 rounded-lg bg-slate-900 border border-slate-700" /></div>
         </div>
       </div>
 
       <div>
-        <h2 class="font-extrabold text-[#A3E635] text-base mb-2">🎁 ড্রাইভার রেফারেল প্রোগ্রাম সেটিংস</h2>
+        <h2 class="font-extrabold text-[#A3E635] text-base mb-2">🎁 ড্রাইভার রেফারেল প্রোগ্রাম</h2>
         <div class="grid md:grid-cols-3 gap-3 text-xs">
-          <div><label class="text-slate-400">বোনাস টাকা (BDT)</label><input id="ref_bonus" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
-          <div><label class="text-slate-400">টার্গেট ট্রিপ (যেমন: 15)</label><input id="ref_trips" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
-          <div><label class="text-slate-400">সময়সীমা (কত দিন: 30)</label><input id="ref_days" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
+          <div><label class="text-slate-400">বোনাস (BDT)</label><input id="ref_bonus" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
+          <div><label class="text-slate-400">টার্গেট ট্রিপ</label><input id="ref_trips" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
+          <div><label class="text-slate-400">সময়সীমা (দিন)</label><input id="ref_days" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
         </div>
       </div>
 
@@ -180,14 +214,77 @@
 <script>
   const API = 'https://uber-bd-platform.onrender.com';
   let token = localStorage.getItem('admin_token') || '';
+  let allDistricts = [], bdMap = null, mapLayer = null;
   if (token) loadDashboard();
 
   function showTab(k) {
     document.querySelectorAll('.tabSec').forEach(el => el.classList.add('hidden'));
     document.getElementById(`sec_${k}`).classList.remove('hidden');
-    document.querySelectorAll('.tabBtn').forEach(b => b.className = 'tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap');
-    document.getElementById(`t_${k}`).className = 'tabBtn px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap';
+    document.querySelectorAll('.tabBtn').forEach(b => b.className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap');
+    document.getElementById(`t_${k}`).className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap';
     if (k === 'SUPPORT') loadSupport();
+    if (k === 'DISTRICTS') { setTimeout(() => { initBdMap(); loadOnlineDrivers(); }, 150); }
+  }
+
+  function initBdMap() {
+    if (!bdMap) {
+      bdMap = L.map('bdMap').setView([23.78, 90.40], 7);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(bdMap);
+      mapLayer = L.layerGroup().addTo(bdMap);
+    }
+    bdMap.invalidateSize();
+    drawDistrictsOnMap();
+  }
+
+  function drawDistrictsOnMap() {
+    if (!mapLayer) return;
+    mapLayer.clearLayers();
+    allDistricts.forEach(d => {
+      const col = d.tier.includes('মেগা') ? '#f97316' : d.tier.includes('বড়') ? '#00D2B8' : '#3b82f6';
+      L.circle([d.center_lat, d.center_lng], { radius: Number(d.radius_km) * 1000, color: col, fillOpacity: 0.18, weight: 1.5 })
+        .bindPopup(`<b>${d.name_bn} (${d.name_en})</b><br/>Tier: ${d.tier}<br/>Radius: ${d.radius_km} km<br/>${d.coverage}`).addTo(mapLayer);
+    });
+  }
+
+  async function loadOnlineDrivers() {
+    const res = await fetch(`${API}/api/admin/online-drivers`, { headers: { Authorization: `Bearer ${token}` } });
+    const d = await res.json();
+    const list = d.drivers || [];
+    document.getElementById('onlineDriversBadge').innerText = `অনলাইন ড্রাইভার: ${list.length} জন`;
+    document.getElementById('onlineDriversList').innerHTML = list.map(dr => `<span class="bg-slate-800 px-2.5 py-1 rounded-lg border border-[#00D2B8]/40">🟢 ${dr.name} (${dr.vehicle_type})</span>`).join('') || '<span class="text-slate-500">কোনো ড্রাইভার অনলাইনে নেই</span>';
+    if (mapLayer) list.forEach(dr => L.circleMarker([dr.lat, dr.lng], { radius: 6, color: '#A3E635', fillColor: '#0F172A', fillOpacity: 1 }).bindPopup(`🚕 ${dr.name} (${dr.vehicle_type})`).addTo(mapLayer));
+  }
+
+  function renderDistricts() {
+    const divF = document.getElementById('divFilter').value;
+    const q = document.getElementById('distSearch').value.trim().toLowerCase();
+    const list = allDistricts.filter(d => (!divF || d.division === divF) && (!q || d.name_en.toLowerCase().includes(q) || d.name_bn.includes(q)));
+    document.getElementById('districtsList').innerHTML = list.map(d => `
+      <div class="bg-slate-800 p-3 rounded-xl border border-slate-700 space-y-2">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <span class="font-extrabold text-sm text-[#00D2B8]">${d.id}. ${d.name_bn} (${d.name_en}) • ${d.division}</span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-[#A3E635] font-bold">${d.tier}</span>
+        </div>
+        <div class="grid md:grid-cols-5 gap-2">
+          <input id="dc_${d.id}" value="${d.center_desc}" class="md:col-span-2 p-2 rounded bg-slate-900 border border-slate-700" />
+          <input id="dlat_${d.id}" value="${d.center_lat}" class="p-2 rounded bg-slate-900 border border-slate-700" />
+          <input id="dlng_${d.id}" value="${d.center_lng}" class="p-2 rounded bg-slate-900 border border-slate-700" />
+          <div class="flex gap-1 items-center">RM: <input id="drad_${d.id}" value="${d.radius_km}" class="w-16 p-2 rounded bg-slate-900 border border-slate-700 text-[#A3E635] font-bold" /> km</div>
+        </div>
+        <div class="flex gap-2">
+          <input id="dcov_${d.id}" value="${d.coverage}" class="flex-1 p-2 rounded bg-slate-900 border border-slate-700" />
+          <button onclick="saveDistrict(${d.id}, '${d.tier}')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-4 py-2 rounded-lg">Save</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function saveDistrict(id, tier) {
+    await fetch(`${API}/api/admin/districts/${id}`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+      body: JSON.stringify({ center_desc: val(`dc_${id}`), center_lat: val(`dlat_${id}`), center_lng: val(`dlng_${id}`), tier, radius_km: val(`drad_${id}`), coverage: val(`dcov_${id}`) })
+    });
+    await loadDashboard(); drawDistrictsOnMap(); alert('জেলা আপডেট হয়েছে! ✅');
   }
 
   async function registerAdmin() { const r = await fetch(`${API}/api/auth/register`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name: val('name') || 'Admin', phone: val('phone'), password: val('password'), role: 'ADMIN' }) }); const d = await r.json(); if (d.token) saveToken(d.token); else setMsg(d.error); }
@@ -199,60 +296,23 @@
   function showDoc(title, src) { document.getElementById('imgTitle').innerText = title; document.getElementById('imgPreview').src = src; document.getElementById('imgModal').classList.remove('hidden'); }
 
   async function presetArea(name, lat, lng) {
-    document.getElementById('sz_name').value = name;
-    document.getElementById('sz_lat').value = lat;
-    document.getElementById('sz_lng').value = lng;
-    const r = await fetch(`${API}/api/admin/area-drivers?lat=${lat}&lng=${lng}&radius=${val('sz_r1') || 5}`, { headers: { Authorization: `Bearer ${token}` } });
-    const d = await r.json();
-    document.getElementById('areaOnlineBadge').innerText = `${name}-এ এখন ${d.online_count} জন ড্রাইভার অনলাইনে আছে`;
+    document.getElementById('sz_name').value = name; document.getElementById('sz_lat').value = lat; document.getElementById('sz_lng').value = lng;
+    const d = await (await fetch(`${API}/api/admin/area-drivers?lat=${lat}&lng=${lng}&radius=${val('sz_r1') || 5}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+    document.getElementById('areaOnlineBadge').innerText = `${name}-এ এখন ${d.online_count} জন ড্রাইভার অনলাইন`;
   }
 
   async function loadSupport() {
-    const res = await fetch(`${API}/api/admin/support`, { headers: { Authorization: `Bearer ${token}` } });
-    const d = await res.json();
+    const d = await (await fetch(`${API}/api/admin/support`, { headers: { Authorization: `Bearer ${token}` } })).json();
     document.getElementById('sec_SUPPORT').innerHTML = (d.tickets || []).map(tk => `
       <div class="bg-slate-800/90 p-3.5 rounded-2xl border border-slate-700 space-y-2">
-        <div class="flex justify-between items-center">
-          <div><b>${tk.name}</b> (${tk.phone}) • <span class="text-[#00D2B8] font-bold">${tk.user_role}</span></div>
-          <div class="flex gap-2 items-center">
-            <span class="px-2 py-0.5 rounded font-bold ${tk.status === 'OPEN' ? 'bg-amber-900 text-amber-300' : 'bg-emerald-900 text-emerald-300'}">${tk.status}</span>
-            ${tk.status === 'OPEN' ? `<button onclick="solveTicket(${tk.id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">✅ Mark Solved</button>` : ''}
-          </div>
-        </div>
-        <div class="space-y-1.5 max-h-48 overflow-y-auto bg-slate-900/80 p-2.5 rounded-xl">
-          ${(tk.messages || []).map(m => `
-            <div class="${m.sender_role === 'ADMIN' ? 'text-right text-[#00D2B8]' : 'text-left text-slate-200'}">
-              <span class="text-[10px] text-slate-400">[${m.sender_role}]</span>
-              ${m.msg_type === 'VOICE' && m.file_data ? `<div><audio controls src="${m.file_data}" class="h-8 inline-block"></audio></div>` : ''}
-              ${m.msg_type === 'IMAGE' && m.file_data ? `<div><img src="${m.file_data}" onclick="showDoc('Chat Image','${m.file_data}')" class="w-24 h-24 object-cover rounded-lg inline-block cursor-pointer" /></div>` : ''}
-              ${m.content ? `<div>${m.content}</div>` : ''}
-            </div>
-          `).join('')}
-        </div>
-        <div class="flex gap-2">
-          <input id="rep_${tk.id}" placeholder="উত্তর লিখুন..." class="flex-1 p-2 rounded-xl bg-slate-900 border border-slate-700" />
-          <input type="file" id="repFile_${tk.id}" accept="image/*" class="hidden" onchange="sendAdminFile(${tk.id}, this)" />
-          <button onclick="document.getElementById('repFile_${tk.id}').click()" class="bg-slate-700 px-3 py-2 rounded-xl font-bold">📎</button>
-          <button onclick="replyTicket(${tk.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-4 py-2 rounded-xl">পাঠান</button>
-        </div>
+        <div class="flex justify-between items-center"><div><b>${tk.name}</b> (${tk.phone}) • <span class="text-[#00D2B8] font-bold">${tk.user_role}</span></div><div class="flex gap-2 items-center"><span class="px-2 py-0.5 rounded font-bold ${tk.status === 'OPEN' ? 'bg-amber-900 text-amber-300' : 'bg-emerald-900 text-emerald-300'}">${tk.status}</span>${tk.status === 'OPEN' ? `<button onclick="solveTicket(${tk.id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">✅ Mark Solved</button>` : ''}</div></div>
+        <div class="space-y-1.5 max-h-48 overflow-y-auto bg-slate-900/80 p-2.5 rounded-xl">${(tk.messages || []).map(m => `<div class="${m.sender_role === 'ADMIN' ? 'text-right text-[#00D2B8]' : 'text-left text-slate-200'}"><span class="text-[10px] text-slate-400">[${m.sender_role}]</span>${m.msg_type === 'VOICE' && m.file_data ? `<div><audio controls src="${m.file_data}" class="h-8 inline-block"></audio></div>` : ''}${m.msg_type === 'IMAGE' && m.file_data ? `<div><img src="${m.file_data}" onclick="showDoc('Img','${m.file_data}')" class="w-24 h-24 object-cover rounded-lg inline-block" /></div>` : ''}${m.content ? `<div>${m.content}</div>` : ''}</div>`).join('')}</div>
+        <div class="flex gap-2"><input id="rep_${tk.id}" placeholder="উত্তর..." class="flex-1 p-2 rounded-xl bg-slate-900 border border-slate-700" /><input type="file" id="repFile_${tk.id}" accept="image/*" class="hidden" onchange="sendAdminFile(${tk.id}, this)" /><button onclick="document.getElementById('repFile_${tk.id}').click()" class="bg-slate-700 px-3 py-2 rounded-xl">📎</button><button onclick="replyTicket(${tk.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-4 py-2 rounded-xl">পাঠান</button></div>
       </div>
-    `).join('') || '<p class="text-slate-500">কোনো সাপোর্ট মেসেজ নেই</p>';
+    `).join('') || '<p class="text-slate-500">মেসেজ নেই</p>';
   }
-
-  async function replyTicket(id) {
-    const txt = val(`rep_${id}`); if (!txt) return;
-    await fetch(`${API}/api/admin/support/${id}/reply`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ msg_type: 'TEXT', content: txt }) });
-    loadSupport();
-  }
-  function sendAdminFile(id, input) {
-    const file = input.files[0]; if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      await fetch(`${API}/api/admin/support/${id}/reply`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ msg_type: 'IMAGE', content: file.name, file_data: reader.result, file_name: file.name }) });
-      loadSupport();
-    };
-    reader.readAsDataURL(file);
-  }
+  async function replyTicket(id) { const txt = val(`rep_${id}`); if (!txt) return; await fetch(`${API}/api/admin/support/${id}/reply`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ msg_type: 'TEXT', content: txt }) }); loadSupport(); }
+  function sendAdminFile(id, input) { const f = input.files[0]; if (!f) return; const r = new FileReader(); r.onload = async () => { await fetch(`${API}/api/admin/support/${id}/reply`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ msg_type: 'IMAGE', content: f.name, file_data: r.result, file_name: f.name }) }); loadSupport(); }; r.readAsDataURL(f); }
   async function solveTicket(id) { await fetch(`${API}/api/admin/support/${id}/solve`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadSupport(); }
 
   async function loadDashboard() {
@@ -261,6 +321,8 @@
     const res = await fetch(`${API}/api/admin/overview`, { headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401 || res.status === 403) return logout();
     const d = await res.json();
+    allDistricts = d.districts || [];
+    renderDistricts();
 
     document.getElementById('sRides').innerText = d.stats.total_rides;
     document.getElementById('sActive').innerText = d.stats.active_rides || 0;
@@ -271,10 +333,7 @@
     document.getElementById('en_bkash').checked = s.enable_bkash === 'true';
     document.getElementById('en_nagad').checked = s.enable_nagad === 'true';
     document.getElementById('en_card').checked = s.enable_card === 'true';
-    document.getElementById('pk_en').checked = s.peak_hour_enabled === 'true';
-    document.getElementById('pk_start').value = s.peak_hour_start || '08:00';
-    document.getElementById('pk_end').value = s.peak_hour_end || '11:00';
-    document.getElementById('pk_mult').value = s.peak_hour_multiplier || '1.25';
+    document.getElementById('set_sup_phone').value = s.support_phone || '01700000000';
     document.getElementById('ref_bonus').value = s.referral_bonus_amount || '500';
     document.getElementById('ref_trips').value = s.referral_target_trips || '15';
     document.getElementById('ref_days').value = s.referral_days_limit || '30';
@@ -291,85 +350,34 @@
     document.getElementById('set_nagad_q').value = s.nagad_qr_url || '';
     document.getElementById('set_bank').value = s.bank_details || '';
 
-    document.getElementById('surgeList').innerHTML = (d.surgeZones || []).map(z => `
-      <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center">
-        <div><b>${z.name}</b> • ${z.radius_1_km}km (${z.mult_1}x) | ${z.radius_2_km}km (${z.mult_2}x) • ⏰ ${z.start_time}-${z.end_time}</div>
-        <div class="flex gap-2">
-          <button onclick="toggleSurge(${z.id})" class="px-2.5 py-1 rounded font-bold ${z.is_active ? 'bg-[#00D2B8] text-[#0F172A]' : 'bg-slate-700'}">${z.is_active ? 'ON' : 'OFF'}</button>
-          <button onclick="delSurge(${z.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button>
-        </div>
-      </div>
-    `).join('');
+    document.getElementById('peakList').innerHTML = (d.peakHours || []).map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><span><b>${p.title}</b> • ${p.start_time}-${p.end_time} • <b class="text-[#A3E635]">${p.multiplier}x</b></span><div class="flex gap-2"><button onclick="togglePeak(${p.id})" class="px-2.5 py-1 rounded font-bold ${p.is_active ? 'bg-[#A3E635] text-[#0F172A]' : 'bg-slate-700'}">${p.is_active ? 'ON' : 'OFF'}</button><button onclick="delPeak(${p.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
+    document.getElementById('surgeList').innerHTML = (d.surgeZones || []).map(z => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${z.name}</b> • ${z.radius_1_km}km (${z.mult_1}x) | ${z.radius_2_km}km (${z.mult_2}x) • ${z.start_time}-${z.end_time}</div><div class="flex gap-2"><button onclick="toggleSurge(${z.id})" class="px-2.5 py-1 rounded font-bold ${z.is_active ? 'bg-[#00D2B8] text-[#0F172A]' : 'bg-slate-700'}">${z.is_active ? 'ON' : 'OFF'}</button><button onclick="delSurge(${z.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
 
-    document.getElementById('sec_RIDES').innerHTML = (d.rides || []).map(r => `
-      <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2">
-        <div>
-          <span class="font-extrabold">#${r.id} [${r.ride_type || 'RIDE'} • ${r.vehicle_type}]</span> <span class="ml-1 px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8]">${r.status}</span>
-          ${r.surge_multiplier > 1 ? `<span class="ml-1 px-2 py-0.5 rounded bg-amber-900 text-amber-300">⚡ ${r.surge_multiplier}x</span>` : ''}
-          <div class="text-slate-300 mt-1">যাত্রী: ${r.rider_name || '-'} • ড্রাইভার: ${r.driver_name || '-'}</div>
-          <div class="text-slate-400">${r.pickup_address} → ${r.drop_address}</div>
-        </div>
-        <div class="text-right">
-          <div class="font-extrabold text-[#A3E635]">৳${Number(r.final_fare) > 0 ? r.final_fare : r.estimated_fare} (${r.payment_method})</div>
-          ${['SEARCHING','ACCEPTED','STARTED'].includes(r.status) ? `<button onclick="forceCancel(${r.id})" class="mt-1 bg-rose-600 text-white px-2.5 py-1 rounded-lg font-bold">Force Cancel</button>` : ''}
-        </div>
-      </div>
-    `).join('') || '<p class="text-slate-500">কোনো রাইড নেই</p>';
-
-    document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `
-      <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 space-y-1.5">
-        <div class="flex justify-between items-center"><span class="font-extrabold text-sm text-[#00D2B8]">${m.vehicle_type} • ${m.brand_model} (${m.purpose})</span><span class="px-2 py-0.5 rounded font-bold bg-slate-700 text-[#A3E635]">${m.status}</span></div>
-        <div>কাস্টমার: <b>${m.user_name || '-'}</b> • 📞 ${m.phone} • ✉️ ${m.email}</div>
-        <div>তারিখ: ${m.start_date} • মেয়াদ: <b>${m.duration_text}</b> • ⛽ ${m.fuel_option} • <b class="text-[#A3E635]">৳${m.offered_budget}</b></div>
-        <div class="flex gap-2 pt-1"><button onclick="setMonthlyStatus(${m.id}, 'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Confirm</button><button onclick="setMonthlyStatus(${m.id}, 'CANCELLED')" class="bg-rose-600 text-white font-bold px-3 py-1 rounded-lg">❌ Cancel</button></div>
-      </div>
-    `).join('') || '<p class="text-slate-500">নেই</p>';
+    document.getElementById('sec_RIDES').innerHTML = (d.rides || []).map(r => `<div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2"><div><span class="font-extrabold">#${r.id} [${r.ride_scope || 'LOCAL'} • ${r.vehicle_type}]</span> <span class="ml-1 px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8]">${r.status}</span>${r.surge_multiplier > 1 ? `<span class="ml-1 px-2 py-0.5 rounded bg-amber-900 text-amber-300">⚡ ${r.surge_multiplier}x</span>` : ''}<div class="text-slate-300 mt-1">যাত্রী: ${r.rider_name || '-'} • ড্রাইভার: ${r.driver_name || '-'}</div><div class="text-slate-400">${r.pickup_address} → ${r.drop_address}</div></div><div class="text-right"><div class="font-extrabold text-[#A3E635]">৳${Number(r.final_fare) > 0 ? r.final_fare : r.estimated_fare} (${r.payment_method})</div>${['SEARCHING','ACCEPTED','STARTED'].includes(r.status) ? `<button onclick="forceCancel(${r.id})" class="mt-1 bg-rose-600 text-white px-2.5 py-1 rounded-lg font-bold">Force Cancel</button>` : ''}</div></div>`).join('') || 'নেই';
+    document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 space-y-1.5"><div class="flex justify-between"><span class="font-extrabold text-sm text-[#00D2B8]">${m.vehicle_type} • ${m.brand_model} (${m.purpose})</span><span class="px-2 py-0.5 rounded font-bold bg-slate-700 text-[#A3E635]">${m.status}</span></div><div>কাস্টমার: <b>${m.user_name || '-'}</b> • 📞 ${m.phone} • ✉️ ${m.email}</div><div>তারিখ: ${m.start_date} • ${m.duration_text} • ⛽ ${m.fuel_option} • <b class="text-[#A3E635]">৳${m.offered_budget}</b></div><div class="flex gap-2 pt-1"><button onclick="setMonthlyStatus(${m.id}, 'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Confirm</button><button onclick="setMonthlyStatus(${m.id}, 'CANCELLED')" class="bg-rose-600 text-white font-bold px-3 py-1 rounded-lg">❌ Cancel</button></div></div>`).join('') || 'নেই';
 
     document.getElementById('sec_DRIVERS').innerHTML = (d.drivers || []).map(dr => {
       const dynBtns = Object.entries(dr.docs_json || {}).map(([k, v]) => `<button onclick="showDoc('${dr.name} - ${k}', '${v}')" class="bg-slate-700 px-2.5 py-1 rounded-lg">📄 ${k}</button>`).join('');
       const isCarOrXl = dr.vehicle_type === 'CAR' || dr.vehicle_type === 'XL';
-      return `
-      <div class="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700 space-y-2">
-        <div class="flex flex-wrap justify-between items-center gap-2">
-          <div>
-            <div class="font-extrabold">${dr.name} (${dr.phone}) • ★ ${dr.rating || '5.00'}</div>
-            <div class="text-xs text-[#00D2B8]">${dr.vehicle_type} • ${dr.vehicle_model || ''} • ${dr.plate_number || ''} • ওয়ালেট: <b class="text-[#A3E635]">৳${dr.wallet_balance}</b></div>
-          </div>
-          <div class="flex flex-wrap gap-1.5 text-xs">
-            <span class="px-2 py-1 rounded-lg font-bold ${dr.verification_status === 'APPROVED' ? 'bg-emerald-900 text-emerald-300' : 'bg-amber-900 text-amber-300'}">${dr.verification_status || 'PENDING'}</span>
-            ${isCarOrXl ? `
-              <button onclick="toggleClass(${dr.user_id}, 'allow_go')" class="px-2 py-1 rounded font-bold ${dr.allow_go ? 'bg-[#00D2B8] text-[#0F172A]' : 'bg-slate-700'}">Go ${dr.allow_go ? 'ON' : 'OFF'}</button>
-              <button onclick="toggleClass(${dr.user_id}, 'allow_premium')" class="px-2 py-1 rounded font-bold ${dr.allow_premium ? 'bg-[#A3E635] text-[#0F172A]' : 'bg-slate-700'}">Premium ${dr.allow_premium ? 'ON' : 'OFF'}</button>
-              <button onclick="toggleClass(${dr.user_id}, 'allow_xl')" class="px-2 py-1 rounded font-bold ${dr.allow_xl ? 'bg-purple-400 text-[#0F172A]' : 'bg-slate-700'}">XL ${dr.allow_xl ? 'ON' : 'OFF'}</button>
-            ` : ''}
-          </div>
-        </div>
-        <div class="flex flex-wrap gap-2 text-xs">${dynBtns}</div>
-        <div class="flex flex-wrap gap-2 pt-1 text-xs">
-          <button onclick="verifyDriver(${dr.user_id}, 'APPROVED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✅ Approve</button>
-          <button onclick="verifyDriver(${dr.user_id}, 'REJECTED')" class="bg-amber-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">❌ Reject</button>
-          <button onclick="adjustWallet(${dr.user_id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">💰 বোনাস/ওয়ালেট</button>
-          <button onclick="toggleUserActive(${dr.user_id}, ${!dr.is_active})" class="${dr.is_active ? 'bg-rose-600 text-white' : 'bg-sky-500 text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${dr.is_active ? '🚫 Suspend' : '🔓 Active'}</button>
-        </div>
-      </div>`;
+      return `<div class="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700 space-y-2"><div class="flex flex-wrap justify-between items-center gap-2"><div><div class="font-extrabold">${dr.name} (${dr.phone}) • ★ ${dr.rating || '5.00'}</div><div class="text-xs text-[#00D2B8]">${dr.vehicle_type} • ${dr.vehicle_model || ''} • ${dr.plate_number || ''} • ওয়ালেট: <b class="text-[#A3E635]">৳${dr.wallet_balance}</b></div></div><div class="flex flex-wrap gap-1.5 text-xs"><span class="px-2 py-1 rounded-lg font-bold ${dr.verification_status === 'APPROVED' ? 'bg-emerald-900 text-emerald-300' : 'bg-amber-900 text-amber-300'}">${dr.verification_status || 'PENDING'}</span>${isCarOrXl ? `<button onclick="toggleClass(${dr.user_id}, 'allow_go')" class="px-2 py-1 rounded font-bold ${dr.allow_go ? 'bg-[#00D2B8] text-[#0F172A]' : 'bg-slate-700'}">Go ${dr.allow_go ? 'ON' : 'OFF'}</button><button onclick="toggleClass(${dr.user_id}, 'allow_premium')" class="px-2 py-1 rounded font-bold ${dr.allow_premium ? 'bg-[#A3E635] text-[#0F172A]' : 'bg-slate-700'}">Premium ${dr.allow_premium ? 'ON' : 'OFF'}</button><button onclick="toggleClass(${dr.user_id}, 'allow_xl')" class="px-2 py-1 rounded font-bold ${dr.allow_xl ? 'bg-purple-400 text-[#0F172A]' : 'bg-slate-700'}">XL ${dr.allow_xl ? 'ON' : 'OFF'}</button>` : ''}</div></div><div class="flex flex-wrap gap-2 text-xs">${dynBtns}</div><div class="flex flex-wrap gap-2 pt-1 text-xs"><button onclick="verifyDriver(${dr.user_id}, 'APPROVED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✅ Approve</button><button onclick="verifyDriver(${dr.user_id}, 'REJECTED')" class="bg-amber-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">❌ Reject</button><button onclick="adjustWallet(${dr.user_id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">💰 বোনাস/ওয়ালেট</button><button onclick="toggleUserActive(${dr.user_id}, ${!dr.is_active})" class="${dr.is_active ? 'bg-rose-600 text-white' : 'bg-sky-500 text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${dr.is_active ? '🚫 Suspend' : '🔓 Active'}</button></div></div>`;
     }).join('');
 
     document.getElementById('sec_RIDERS').innerHTML = (d.riders || []).map(rd => `<div class="bg-slate-800/80 p-3 rounded-xl flex justify-between items-center text-xs border border-slate-700"><div><span class="font-extrabold">${rd.name}</span> (${rd.phone})<div class="text-slate-400">রাইড: ${rd.total_rides}</div></div><button onclick="toggleUserActive(${rd.id}, ${!rd.is_active})" class="${rd.is_active ? 'bg-rose-600 text-white' : 'bg-[#00D2B8] text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${rd.is_active ? 'Suspend' : 'Active'}</button></div>`).join('');
-    document.getElementById('ratesList').innerHTML = d.rates.map(r => `<div class="bg-slate-800 p-3 rounded-xl space-y-2 text-xs"><div class="font-extrabold text-[#00D2B8] text-sm">${r.vehicle_type}</div><div>Base: <input id="b_${r.vehicle_type}" value="${r.base_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>KM: <input id="k_${r.vehicle_type}" value="${r.per_km_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Min: <input id="m_${r.vehicle_type}" value="${r.per_min_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>MinF: <input id="mf_${r.vehicle_type}" value="${r.min_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Comm%: <input id="c_${r.vehicle_type}" value="${r.commission_percent}" class="w-16 bg-slate-900 p-1 rounded" /></div><button onclick="updateRate('${r.vehicle_type}')" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-1.5 rounded-lg">আপডেট</button></div>`).join('');
+
+    const rateBox = (r) => `<div class="bg-slate-800 p-3 rounded-xl space-y-2 text-xs"><div class="font-extrabold text-[#00D2B8] text-sm">${r.vehicle_type}</div><div>Base: <input id="b_${r.vehicle_type}" value="${r.base_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>KM: <input id="k_${r.vehicle_type}" value="${r.per_km_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Min: <input id="m_${r.vehicle_type}" value="${r.per_min_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>MinF: <input id="mf_${r.vehicle_type}" value="${r.min_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Comm%: <input id="c_${r.vehicle_type}" value="${r.commission_percent}" class="w-16 bg-slate-900 p-1 rounded" /></div><button onclick="updateRate('${r.vehicle_type}')" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-1.5 rounded-lg">আপডেট</button></div>`;
+    document.getElementById('localRatesList').innerHTML = d.rates.filter(r => !r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
+    document.getElementById('icRatesList').innerHTML = d.rates.filter(r => r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
+
     document.getElementById('promosList').innerHTML = d.promos.map(p => `<div class="bg-slate-800 p-2 rounded-xl flex justify-between"><span><b>${p.code}</b> (${p.discount_value})</span><button onclick="togglePromo(${p.id})" class="px-2 py-0.5 rounded font-bold ${p.is_active ? 'bg-[#00D2B8] text-[#0F172A]' : 'bg-slate-700'}">${p.is_active ? 'ON' : 'OFF'}</button></div>`).join('');
     document.getElementById('questsList').innerHTML = d.quests.map(q => `<div class="bg-slate-800 p-2 rounded-xl flex justify-between"><span><b>${q.title}</b> (৳${q.bonus_amount})</span><button onclick="toggleQuest(${q.id})" class="px-2 py-0.5 rounded font-bold ${q.is_active ? 'bg-[#A3E635] text-[#0F172A]' : 'bg-slate-700'}">${q.is_active ? 'ON' : 'OFF'}</button></div>`).join('');
     document.getElementById('dueList').innerHTML = (d.duePayments || []).map(dp => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${dp.name}</b> • <b class="text-[#00D2B8]">৳${dp.amount}</b> via ${dp.method} (${dp.trx_id})</div>${dp.status === 'PENDING' ? `<button onclick="approveDue(${dp.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Approve</button>` : dp.status}</div>`).join('') || 'নেই';
     document.getElementById('withdrawList').innerHTML = d.withdraws.map(w => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${w.name}</b> — <b class="text-[#A3E635]">৳${w.amount}</b> via ${w.method} (${w.account_number})</div><div>${w.status === 'PENDING' ? `<button onclick="approveWithdraw(${w.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg mr-1">✅</button><button onclick="rejectWithdraw(${w.id})" class="bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">❌</button>` : w.status}</div></div>`).join('') || 'নেই';
   }
 
-  async function savePeakHour() {
-    await fetch(`${API}/api/admin/settings`, { method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ peak_hour_enabled: document.getElementById('pk_en').checked ? 'true' : 'false', peak_hour_start: val('pk_start'), peak_hour_end: val('pk_end'), peak_hour_multiplier: val('pk_mult') }) });
-    alert('Peak Hour সেভ হয়েছে! ✅');
-  }
-  async function createSurge() {
-    await fetch(`${API}/api/admin/surge-zones`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ name: val('sz_name'), center_lat: val('sz_lat'), center_lng: val('sz_lng'), radius_1_km: val('sz_r1'), mult_1: val('sz_m1'), radius_2_km: val('sz_r2'), mult_2: val('sz_m2'), start_time: val('sz_st'), end_time: val('sz_et') }) });
-    loadDashboard();
-  }
+  async function addPeakHour() { await fetch(`${API}/api/admin/peak-hours`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ title: val('pk_title') || 'Peak Hour', start_time: val('pk_st') || '08:00', end_time: val('pk_et') || '11:00', multiplier: val('pk_m') || 1.25 }) }); loadDashboard(); }
+  async function togglePeak(id) { await fetch(`${API}/api/admin/peak-hours/${id}/toggle`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
+  async function delPeak(id) { await fetch(`${API}/api/admin/peak-hours/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
+  async function createSurge() { await fetch(`${API}/api/admin/surge-zones`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ name: val('sz_name'), center_lat: val('sz_lat'), center_lng: val('sz_lng'), radius_1_km: val('sz_r1'), mult_1: val('sz_m1'), radius_2_km: val('sz_r2'), mult_2: val('sz_m2'), start_time: val('sz_st'), end_time: val('sz_et') }) }); loadDashboard(); }
   async function toggleSurge(id) { await fetch(`${API}/api/admin/surge-zones/${id}/toggle`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function delSurge(id) { await fetch(`${API}/api/admin/surge-zones/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function toggleClass(id, field) { await fetch(`${API}/api/admin/drivers/${id}/toggle-class`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ field }) }); loadDashboard(); }
@@ -380,7 +388,7 @@
       method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
       body: JSON.stringify({
         enable_bkash: document.getElementById('en_bkash').checked ? 'true' : 'false', enable_nagad: document.getElementById('en_nagad').checked ? 'true' : 'false', enable_card: document.getElementById('en_card').checked ? 'true' : 'false',
-        referral_bonus_amount: val('ref_bonus'), referral_target_trips: val('ref_trips'), referral_days_limit: val('ref_days'),
+        support_phone: val('set_sup_phone'), referral_bonus_amount: val('ref_bonus'), referral_target_trips: val('ref_trips'), referral_days_limit: val('ref_days'),
         required_docs_json, driver_view_radius_km: val('set_view_rad'), dispatch_radius_km: val('set_disp_rad'),
         bkash_merchant: val('set_bkash_m'), bkash_pay_link: val('set_bkash_l'), bkash_qr_url: val('set_bkash_q'),
         nagad_merchant: val('set_nagad_m'), nagad_pay_link: val('set_nagad_l'), nagad_qr_url: val('set_nagad_q'), bank_details: val('set_bank')
