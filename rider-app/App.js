@@ -36,6 +36,18 @@ function calcKm(lat1, lon1, lat2, lon2) {
   return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1);
 }
 
+function getVehicleMeta(vt, rideType) {
+  if (vt === 'XL_IC') return { name: 'Zoddir XL Intercity', desc: 'Noah / HiAce Long Route', icon: 'van-passenger', mci: true, badge: 'IC' };
+  if (vt === 'CAR_IC') return { name: 'Car Intercity (Go + Prem)', desc: 'AC Sedan Long Route', icon: 'car-sport', badge: 'IC' };
+  if (vt === 'CNG_IC') return { name: 'Zoddir CNG Intercity', desc: 'CNG Long Route', icon: 'rickshaw', mci: true, badge: 'IC' };
+  if (vt === 'BIKE_IC') return { name: 'Zoddir Moto Intercity', desc: 'Bike Long Route', icon: 'motorbike', mci: true, badge: 'IC' };
+  if (vt === 'XL') return { name: 'Zoddir XL (Noah/HiAce)', desc: '6-7 Seats', icon: 'van-passenger', mci: true, badge: 'XL' };
+  if (vt === 'PREMIUM') return { name: 'Zoddir Premium', desc: 'Luxury Sedan', icon: 'crown', mci: true, badge: 'VIP' };
+  if (vt === 'CAR') return { name: rideType === 'PARCEL' ? 'Parcel Car' : 'Zoddir Go', desc: 'AC Car • 4 seats', icon: 'car-sport', badge: 'Faster' };
+  if (vt === 'CNG') return { name: 'Zoddir CNG', desc: 'Auto • 3 seats', icon: 'rickshaw', mci: true, badge: null };
+  return { name: rideType === 'PARCEL' ? 'Parcel Bike' : 'Zoddir Moto', desc: 'Fast Bike', icon: 'motorbike', mci: true, badge: null };
+}
+
 function ProgressBar() {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.loop(Animated.timing(anim, { toValue: 1, duration: 1400, useNativeDriver: true })).start(); }, []);
@@ -82,6 +94,8 @@ export default function App() {
   const [nearbyDrivers, setNearbyDrivers] = useState([]);
 
   const [rideType, setRideType] = useState('RIDE');
+  const [rideScope, setRideScope] = useState('LOCAL');
+  const [activeDistrict, setActiveDistrict] = useState('');
   const [rentalHours, setRentalHours] = useState(1);
   const [parcelMeta, setParcelMeta] = useState(null);
 
@@ -98,13 +112,11 @@ export default function App() {
   const [driverLoc, setDriverLoc] = useState(null);
   const [history, setHistory] = useState([]);
 
-  // 5-Star Review States
   const [revRating, setRevRating] = useState(0);
   const [revTags, setRevTags] = useState([]);
   const [revComment, setRevComment] = useState('');
 
-  // Safety Hub & Trip Recording
-  const [ssModal, setSsModal] = useState(null); // 'SAFETY' | 'SUPPORT'
+  const [ssModal, setSsModal] = useState(null);
   const [recordOnTrip, setRecordOnTrip] = useState(false);
   const [isTripRecording, setIsTripRecording] = useState(false);
   const [savedTripAudioUri, setSavedTripAudioUri] = useState(null);
@@ -115,7 +127,6 @@ export default function App() {
   const [cancelStep, setCancelStep] = useState(0);
   const searchTimer = useRef(null);
 
-  // ট্রিপ শুরু হলে অটো অডিও রেকর্ডিং
   useEffect(() => {
     const startTripRec = async () => {
       if (recordOnTrip && activeRide?.status === 'STARTED' && !isTripRecording) {
@@ -234,7 +245,7 @@ export default function App() {
     setActiveRide(null); setCancelStep(0); setStage('MAIN');
     setDrop(null); setDropAddress(''); setDropQuery('');
     setEstimates([]); setRouteCoords([]); setDriverLoc(null);
-    setRideType('RIDE'); setParcelMeta(null);
+    setRideType('RIDE'); setRideScope('LOCAL'); setParcelMeta(null);
     loadHistory();
   };
 
@@ -293,16 +304,24 @@ export default function App() {
 
   const openChooseRide = async (pCoords, dCoords, dLabel, vType = selectedVehicle, rType = rideType, hrs = rentalHours) => {
     setDrop(dCoords); setDropAddress(dLabel); setDropQuery(dLabel);
-    setSelectedVehicle(vType); setStage('CHOOSE'); setLoading(true);
+    setStage('CHOOSE'); setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/estimate`, {
         pickup_lat: pCoords.lat, pickup_lng: pCoords.lng, drop_lat: dCoords?.lat, drop_lng: dCoords?.lng,
         promo_code: promoCode, ride_type: rType, rental_hours: hrs
       });
+      const estList = res.data.estimates || [];
+      const scope = res.data.ride_scope || 'LOCAL';
       setRouteCoords(res.data.route_coords);
+      setRideScope(scope);
+      setActiveDistrict(res.data.active_district || '');
       setTripMeta({ km: res.data.distance_km, min: res.data.duration_min, promoValid: res.data.promo_valid, surgeMult: res.data.surge_multiplier, surgeLabel: res.data.surge_label });
-      setEstimates(res.data.estimates);
-      loadNearby(pCoords.lat, pCoords.lng, vType);
+      setEstimates(estList);
+
+      let nextV = scope === 'INTERCITY' && !String(vType).endsWith('_IC') ? (vType === 'PREMIUM' ? 'CAR_IC' : `${vType}_IC`) : vType;
+      if (!estList.find((e) => e.vehicle_type === nextV)) nextV = estList[0]?.vehicle_type || 'CAR';
+      setSelectedVehicle(nextV);
+      loadNearby(pCoords.lat, pCoords.lng, nextV);
     } catch { Alert.alert('Error', 'Could not load route'); }
     setLoading(false);
   };
@@ -315,7 +334,7 @@ export default function App() {
       const meta = rideType === 'RENTAL' ? { rental_hours: rentalHours, included_km: rentalHours * 15 }
         : rideType === 'PARCEL' ? (parcelMeta || {}) : {};
       const res = await axios.post(`${API}/api/rides/request`, {
-        vehicle_type: selectedVehicle,
+        vehicle_type: selectedVehicle, ride_scope: rideScope,
         pickup_lat: finalPickup.lat, pickup_lng: finalPickup.lng, pickup_address: pickupAddress,
         drop_lat: drop?.lat || finalPickup.lat, drop_lng: drop?.lng || finalPickup.lng, drop_address: dropAddress,
         estimated_fare: chosen?.estimated_fare || 0, payment_method: paymentMethod, promo_code: promoCode,
@@ -357,8 +376,7 @@ export default function App() {
         }, { headers: { Authorization: `Bearer ${token}` } });
       } catch {}
     }
-    setCompletedReceipt(null);
-    resetToHome();
+    setCompletedReceipt(null); resetToHome();
   };
 
   if (!user) {
@@ -440,7 +458,7 @@ export default function App() {
   const displayFare = activeRide ? (Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare) : 0;
   const filteredEstimates = estimates.filter((e) => {
     if (rideType === 'RENTAL') return ['CAR', 'PREMIUM', 'XL'].includes(e.vehicle_type);
-    if (rideType === 'PARCEL') return ['BIKE', 'CAR'].includes(e.vehicle_type);
+    if (rideType === 'PARCEL') return ['BIKE', 'CAR', 'BIKE_IC', 'CAR_IC'].includes(e.vehicle_type);
     return true;
   });
 
@@ -476,9 +494,9 @@ export default function App() {
               <Text style={{ fontWeight: '700', color: '#64748b', fontSize: 12, marginVertical: 8 }}>{t.quickSelect}</Text>
               {[
                 { t: 'Mirpur 10 Metro Station', lat: 23.8069, lng: 90.3687 },
-                { t: 'Komolapur Railway Station', lat: 23.7314, lng: 90.4262 },
                 { t: 'Hazrat Shahjalal Airport', lat: 23.8433, lng: 90.3978 },
-                { t: 'Gulshan 2 Circle', lat: 23.7946, lng: 90.4143 }
+                { t: 'Narayanganj Chashara (Intercity)', lat: 23.6238, lng: 90.5000 },
+                { t: 'Gazipur Chowrasta (Intercity)', lat: 23.9905, lng: 90.3820 }
               ].map((q) => (
                 <TouchableOpacity key={q.t} style={styles.placeRow} onPress={() => openChooseRide(pickup, { lat: q.lat, lng: q.lng }, q.t, rideType === 'PARCEL' ? 'BIKE' : selectedVehicle)}>
                   <View style={styles.placeIcon}><Ionicons name="time" size={18} color="#0F172A" /></View>
@@ -527,22 +545,16 @@ export default function App() {
         {stage === 'CHOOSE' && (
           <View style={styles.zoddirSheet}>
             <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>{rideType === 'RENTAL' ? `Rentals (${rentalHours} hr • ${rentalHours * 15} km)` : t.chooseRide}</Text>
+            <Text style={styles.sheetTitle}>
+              {rideScope === 'INTERCITY' ? `Intercity Rides (${activeDistrict} Outer Zone)` : rideType === 'RENTAL' ? `Rentals (${rentalHours} hr • ${rentalHours * 15} km)` : t.chooseRide}
+            </Text>
             {tripMeta?.surgeMult > 1 && (
               <View style={styles.surgePill}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>⚡ {tripMeta.surgeLabel || `${tripMeta.surgeMult}x High Demand`}</Text></View>
             )}
             <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
               {filteredEstimates.map((est) => {
                 const active = selectedVehicle === est.vehicle_type;
-                const meta = est.vehicle_type === 'XL'
-                  ? { name: 'Zoddir XL (Noah/HiAce)', desc: '6-7 Seats', icon: 'van-passenger', mci: true, badge: 'XL' }
-                  : est.vehicle_type === 'PREMIUM'
-                  ? { name: 'Zoddir Premium', desc: 'Luxury Sedan', icon: 'crown', mci: true, badge: 'VIP' }
-                  : est.vehicle_type === 'CAR'
-                  ? { name: rideType === 'PARCEL' ? 'Parcel Car' : 'Zoddir Go', desc: 'AC Car • 4 seats', icon: 'car-sport', badge: 'Faster' }
-                  : est.vehicle_type === 'CNG'
-                  ? { name: 'Zoddir CNG', desc: 'Auto • 3 seats', icon: 'rickshaw', mci: true, badge: null }
-                  : { name: rideType === 'PARCEL' ? 'Parcel Bike' : 'Zoddir Moto', desc: 'Fast Bike', icon: 'motorbike', mci: true, badge: null };
+                const meta = getVehicleMeta(est.vehicle_type, rideType);
                 return (
                   <TouchableOpacity key={est.vehicle_type} onPress={() => setSelectedVehicle(est.vehicle_type)} style={[styles.rideOption, active && styles.rideOptionActive]}>
                     <View style={[styles.vehicleImgBox, active && { backgroundColor: '#0F172A' }]}>
@@ -572,7 +584,7 @@ export default function App() {
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.navyBtn} onPress={() => { setCenterTemp(pickup); setStage('CONFIRM_PICKUP'); }}>
-              <Text style={styles.navyBtnTxt}>Choose Zoddir {selectedVehicle}</Text>
+              <Text style={styles.navyBtnTxt}>Choose {getVehicleMeta(selectedVehicle, rideType).name}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -769,10 +781,10 @@ export default function App() {
           <Text style={styles.pageH1}>{t.activity}</Text>
           {history.map((h) => (
             <View key={h.id} style={styles.actCard}>
-              <View style={styles.placeIcon}><Ionicons name={h.vehicle_type === 'BIKE' ? 'bicycle' : 'car-sport'} size={22} color="#0F172A" /></View>
+              <View style={styles.placeIcon}><Ionicons name={h.vehicle_type?.includes('BIKE') ? 'bicycle' : 'car-sport'} size={22} color="#0F172A" /></View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: '800', fontSize: 15 }}>{h.drop_address}</Text>
-                <Text style={{ fontSize: 12, color: '#64748b' }}>[{h.ride_type || 'RIDE'}] BDT {h.final_fare || h.estimated_fare} • {h.payment_method} • {h.status}</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>[{h.ride_scope || 'LOCAL'} • {h.vehicle_type}] BDT {h.final_fare || h.estimated_fare} • {h.payment_method} • {h.status}</Text>
               </View>
             </View>
           ))}
@@ -816,7 +828,6 @@ export default function App() {
         })}
       </View>
 
-      {/* 5-STAR TRIP REVIEW & RATING MODAL (WITH X SKIP BUTTON) */}
       <Modal visible={!!completedReceipt} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={[styles.cancelCard, { borderRadius: 24, margin: 14 }]}>
@@ -852,12 +863,7 @@ export default function App() {
                     );
                   })}
                 </View>
-                <TextInput
-                  style={styles.authInput}
-                  placeholder={bn ? 'আপনার মতামত লিখুন...' : 'Write a custom review message...'}
-                  value={revComment}
-                  onChangeText={setRevComment}
-                />
+                <TextInput style={styles.authInput} placeholder={bn ? 'আপনার মতামত লিখুন...' : 'Write a custom review message...'} value={revComment} onChangeText={setRevComment} />
               </>
             )}
 

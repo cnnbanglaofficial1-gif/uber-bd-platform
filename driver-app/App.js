@@ -31,7 +31,6 @@ const COUNTRIES = [
   { name: 'United States', code: '+1', flag: '🇺🇸' }
 ];
 
-// হাই-ভলিউম প্রফেশনাল Uber চিম রিংটোন WAV জেনারেটর
 function buildLoudUberChimeWav() {
   const sr = 16000;
   const totalSamples = Math.floor(sr * 1.0);
@@ -47,16 +46,13 @@ function buildLoudUberChimeWav() {
     const t = i / sr;
     let sample = 0;
     if (t < 0.18) {
-      const env = Math.exp(-t * 7);
-      sample = (Math.sin(2 * Math.PI * 880 * t) + 0.5 * Math.sin(2 * Math.PI * 1760 * t)) * env;
+      sample = (Math.sin(2 * Math.PI * 880 * t) + 0.5 * Math.sin(2 * Math.PI * 1760 * t)) * Math.exp(-t * 7);
     } else if (t >= 0.18 && t < 0.36) {
       const lt = t - 0.18;
-      const env = Math.exp(-lt * 7);
-      sample = (Math.sin(2 * Math.PI * 1108.73 * lt) + 0.5 * Math.sin(2 * Math.PI * 2217.46 * lt)) * env;
+      sample = (Math.sin(2 * Math.PI * 1108.73 * lt) + 0.5 * Math.sin(2 * Math.PI * 2217.46 * lt)) * Math.exp(-lt * 7);
     } else if (t >= 0.36 && t < 0.85) {
       const lt = t - 0.36;
-      const env = Math.exp(-lt * 3.8);
-      sample = (Math.sin(2 * Math.PI * 1318.51 * lt) + 0.5 * Math.sin(2 * Math.PI * 2637.02 * lt)) * env;
+      sample = (Math.sin(2 * Math.PI * 1318.51 * lt) + 0.5 * Math.sin(2 * Math.PI * 2637.02 * lt)) * Math.exp(-lt * 3.8);
     }
     const clamped = Math.max(-1, Math.min(1, sample * 0.98));
     view.setInt16(44 + i * 2, clamped * 32767, true);
@@ -65,6 +61,10 @@ function buildLoudUberChimeWav() {
 }
 
 function getServiceLabel(vType) {
+  if (vType === 'XL_IC') return 'XL Intercity';
+  if (vType === 'CAR_IC') return 'Car Intercity';
+  if (vType === 'CNG_IC') return 'CNG Intercity';
+  if (vType === 'BIKE_IC') return 'Moto Intercity';
   if (vType === 'PREMIUM') return 'Zoddir Premium';
   if (vType === 'XL') return 'Zoddir XL';
   if (vType === 'CAR') return 'Zoddir Go';
@@ -136,7 +136,6 @@ export default function App() {
   const [ssModal, setSsModal] = useState(null);
   const [nightMode, setNightMode] = useState(false);
 
-  // Safety Hub Trip Audio Recording
   const [recordOnTrip, setRecordOnTrip] = useState(false);
   const [isTripRecording, setIsTripRecording] = useState(false);
   const [savedTripAudioUri, setSavedTripAudioUri] = useState(null);
@@ -160,7 +159,7 @@ export default function App() {
   const [pinModal, setPinModal] = useState(false);
   const [riderPinInput, setRiderPinInput] = useState('');
 
-  const [wallet, setWallet] = useState({ balance: 0, total_earned: 0, total_withdrawn: 0 });
+  const [wallet, setWallet] = useState({ balance: 0, total_earned: 0, today_earned: 0, total_withdrawn: 0 });
   const [txns, setTxns] = useState([]);
   const [withdraws, setWithdraws] = useState([]);
   const [duePayments, setDuePayments] = useState([]);
@@ -217,7 +216,6 @@ export default function App() {
     return () => { sub.remove(); stopRingtone(); };
   }, []);
 
-  // ট্রিপ শুরু হলে অটো অডিও রেকর্ডিং
   useEffect(() => {
     const syncTripAudio = async () => {
       if (recordOnTrip && activeRide?.status === 'STARTED' && !isTripRecording) {
@@ -305,7 +303,7 @@ export default function App() {
     if (!token) return;
     try {
       const res = await axios.get(`${API}/api/driver/wallet`, { headers: { Authorization: `Bearer ${token}` } });
-      setWallet(res.data.wallet || { balance: 0, total_earned: 0, total_withdrawn: 0 });
+      setWallet(res.data.wallet || { balance: 0, total_earned: 0, today_earned: 0, total_withdrawn: 0 });
       setTxns(res.data.transactions || []);
       setWithdraws(res.data.withdraws || []);
       setDuePayments(res.data.duePayments || []);
@@ -601,12 +599,14 @@ export default function App() {
                 onSurgeTap={(z) => Alert.alert(`⚡ ${z.name} Surge`, `0 - ${z.radius_1_km} km: ${z.mult_1}x\n${z.radius_1_km} - ${z.radius_2_km} km: ${z.mult_2}x\nActive Time: ${z.start_time} - ${z.end_time}`)}
               />
 
+              {/* টপ বারে শুধু আজকের আয় (today_earned) দেখাবে */}
               <View style={[styles.mapFloating, { top: TOP_PAD }]}>
                 <TouchableOpacity style={styles.roundIcon} onPress={() => setMenuScreen('PROFILE')}>
                   {user.avatar_url ? <Image source={{ uri: user.avatar_url }} style={{ width: 38, height: 38, borderRadius: 19 }} /> : <Ionicons name="person" size={20} color="#0F172A" />}
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.earnBadge} onPress={() => setMenuScreen('WALLET')}>
-                  <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 15 }}>৳ {wallet.total_earned}</Text>
+                  <Text style={{ color: '#00D2B8', fontSize: 10, fontWeight: '800' }}>{bn ? 'আজ' : 'Today'}</Text>
+                  <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 15 }}>৳ {wallet.today_earned || '0.00'}</Text>
                   {Number(wallet.balance) < 0 && <View style={styles.dueDot} />}
                 </TouchableOpacity>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -619,10 +619,9 @@ export default function App() {
                 </View>
               </View>
 
-              {/* Peak Hour Boost Banner (No map cloud) */}
               {peakHour && !activeRide && (
                 <View style={[styles.peakFloating, { top: TOP_PAD + 52 }]}>
-                  <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>🔥 Peak Hour Active: {peakHour.multiplier}x Fare ({peakHour.start}-{peakHour.end})</Text>
+                  <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>🔥 {peakHour.title}: {peakHour.multiplier}x ({peakHour.start_time}-{peakHour.end_time})</Text>
                 </View>
               )}
 
@@ -736,6 +735,7 @@ export default function App() {
           <Text style={{ fontSize: 13, color: '#64748b' }}>{t.totalEarnings}</Text>
           <Text style={{ fontSize: 38, fontWeight: '900', color: '#00D2B8', marginVertical: 4 }}>{wallet.total_earned}৳</Text>
           <View style={styles.earnStats}>
+            <View style={styles.earnRow}><Text style={{ color: '#475569' }}>{bn ? 'আজকের আয়' : "Today's Earning"}</Text><Text style={{ fontWeight: '800', color: '#059669' }}>{wallet.today_earned || 0}৳</Text></View>
             <View style={styles.earnRow}><Text style={{ color: '#475569' }}>{t.trips}</Text><Text style={{ fontWeight: '800' }}>{txns.length}</Text></View>
             <View style={styles.earnRow}><Text style={{ color: '#475569' }}>{t.totalWithdrawn}</Text><Text style={{ fontWeight: '800' }}>{wallet.total_withdrawn}৳</Text></View>
           </View>
@@ -755,7 +755,7 @@ export default function App() {
         <ScrollView style={{ flex: 1, padding: 18, paddingTop: TOP_PAD }}>
           <Text style={[styles.h1, { color: themeTxt }]}>{t.inbox}</Text>
           <TouchableOpacity style={styles.inboxRow} onPress={() => setSsModal('SUPPORT')}>
-            <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15, color: '#00D2B8' }}>💬 Contact Zoddir Support</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Chat, send voice or files to Admin</Text></View>
+            <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15, color: '#00D2B8' }}>💬 Contact Zoddir Support</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Chat, send voice, files or call Admin</Text></View>
             <Ionicons name="chevron-forward" size={20} color="#00D2B8" />
           </TouchableOpacity>
           <TouchableOpacity style={styles.inboxRow} onPress={() => setMenuScreen('DOCUMENTS')}>
@@ -869,7 +869,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', padding: 14, borderRadius: 12 },
   grayPill: { flexDirection: 'row', gap: 6, backgroundColor: '#f1f5f9', paddingVertical: 13, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
   mapFloating: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 },
-  earnBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F172A', paddingHorizontal: 18, paddingVertical: 8, borderRadius: 22, borderWidth: 1.5, borderColor: '#00D2B8', elevation: 6 },
+  earnBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, borderWidth: 1.5, borderColor: '#00D2B8', elevation: 6 },
   dueDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fb7185' },
   peakFloating: { position: 'absolute', alignSelf: 'center', backgroundColor: '#A3E635', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, elevation: 6, zIndex: 10 },
   homeSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 18, borderTopLeftRadius: 26, borderTopRightRadius: 26, elevation: 20 },
@@ -887,8 +887,6 @@ const styles = StyleSheet.create({
   timerBadge: { backgroundColor: '#00D2B8', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   countTrack: { height: 4, backgroundColor: '#1e293b', borderRadius: 4, overflow: 'hidden' },
   countFill: { height: 4, backgroundColor: '#A3E635' },
-  skipBtn: { flex: 1, backgroundColor: '#1e293b', borderWidth: 1.5, borderColor: '#475569', paddingVertical: 14, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  acceptBtn: { flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 14, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   stepRow: { flexDirection: 'row', gap: 6 },
   stepPill: { flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 6, borderRadius: 10, alignItems: 'center' },
   liveTimerBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },

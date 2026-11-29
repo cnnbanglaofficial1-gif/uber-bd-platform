@@ -18,6 +18,7 @@ export default function SupportAndSafetyModal({
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [isRecVoice, setIsRecVoice] = useState(false);
+  const [supportPhone, setSupportPhone] = useState('01700000000');
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -31,6 +32,9 @@ export default function SupportAndSafetyModal({
 
   useEffect(() => {
     if (visible && mode === 'SUPPORT') {
+      axios.get(`${API}/api/settings/public`).then((r) => {
+        if (r.data?.support_phone) setSupportPhone(r.data.support_phone);
+      }).catch(() => {});
       loadMessages();
       const iv = setInterval(loadMessages, 5000);
       return () => clearInterval(iv);
@@ -100,10 +104,8 @@ export default function SupportAndSafetyModal({
   };
 
   const playAudio = (uriOrData) => {
-    try {
-      const p = createAudioPlayer({ uri: uriOrData });
-      p.play();
-    } catch { Alert.alert('Error', 'Cannot play audio'); }
+    try { const p = createAudioPlayer({ uri: uriOrData }); p.play(); }
+    catch { Alert.alert('Error', 'Cannot play audio'); }
   };
 
   if (!visible) return null;
@@ -113,8 +115,13 @@ export default function SupportAndSafetyModal({
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-          <Text style={styles.headerTxt}>{mode === 'SAFETY' ? (bn ? 'সেফটি হাব (Safety Hub)' : 'Safety Hub') : (bn ? 'সাপোর্ট চ্যাট (Support)' : 'Contact Support')}</Text>
-          <View style={{ width: 24 }} />
+          <Text style={styles.headerTxt}>{mode === 'SAFETY' ? (bn ? 'সেফটি হাব' : 'Safety Hub') : (bn ? 'সাপোর্ট চ্যাট' : 'Contact Support')}</Text>
+          {mode === 'SUPPORT' ? (
+            <TouchableOpacity style={styles.callAdminBtn} onPress={() => Linking.openURL(`tel:${supportPhone}`)}>
+              <Ionicons name="call" size={16} color="#0F172A" />
+              <Text style={{ fontWeight: '900', fontSize: 12, color: '#0F172A' }}>{bn ? 'কল' : 'Call'}</Text>
+            </TouchableOpacity>
+          ) : <View style={{ width: 24 }} />}
         </View>
 
         {mode === 'SAFETY' && (
@@ -185,18 +192,9 @@ export default function SupportAndSafetyModal({
             </ScrollView>
 
             <View style={styles.chatInputBar}>
-              <TouchableOpacity style={styles.plusBtn} onPress={attachPlusMenu}>
-                <Ionicons name="add" size={24} color="#0F172A" />
-              </TouchableOpacity>
-              <TextInput
-                style={styles.chatInput}
-                placeholder={bn ? 'মেসেজ লিখুন...' : 'Type message...'}
-                value={text}
-                onChangeText={setText}
-              />
-              <TouchableOpacity style={[styles.micBtn, isRecVoice && { backgroundColor: '#e11d48' }]} onPress={toggleVoiceRecord}>
-                <Ionicons name={isRecVoice ? 'stop' : 'mic'} size={20} color="#fff" />
-              </TouchableOpacity>
+              <TouchableOpacity style={styles.plusBtn} onPress={attachPlusMenu}><Ionicons name="add" size={24} color="#0F172A" /></TouchableOpacity>
+              <TextInput style={styles.chatInput} placeholder={bn ? 'মেসেজ লিখুন...' : 'Type message...'} value={text} onChangeText={setText} />
+              <TouchableOpacity style={[styles.micBtn, isRecVoice && { backgroundColor: '#e11d48' }]} onPress={toggleVoiceRecord}><Ionicons name={isRecVoice ? 'stop' : 'mic'} size={20} color="#fff" /></TouchableOpacity>
               <TouchableOpacity style={styles.sendBtn} onPress={() => { if (text.trim()) sendMsg({ msg_type: 'TEXT', content: text.trim() }); }} disabled={loading}>
                 {loading ? <ActivityIndicator color="#0F172A" size="small" /> : <Ionicons name="send" size={18} color="#0F172A" />}
               </TouchableOpacity>
@@ -212,6 +210,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingTop: 16 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   headerTxt: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
+  callAdminBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#A3E635', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18 },
   sosCard: { backgroundColor: '#0F172A', padding: 22, borderRadius: 22, alignItems: 'center', borderWidth: 1.5, borderColor: '#00D2B8', marginBottom: 16 },
   sosTitle: { color: '#fff', fontSize: 20, fontWeight: '900', marginTop: 10, textAlign: 'center' },
   sosSub: { color: '#cbd5e1', fontSize: 12, textAlign: 'center', marginTop: 4, marginBottom: 16 },
