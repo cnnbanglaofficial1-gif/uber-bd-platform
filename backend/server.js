@@ -299,7 +299,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       <p style="color:#94a3b8;font-size:12px;">Valid for 2 hours. Do not share this code.</p>
     </div>`;
 
-    if (process.env.MAILJET_API_KEY && process.env.MAILJET_SECRET_KEY && process.env.EMAIL_USER) { const auth = Buffer.from(process.env.MAILJET_API_KEY + ":" + process.env.MAILJET_SECRET_KEY).toString("base64"); await axios.post("https://api.mailjet.com/v3.1/send", { Messages: [{ From: { Email: process.env.EMAIL_USER, Name: "Zoddir" }, To: [{ Email: email }], Subject: "Zoddir Password Reset Code", HTMLPart: htmlBody }] }, { headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, timeout: 8000 }); return res.json({ sent: true, message: "6-digit code sent to your email! (Valid for 2 hours)" }); }
+    if (process.env.MAILJET_API_KEY && process.env.MAILJET_SECRET_KEY && process.env.EMAIL_USER) { const auth = Buffer.from(process.env.MAILJET_API_KEY + ":" + process.env.MAILJET_SECRET_KEY).toString("base64"); await axios.post("https://api.mailjet.com/v3.1/send", { Messages: [{ From: { Email: process.env.EMAIL_USER, Name: "Zoddir" }, To: [{ Email: email }], Subject: "Zoddir Password Reset Code", TextPart: "Hi, your Zoddir 6-digit password reset code is: " + code + ". Valid for 2 hours.", HTMLPart: htmlBody }] }, { headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, timeout: 8000 }); return res.json({ sent: true, message: "6-digit code sent to your email! (Valid for 2 hours)" }); }
     if (process.env.BREVO_API_KEY && process.env.EMAIL_USER) {
       await axios.post('https://api.brevo.com/v3/smtp/email', {
         sender: { name: 'Zoddir', email: process.env.EMAIL_USER },
