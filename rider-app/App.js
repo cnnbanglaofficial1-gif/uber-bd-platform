@@ -78,19 +78,21 @@ export default function App() {
   const [fSent, setFSent] = useState(false);
 
   const [mainTab, setMainTab] = useState('HOME');
-  const [stage, setStage] = useState('MAIN');
+  const [stage, setStage] = useState('MAIN'); // 'MAIN' | 'PLAN' | 'PICK_ON_MAP' | 'CHOOSE' | 'CONFIRM_PICKUP' | 'ACTIVE'
 
   const [pickup, setPickup] = useState({ lat: 23.8103, lng: 90.4125 });
   const [pickupAddress, setPickupAddress] = useState('Current location');
   const [pickupQuery, setPickupQuery] = useState('Current location');
+  const [stops, setStops] = useState([]); // up to 5 stops: [{ lat, lng, address, query }]
   const [drop, setDrop] = useState(null);
   const [dropAddress, setDropAddress] = useState('');
   const [dropQuery, setDropQuery] = useState('');
-  const [activeField, setActiveField] = useState('DROP');
+  const [activeField, setActiveField] = useState('DROP'); // 'PICKUP' | 'DROP' | 'STOP_0'..'STOP_4'
   const [searchResults, setSearchResults] = useState([]);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
   const [recenterCount, setRecenterCount] = useState(0);
   const [centerTemp, setCenterTemp] = useState(null);
+  const [mapPinLabel, setMapPinLabel] = useState('Move map to set pin...');
   const [nearbyDrivers, setNearbyDrivers] = useState([]);
 
   const [rideType, setRideType] = useState('RIDE');
@@ -134,9 +136,7 @@ export default function App() {
           const p = await AudioModule.requestRecordingPermissionsAsync();
           if (p.granted) {
             await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-            await tripRecorder.prepareToRecordAsync();
-            tripRecorder.record();
-            setIsTripRecording(true);
+            await tripRecorder.prepareToRecordAsync(); tripRecorder.record(); setIsTripRecording(true);
           }
         } catch {}
       } else if (isTripRecording && activeRide?.status !== 'STARTED') {
@@ -243,7 +243,7 @@ export default function App() {
 
   const resetToHome = () => {
     setActiveRide(null); setCancelStep(0); setStage('MAIN');
-    setDrop(null); setDropAddress(''); setDropQuery('');
+    setDrop(null); setDropAddress(''); setDropQuery(''); setStops([]);
     setEstimates([]); setRouteCoords([]); setDriverLoc(null);
     setRideType('RIDE'); setRideScope('LOCAL'); setParcelMeta(null);
     loadHistory();
@@ -287,9 +287,15 @@ export default function App() {
     setLoading(false);
   };
 
+  // ২০০ মিলিসেকেন্ডে ফাস্ট সার্চ
   const searchPlace = (text, field) => {
     setActiveField(field);
-    if (field === 'PICKUP') setPickupQuery(text); else setDropQuery(text);
+    if (field === 'PICKUP') setPickupQuery(text);
+    else if (field === 'DROP') setDropQuery(text);
+    else if (field.startsWith('STOP_')) {
+      const idx = Number(field.split('_')[1]);
+      setStops((prev) => prev.map((s, i) => (i === idx ? { ...s, query: text } : s)));
+    }
     if (searchTimer.current) clearTimeout(searchTimer.current);
     if (text.trim().length < 2) { setSearchResults([]); setSearchingPlaces(false); return; }
     setSearchingPlaces(true);
@@ -299,16 +305,44 @@ export default function App() {
         setSearchResults(res.data.places || []);
       } catch { setSearchResults([]); }
       setSearchingPlaces(false);
-    }, 320);
+    }, 200);
+  };
+
+  const applySelectedLocation = (coords, title) => {
+    setSearchResults([]);
+    if (activeField === 'PICKUP') {
+      setPickup(coords); setPickupAddress(title); setPickupQuery(title); setActiveField('DROP');
+      setStage('PLAN');
+    } else if (activeField.startsWith('STOP_')) {
+      const idx = Number(activeField.split('_')[1]);
+      setStops((prev) => prev.map((s, i) => (i === idx ? { ...coords, address: title, query: title } : s)));
+      setActiveField('DROP');
+      setStage('PLAN');
+    } else {
+      openChooseRide(pickup, coords, title, rideType === 'PARCEL' ? 'BIKE' : selectedVehicle);
+    }
+  };
+
+  const addStopSlot = () => {
+    if (stops.length >= 5) return Alert.alert('Max 5 Stops', 'You can add up to 5 stops.');
+    const nextIdx = stops.length;
+    setStops([...stops, { lat: null, lng: null, address: '', query: '' }]);
+    setActiveField(`STOP_${nextIdx}`);
+  };
+
+  const removeStopSlot = (idx) => {
+    setStops(stops.filter((_, i) => i !== idx));
+    setActiveField('DROP');
   };
 
   const openChooseRide = async (pCoords, dCoords, dLabel, vType = selectedVehicle, rType = rideType, hrs = rentalHours) => {
+    const validStops = stops.filter((s) => s.lat && s.lng);
     setDrop(dCoords); setDropAddress(dLabel); setDropQuery(dLabel);
     setStage('CHOOSE'); setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/estimate`, {
         pickup_lat: pCoords.lat, pickup_lng: pCoords.lng, drop_lat: dCoords?.lat, drop_lng: dCoords?.lng,
-        promo_code: promoCode, ride_type: rType, rental_hours: hrs
+        stops: validStops, promo_code: promoCode, ride_type: rType, rental_hours: hrs
       });
       const estList = res.data.estimates || [];
       const scope = res.data.ride_scope || 'LOCAL';
@@ -329,10 +363,11 @@ export default function App() {
   const confirmAndRequestRide = async () => {
     const finalPickup = centerTemp || pickup;
     const chosen = estimates.find((e) => e.vehicle_type === selectedVehicle);
+    const validStops = stops.filter((s) => s.lat && s.lng);
     setPickup(finalPickup); setLoading(true);
     try {
-      const meta = rideType === 'RENTAL' ? { rental_hours: rentalHours, included_km: rentalHours * 15 }
-        : rideType === 'PARCEL' ? (parcelMeta || {}) : {};
+      const meta = rideType === 'RENTAL' ? { rental_hours: rentalHours, included_km: rentalHours * 15, stops: validStops }
+        : rideType === 'PARCEL' ? { ...(parcelMeta || {}), stops: validStops } : { stops: validStops };
       const res = await axios.post(`${API}/api/rides/request`, {
         vehicle_type: selectedVehicle, ride_scope: rideScope,
         pickup_lat: finalPickup.lat, pickup_lng: finalPickup.lng, pickup_address: pickupAddress,
@@ -371,9 +406,7 @@ export default function App() {
   const submitReview = async () => {
     if (revRating > 0 && completedReceipt?.id) {
       try {
-        await axios.post(`${API}/api/rides/${completedReceipt.id}/review`, {
-          rating: revRating, tags: revTags.join(', '), comment: revComment
-        }, { headers: { Authorization: `Bearer ${token}` } });
+        await axios.post(`${API}/api/rides/${completedReceipt.id}/review`, { rating: revRating, tags: revTags.join(', '), comment: revComment }, { headers: { Authorization: `Bearer ${token}` } });
       } catch {}
     }
     setCompletedReceipt(null); resetToHome();
@@ -462,6 +495,7 @@ export default function App() {
     return true;
   });
 
+  // STAGE: PLAN YOUR RIDE (WITH CLEAR X BUTTONS, ADD UP TO 5 STOPS, AND SET LOCATION ON MAP)
   if (stage === 'PLAN') {
     return (
       <View style={[styles.fullWhite, { paddingTop: TOP_PAD }]}>
@@ -469,26 +503,68 @@ export default function App() {
         <View style={styles.planHeader}>
           <TouchableOpacity onPress={() => { setRideType('RIDE'); setStage('MAIN'); }}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
           <Text style={{ fontSize: 20, fontWeight: '800', color: '#0F172A' }}>{rideType === 'PARCEL' ? t.parcelDest : t.planRide}</Text>
-          <View style={{ width: 26 }} />
+          <TouchableOpacity style={styles.addStopTopBtn} onPress={addStopSlot}>
+            <Ionicons name="add" size={18} color="#0F172A" /><Text style={{ fontSize: 11, fontWeight: '800', color: '#0F172A' }}>Stop ({stops.length}/5)</Text>
+          </TouchableOpacity>
         </View>
+
         <View style={styles.planInputBox}>
-          <View style={styles.planRow}><View style={styles.dotTeal} /><TextInput style={styles.planInput} value={pickupQuery} onFocus={() => setActiveField('PICKUP')} onChangeText={(tx) => searchPlace(tx, 'PICKUP')} placeholder={t.pickupPh} /></View>
+          {/* Pickup Row with Clear X */}
+          <View style={styles.planRow}>
+            <View style={styles.dotTeal} />
+            <TextInput style={styles.planInput} value={pickupQuery} onFocus={() => setActiveField('PICKUP')} onChangeText={(tx) => searchPlace(tx, 'PICKUP')} placeholder={t.pickupPh} />
+            {!!pickupQuery && (
+              <TouchableOpacity onPress={() => { setPickupQuery(''); setActiveField('PICKUP'); setSearchResults([]); }}>
+                <Ionicons name="close-circle" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Up to 5 Stops */}
+          {stops.map((st, idx) => (
+            <View key={idx}>
+              <View style={{ height: 1, backgroundColor: '#e2e8f0', marginLeft: 24, marginVertical: 5 }} />
+              <View style={styles.planRow}>
+                <View style={styles.stopBadgeSmall}><Text style={{ color: '#A3E635', fontSize: 10, fontWeight: '900' }}>{idx + 1}</Text></View>
+                <TextInput style={styles.planInput} value={st.query} onFocus={() => setActiveField(`STOP_${idx}`)} onChangeText={(tx) => searchPlace(tx, `STOP_${idx}`)} placeholder={`Stop ${idx + 1}`} />
+                <TouchableOpacity onPress={() => removeStopSlot(idx)}><Ionicons name="close" size={18} color="#e11d48" /></TouchableOpacity>
+              </View>
+            </View>
+          ))}
+
           <View style={{ height: 1, backgroundColor: '#e2e8f0', marginLeft: 24, marginVertical: 6 }} />
-          <View style={styles.planRow}><View style={styles.sqNavy} /><TextInput style={styles.planInput} value={dropQuery} onFocus={() => setActiveField('DROP')} onChangeText={(tx) => searchPlace(tx, 'DROP')} placeholder={t.whereTo} autoFocus /></View>
+          {/* Drop Row with Clear X */}
+          <View style={styles.planRow}>
+            <View style={styles.sqNavy} />
+            <TextInput style={styles.planInput} value={dropQuery} onFocus={() => setActiveField('DROP')} onChangeText={(tx) => searchPlace(tx, 'DROP')} placeholder={t.whereTo} autoFocus />
+            {!!dropQuery && (
+              <TouchableOpacity onPress={() => { setDropQuery(''); setActiveField('DROP'); setSearchResults([]); }}>
+                <Ionicons name="close-circle" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 10 }}>
+
+        <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 8 }} keyboardShouldPersistTaps="handled">
+          {/* SET LOCATION ON MAP BUTTON (SCREENSHOT 2) */}
+          <TouchableOpacity style={styles.setMapRow} onPress={() => { setCenterTemp(pickup); setMapPinLabel(pickupAddress); setStage('PICK_ON_MAP'); }}>
+            <View style={[styles.placeIcon, { backgroundColor: '#0F172A' }]}><Ionicons name="pin" size={18} color="#00D2B8" /></View>
+            <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A', flex: 1 }}>
+              {bn ? 'ম্যাপে লোকেশন সেট করুন' : 'Set location on map'} ({activeField === 'PICKUP' ? 'Pickup' : activeField.startsWith('STOP') ? 'Stop' : 'Destination'})
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color="#64748b" />
+          </TouchableOpacity>
+
           {searchingPlaces && <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 10, alignItems: 'center' }}><ActivityIndicator color="#00D2B8" /><Text style={{ color: '#64748b' }}>{t.searchingPlaces}</Text></View>}
+
           {searchResults.map((item, i) => (
-            <TouchableOpacity key={i} style={styles.placeRow} onPress={() => {
-              setSearchResults([]);
-              if (activeField === 'PICKUP') { setPickup({ lat: item.lat, lng: item.lng }); setPickupAddress(item.name); setPickupQuery(item.name); setActiveField('DROP'); }
-              else openChooseRide(pickup, { lat: item.lat, lng: item.lng }, item.name, rideType === 'PARCEL' ? 'BIKE' : selectedVehicle);
-            }}>
+            <TouchableOpacity key={i} style={styles.placeRow} onPress={() => applySelectedLocation({ lat: item.lat, lng: item.lng }, item.name)}>
               <View style={styles.placeIcon}><Ionicons name="location" size={18} color="#0F172A" /></View>
               <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 15 }}>{item.name}</Text><Text style={{ color: '#64748b', fontSize: 12 }} numberOfLines={1}>{item.subtitle}</Text></View>
               <Text style={{ fontSize: 12, color: '#00D2B8', fontWeight: '800' }}>{calcKm(pickup.lat, pickup.lng, item.lat, item.lng)} km</Text>
             </TouchableOpacity>
           ))}
+
           {!searchingPlaces && searchResults.length === 0 && (
             <>
               <Text style={{ fontWeight: '700', color: '#64748b', fontSize: 12, marginVertical: 8 }}>{t.quickSelect}</Text>
@@ -498,7 +574,7 @@ export default function App() {
                 { t: 'Narayanganj Chashara (Intercity)', lat: 23.6238, lng: 90.5000 },
                 { t: 'Gazipur Chowrasta (Intercity)', lat: 23.9905, lng: 90.3820 }
               ].map((q) => (
-                <TouchableOpacity key={q.t} style={styles.placeRow} onPress={() => openChooseRide(pickup, { lat: q.lat, lng: q.lng }, q.t, rideType === 'PARCEL' ? 'BIKE' : selectedVehicle)}>
+                <TouchableOpacity key={q.t} style={styles.placeRow} onPress={() => applySelectedLocation({ lat: q.lat, lng: q.lng }, q.t)}>
                   <View style={styles.placeIcon}><Ionicons name="time" size={18} color="#0F172A" /></View>
                   <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 15 }}>{q.t}</Text><Text style={{ color: '#64748b', fontSize: 12 }}>{calcKm(pickup.lat, pickup.lng, q.lat, q.lng)} km</Text></View>
                 </TouchableOpacity>
@@ -510,12 +586,45 @@ export default function App() {
     );
   }
 
-  if (stage === 'CHOOSE' || stage === 'CONFIRM_PICKUP' || (stage === 'ACTIVE' && activeRide)) {
+  // STAGE: SET LOCATION ON MAP (SCREENSHOT 3)
+  if (stage === 'PICK_ON_MAP') {
     return (
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
         <LeafletMap
-          pickup={pickup} drop={drop} driverLoc={driverLoc} nearbyDrivers={nearbyDrivers}
+          pickup={centerTemp || pickup} confirmMode={true} recenterCount={recenterCount}
+          onCenterChange={(c) => { setCenterTemp(c); reverseGeo(c.lat, c.lng, setMapPinLabel); }}
+        />
+        <View style={[styles.mapTopBar, { top: TOP_PAD }]}>
+          <TouchableOpacity style={styles.roundBtn} onPress={() => setStage('PLAN')}><Ionicons name="arrow-back" size={22} color="#0F172A" /></TouchableOpacity>
+          <TouchableOpacity style={styles.roundBtn} onPress={() => { fetchGPS(); setRecenterCount((c) => c + 1); }}><Ionicons name="locate" size={22} color="#0F172A" /></TouchableOpacity>
+        </View>
+        <View style={styles.zoddirSheet}>
+          <View style={styles.sheetHandle} />
+          <Text style={styles.sheetTitle}>
+            {activeField === 'PICKUP' ? 'Set your pickup' : activeField.startsWith('STOP') ? 'Set stop location' : 'Set your destination'}
+          </Text>
+          <Text style={{ textAlign: 'center', color: '#64748b', fontSize: 12, marginBottom: 10 }}>Drag the map to move the pin</Text>
+          <View style={styles.pinAddressBox}>
+            <View style={styles.sqNavy} />
+            <Text style={{ flex: 1, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>{mapPinLabel}</Text>
+            <Ionicons name="search" size={18} color="#64748b" />
+          </View>
+          <TouchableOpacity style={styles.navyBtn} onPress={() => applySelectedLocation(centerTemp || pickup, mapPinLabel)}>
+            <Text style={styles.navyBtnTxt}>Confirm location</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  if (stage === 'CHOOSE' || stage === 'CONFIRM_PICKUP' || (stage === 'ACTIVE' && activeRide)) {
+    const validStops = stops.filter((s) => s.lat && s.lng);
+    return (
+      <View style={{ flex: 1, backgroundColor: '#fff' }}>
+        <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
+        <LeafletMap
+          pickup={pickup} drop={drop} stops={validStops} driverLoc={driverLoc} nearbyDrivers={nearbyDrivers}
           routeCoords={routeCoords} recenterCount={recenterCount}
           confirmMode={stage === 'CONFIRM_PICKUP'} etaText={tripMeta ? `${tripMeta.min} min` : ''}
           onCenterChange={(c) => { if (stage === 'CONFIRM_PICKUP') { setCenterTemp(c); reverseGeo(c.lat, c.lng, setPickupAddress); } }}
@@ -548,10 +657,13 @@ export default function App() {
             <Text style={styles.sheetTitle}>
               {rideScope === 'INTERCITY' ? `Intercity Rides (${activeDistrict} Outer Zone)` : rideType === 'RENTAL' ? `Rentals (${rentalHours} hr • ${rentalHours * 15} km)` : t.chooseRide}
             </Text>
+            {tripMeta?.km < 0.4 && (
+              <View style={styles.closeWarn}><Text style={{ color: '#9a3412', fontSize: 11, fontWeight: '700' }}>⚠️ Your pick-up and drop-off are very close ({tripMeta.km} km)</Text></View>
+            )}
             {tripMeta?.surgeMult > 1 && (
               <View style={styles.surgePill}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>⚡ {tripMeta.surgeLabel || `${tripMeta.surgeMult}x High Demand`}</Text></View>
             )}
-            <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 250 }} showsVerticalScrollIndicator={false}>
               {filteredEstimates.map((est) => {
                 const active = selectedVehicle === est.vehicle_type;
                 const meta = getVehicleMeta(est.vehicle_type, rideType);
@@ -566,7 +678,7 @@ export default function App() {
                         <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{meta.name}</Text>
                         {meta.badge && <Text style={styles.fasterBadge}>{meta.badge}</Text>}
                       </View>
-                      <Text style={{ fontSize: 11, color: '#64748b' }}>{meta.desc}</Text>
+                      <Text style={{ fontSize: 11, color: '#64748b' }}>{meta.desc} {validStops.length ? `• ${validStops.length} stops` : ''}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={{ fontSize: 16, fontWeight: '900', color: '#0F172A' }}>BDT {est.estimated_fare}</Text>
@@ -720,7 +832,7 @@ export default function App() {
             <TouchableOpacity style={styles.modeTab} onPress={() => setServiceModal('RENTAL')}><Ionicons name="time" size={20} color="#64748b" /><Text style={{ fontWeight: '700', fontSize: 16, color: '#64748b' }}>{t.rentals}</Text></TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.wherePill} onPress={() => { setRideType('RIDE'); setStage('PLAN'); }}>
+          <TouchableOpacity style={styles.wherePill} onPress={() => { setRideType('RIDE'); setActiveField('DROP'); setStage('PLAN'); }}>
             <Ionicons name="search" size={22} color="#0F172A" />
             <Text style={{ flex: 1, fontSize: 18, fontWeight: '700', color: '#334155' }}>{t.whereTo}</Text>
             <View style={styles.laterPill}><Ionicons name="calendar" size={14} color="#0F172A" /><Text style={{ fontWeight: '700', fontSize: 12 }}>{t.later}</Text></View>
@@ -929,18 +1041,23 @@ const styles = StyleSheet.create({
   navTab: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 24 },
   navTabActive: { backgroundColor: '#1e293b' },
   planHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 12 },
+  addStopTopBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: '#A3E635', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14 },
   planInputBox: { marginHorizontal: 18, borderWidth: 2, borderColor: '#0F172A', borderRadius: 16, padding: 12 },
   planRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dotTeal: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#00D2B8' },
   sqNavy: { width: 10, height: 10, backgroundColor: '#0F172A' },
+  stopBadgeSmall: { width: 18, height: 18, borderRadius: 4, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
   planInput: { flex: 1, fontSize: 15, fontWeight: '600', paddingVertical: 2 },
+  setMapRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#e2e8f0' },
+  pinAddressBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#f1f5f9', padding: 14, borderRadius: 12, marginBottom: 10 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   mapTopBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10, gap: 8 },
   roundBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 6 },
   topRoutePill: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 24, elevation: 6 },
   zoddirSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingBottom: 22, paddingTop: 10, elevation: 20 },
   sheetHandle: { width: 40, height: 4, backgroundColor: '#cbd5e1', borderRadius: 4, alignSelf: 'center', marginBottom: 10 },
-  sheetTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginBottom: 8 },
+  sheetTitle: { fontSize: 19, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginBottom: 8 },
+  closeWarn: { backgroundColor: '#ffedd5', padding: 8, borderRadius: 10, alignItems: 'center', marginBottom: 6 },
   surgePill: { backgroundColor: '#A3E635', alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, marginBottom: 8 },
   rideOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14, marginBottom: 6, borderWidth: 2, borderColor: 'transparent' },
   rideOptionActive: { borderColor: '#00D2B8', backgroundColor: '#f0fdfa' },

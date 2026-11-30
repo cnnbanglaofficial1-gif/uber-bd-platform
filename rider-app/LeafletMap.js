@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 export default function LeafletMap({
-  pickup, drop, driverLoc, nearbyDrivers = [], routeCoords = [],
+  pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [],
   recenterCount = 0, confirmMode = false, etaText = '',
   onMapPress, onCenterChange
 }) {
@@ -20,6 +20,7 @@ export default function LeafletMap({
         body, html, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f5f9; }
         .pickup-dot { width: 18px; height: 18px; background: #00D2B8; border: 3px solid #0F172A; border-radius: 50%; box-shadow: 0 2px 8px rgba(0,210,184,0.6); }
         .drop-sq { width: 16px; height: 16px; background: #A3E635; border: 3px solid #0F172A; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+        .stop-num { width: 22px; height: 22px; background: #0F172A; color: #A3E635; border: 2px solid #00D2B8; border-radius: 6px; font-family: sans-serif; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
         .car-pin { font-size: 24px; line-height: 24px; filter: drop-shadow(0 2px 4px rgba(15,23,42,0.4)); }
         .eta-tag { background: #0F172A; color: #A3E635; font-family: sans-serif; font-weight: 800; font-size: 12px; padding: 5px 10px; border-radius: 10px; border: 1.5px solid #00D2B8; box-shadow: 0 3px 10px rgba(0,0,0,0.25); white-space: nowrap; }
       </style>
@@ -35,25 +36,19 @@ export default function LeafletMap({
           attributionControl: false
         });
 
-        let mapLoaded = false, pendingData = null, lastRecenter = 0;
+        let mapLoaded = false, pendingData = null, lastRecenter = 0, lastRouteKey = '';
         const pEl = document.createElement('div'); pEl.className = 'pickup-dot';
         const pickupMarker = new maplibregl.Marker({ element: pEl }).setLngLat([${pickup.lng}, ${pickup.lat}]).addTo(map);
-        let dropMarker = null, driverMarker = null, etaMarker = null, nearbyMarkers = [];
+        let dropMarker = null, driverMarker = null, etaMarker = null, nearbyMarkers = [], stopMarkers = [];
 
         map.on('load', () => {
           mapLoaded = true;
           map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
-          map.addLayer({
-            id: 'route-line', type: 'line', source: 'route',
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': '#0F172A', 'line-width': 5 }
-          });
+          map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
           if (pendingData) applyUpdate(pendingData);
         });
 
-        map.on('click', (e) => {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CLICK', lat: e.lngLat.lat, lng: e.lngLat.lng }));
-        });
+        map.on('click', (e) => window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CLICK', lat: e.lngLat.lat, lng: e.lngLat.lng })));
         map.on('moveend', () => {
           const c = map.getCenter();
           window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CENTER', lat: c.lat, lng: c.lng }));
@@ -68,6 +63,18 @@ export default function LeafletMap({
             map.flyTo({ center: [data.pickup.lng, data.pickup.lat], zoom: 16 });
             return;
           }
+
+          stopMarkers.forEach(m => m.remove());
+          stopMarkers = [];
+          if (!data.confirmMode && data.stops && data.stops.length) {
+            data.stops.forEach((s, idx) => {
+              const el = document.createElement('div');
+              el.className = 'stop-num';
+              el.innerText = String(idx + 1);
+              stopMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map));
+            });
+          }
+
           if (data.drop && !data.confirmMode) {
             if (!dropMarker) {
               const dEl = document.createElement('div'); dEl.className = 'drop-sq';
@@ -75,7 +82,7 @@ export default function LeafletMap({
             } else dropMarker.setLngLat([data.drop.lng, data.drop.lat]);
           } else if (dropMarker) { dropMarker.remove(); dropMarker = null; }
 
-          if (data.driverLoc) {
+          if (data.driverLoc && !data.confirmMode) {
             if (!driverMarker) {
               const cEl = document.createElement('div'); cEl.className = 'car-pin'; cEl.innerText = '🚘';
               driverMarker = new maplibregl.Marker({ element: cEl }).setLngLat([data.driverLoc.lng, data.driverLoc.lat]).addTo(map);
@@ -94,20 +101,22 @@ export default function LeafletMap({
 
           const src = map.getSource('route');
           if (src) {
-            const coords = (!data.confirmMode && data.routeCoords && data.routeCoords.length > 1)
-              ? data.routeCoords.map(c => [c[1], c[0]]) : [];
+            const coords = (!data.confirmMode && data.routeCoords && data.routeCoords.length > 1) ? data.routeCoords.map(c => [c[1], c[0]]) : [];
             src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
-
             if (etaMarker) { etaMarker.remove(); etaMarker = null; }
+            const rKey = coords.length > 1 ? (coords[0][0].toFixed(4) + '_' + coords[coords.length - 1][0].toFixed(4) + '_' + coords.length) : '';
             if (coords.length > 1) {
               if (data.etaText) {
                 const eEl = document.createElement('div'); eEl.className = 'eta-tag'; eEl.innerText = data.etaText;
                 etaMarker = new maplibregl.Marker({ element: eEl, offset: [0, -20] }).setLngLat(coords[Math.floor(coords.length * 0.3)]).addTo(map);
               }
-              const bounds = new maplibregl.LngLatBounds();
-              coords.forEach(c => bounds.extend(c));
-              map.fitBounds(bounds, { padding: { top: 110, bottom: 390, left: 45, right: 45 }, maxZoom: 16 });
-            }
+              if (rKey !== lastRouteKey) {
+                lastRouteKey = rKey;
+                const bounds = new maplibregl.LngLatBounds();
+                coords.forEach(c => bounds.extend(c));
+                map.fitBounds(bounds, { padding: { top: 110, bottom: 390, left: 45, right: 45 }, maxZoom: 16 });
+              }
+            } else { lastRouteKey = ''; }
           }
         }
         window.updateMap = function(data) { if (!mapLoaded) { pendingData = data; return; } applyUpdate(data); };
@@ -117,9 +126,9 @@ export default function LeafletMap({
   `;
 
   useEffect(() => {
-    const payload = JSON.stringify({ pickup, drop, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText });
+    const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText });
     webRef.current?.injectJavaScript(`if(window.updateMap) window.updateMap(${payload}); true;`);
-  }, [pickup, drop, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText]);
+  }, [pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText]);
 
   return (
     <View style={styles.container}>
@@ -127,7 +136,8 @@ export default function LeafletMap({
         ref={webRef}
         originWhitelist={['*']}
         source={{ html, baseUrl: 'https://uber-bd-platform.onrender.com' }}
-        style={{ flex: 1 }}
+        style={{ flex: 1, backgroundColor: '#f1f5f9' }}
+        androidLayerType="hardware"
         javaScriptEnabled={true}
         domStorageEnabled={true}
         onMessage={(event) => {

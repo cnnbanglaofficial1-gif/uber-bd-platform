@@ -18,6 +18,7 @@ export default function DriverMenus({
   recordOnTrip, setRecordOnTrip, onOpenSafety, onOpenSupport
 }) {
   const t = STRINGS[lang || 'en'];
+  const bn = lang === 'bn';
   const dp = user?.driverProfile || {};
   const [loading, setLoading] = useState(false);
 
@@ -46,7 +47,7 @@ export default function DriverMenus({
   const [dueTrx, setDueTrx] = useState('');
   const [pubSettings, setPubSettings] = useState({});
 
-  const [earnSubTab, setEarnSubTab] = useState('DAILY');
+  const [earnSubTab, setEarnSubTab] = useState('TRIPS'); // 'TRIPS' | 'DAILY'
   const [dailyList, setDailyList] = useState([]);
   const [tripList, setTripList] = useState([]);
   const [refData, setRefData] = useState(null);
@@ -92,7 +93,7 @@ export default function DriverMenus({
         docs_json: extra.docs_json || undefined
       }, { headers: { Authorization: `Bearer ${token}` } });
       await onRefreshUser();
-      Alert.alert('Saved', lang === 'bn' ? 'তথ্য সংরক্ষণ হয়েছে!' : 'Profile updated!');
+      Alert.alert('Saved', bn ? 'তথ্য সংরক্ষণ হয়েছে!' : 'Profile updated!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -222,7 +223,7 @@ export default function DriverMenus({
             </ScrollView>
             <TextInput style={styles.input} value={vMake} onChangeText={setVMake} />
             <Text style={styles.lbl}>Model</Text><TextInput style={styles.input} value={vModel} onChangeText={setVModel} placeholder="Noah / Corolla / FZ-S" />
-            <Text style={styles.lbl}>Year (2004+ eligible for Go/Premium)</Text>
+            <Text style={styles.lbl}>Year</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
               {YEARS.map((y) => (
                 <TouchableOpacity key={y} onPress={() => setVYear(y)} style={[styles.miniPill, vYear === y && { backgroundColor: '#0F172A' }]}>
@@ -242,7 +243,7 @@ export default function DriverMenus({
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
             <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 14 }}>{dp.vehicle_type} Required Documents</Text>
-            <Text style={{ color: '#64748b', marginBottom: 16 }}>Admin-configured document checklist for {dp.vehicle_type}</Text>
+            <Text style={{ color: '#64748b', marginBottom: 16 }}>Admin-configured checklist</Text>
             {requiredDocs.map((docName) => {
               const done = !!docsJson[docName];
               return (
@@ -344,29 +345,50 @@ export default function DriverMenus({
           </ScrollView>
         )}
 
+        {/* EARNINGS DETAIL: ALL TRIPS (KM + MIN CLARITY) & 30-DAY DAILY */}
         {screen === 'EARNINGS_DETAIL' && (
           <View style={{ flex: 1 }}>
             <View style={styles.topNav}>
               <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-              <Text style={styles.navTitle}>30-Day Earnings & Trips</Text><View style={{ width: 24 }} />
+              <Text style={styles.navTitle}>{bn ? 'ট্রিপ ও ৩০ দিনের উপার্জন' : 'Trip & 30-Day Earnings'}</Text><View style={{ width: 24 }} />
             </View>
             <View style={styles.tabRow}>
-              <TouchableOpacity onPress={() => setEarnSubTab('DAILY')} style={[styles.tabBtn, earnSubTab === 'DAILY' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>30-Day Daily ({dailyList.length})</Text></TouchableOpacity>
-              <TouchableOpacity onPress={() => setEarnSubTab('TRIPS')} style={[styles.tabBtn, earnSubTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>All Trips ({tripList.length})</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setEarnSubTab('TRIPS')} style={[styles.tabBtn, earnSubTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}>
+                <Text style={{ fontWeight: '800', color: earnSubTab === 'TRIPS' ? '#0F172A' : '#64748b' }}>{bn ? `সব ট্রিপ (${tripList.length})` : `Trip History (${tripList.length})`}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setEarnSubTab('DAILY')} style={[styles.tabBtn, earnSubTab === 'DAILY' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}>
+                <Text style={{ fontWeight: '800', color: earnSubTab === 'DAILY' ? '#0F172A' : '#64748b' }}>{bn ? `দৈনিক ৩০ দিন (${dailyList.length})` : `30-Day Daily (${dailyList.length})`}</Text>
+              </TouchableOpacity>
             </View>
             <ScrollView style={{ flex: 1, padding: 18 }}>
               {earnSubTab === 'DAILY' ? dailyList.map((d) => (
-                <View key={d.day} style={styles.tripCard}><View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15 }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} trips • Total ৳{d.total_fare}</Text></View><Text style={{ fontSize: 18, fontWeight: '900', color: '#059669' }}>+৳{d.total_earning}</Text></View>
+                <View key={d.day} style={styles.tripCard}>
+                  <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15 }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} {bn ? 'টি ট্রিপ' : 'trips'} • Total Fare ৳{d.total_fare}</Text></View>
+                  <Text style={{ fontSize: 18, fontWeight: '900', color: '#059669' }}>+৳{d.total_earning}</Text>
+                </View>
               )) : tripList.map((tr) => (
-                <View key={tr.id} style={styles.tripCard}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontWeight: '800', fontSize: 14 }}>#{tr.id} [{tr.ride_type || 'RIDE'}] • {tr.payment_method} {tr.surge_multiplier > 1 ? `(${tr.surge_multiplier}x)` : ''}</Text>
-                    <Text style={{ fontSize: 12, color: '#475569' }}>{tr.pickup_address} → {tr.drop_address}</Text>
-                    <Text style={{ fontSize: 11, color: '#64748b' }}>{tr.actual_distance_km} km • {tr.actual_duration_min} min</Text>
+                <View key={tr.id} style={styles.tripDetailCard}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={{ fontWeight: '900', fontSize: 13, color: '#0F172A' }}>
+                      #{tr.id} • {tr.ride_scope || 'LOCAL'} • {tr.payment_method}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#64748b' }}>{tr.completed_at ? new Date(tr.completed_at).toLocaleString() : ''}</Text>
                   </View>
-                  <View style={{ alignItems: 'flex-end' }}><Text style={{ fontSize: 16, fontWeight: '900', color: '#059669' }}>+৳{tr.driver_earning}</Text><Text style={{ fontSize: 10, color: '#e11d48' }}>Comm -৳{tr.platform_commission}</Text></View>
+                  <Text style={{ fontSize: 12, color: '#334155', fontWeight: '600', marginBottom: 8 }}>{tr.pickup_address} → {tr.drop_address}</Text>
+
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <View style={styles.metricPill}><Ionicons name="speedometer-outline" size={14} color="#00D2B8" /><Text style={styles.metricTxt}>{tr.actual_distance_km} {bn ? 'কিমি' : 'km'}</Text></View>
+                    <View style={styles.metricPill}><Ionicons name="time-outline" size={14} color="#A3E635" /><Text style={styles.metricTxt}>{tr.actual_duration_min} {bn ? 'মিনিট' : 'min'}</Text></View>
+                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#059669' }}>+৳{tr.driver_earning}</Text>
+                      <Text style={{ fontSize: 10, color: '#64748b' }}>Fare ৳{tr.final_fare} • Comm -৳{tr.platform_commission}</Text>
+                    </View>
+                  </View>
                 </View>
               ))}
+              {(earnSubTab === 'DAILY' ? dailyList : tripList).length === 0 && (
+                <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>{bn ? 'এখনো কোনো সম্পন্ন ট্রিপ নেই' : 'No completed trips yet'}</Text>
+              )}
             </ScrollView>
           </View>
         )}
@@ -421,7 +443,7 @@ export default function DriverMenus({
             <View style={styles.docRow}>
               <Ionicons name="mic-outline" size={22} color="#0F172A" />
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={{ fontWeight: '700', fontSize: 16 }}>{lang === 'bn' ? 'ট্রিপ চলাকালীন অডিও রেকর্ড' : 'Record Audio When Trip Starts'}</Text>
+                <Text style={{ fontWeight: '700', fontSize: 16 }}>{bn ? 'ট্রিপ চলাকালীন অডিও রেকর্ড' : 'Record Audio When Trip Starts'}</Text>
                 <Text style={{ fontSize: 12, color: '#64748b' }}>{recordOnTrip ? 'ON' : 'OFF'}</Text>
               </View>
               <Switch value={!!recordOnTrip} onValueChange={setRecordOnTrip} trackColor={{ true: '#00D2B8' }} />
@@ -440,27 +462,17 @@ export default function DriverMenus({
             <Text style={{ fontSize: 26, fontWeight: '800', marginTop: 12 }}>Zoddir Driver Referrals</Text>
             <View style={styles.walletBox}>
               <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 14 }}>Your Referral Number: {user?.phone}</Text>
-              <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 22, marginTop: 6 }}>
-                Earn ৳{refData?.program?.bonus || 500} per friend!
-              </Text>
-              <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 4 }}>
-                When your referred driver completes {refData?.program?.target_trips || 15} trips within {refData?.program?.days_limit || 30} days, you automatically receive the bonus!
-              </Text>
+              <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 22, marginTop: 6 }}>Earn ৳{refData?.program?.bonus || 500} per friend!</Text>
+              <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 4 }}>When your referred driver completes {refData?.program?.target_trips || 15} trips within {refData?.program?.days_limit || 30} days, you automatically receive the bonus!</Text>
             </View>
             <TouchableOpacity style={styles.navyBtn} onPress={() => Share.share({ message: `Join Zoddir Driver & earn! Use my Referral Phone: ${user?.phone}` })}>
               <Text style={styles.navyBtnTxt}>Share Referral Number</Text>
             </TouchableOpacity>
-
             <Text style={{ fontSize: 16, fontWeight: '800', marginBottom: 8 }}>Referred Drivers ({refData?.referred_drivers?.length || 0})</Text>
             {(refData?.referred_drivers || []).map((rd) => (
               <View key={rd.id} style={styles.tripCard}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '800' }}>{rd.name} ({rd.phone})</Text>
-                  <Text style={{ fontSize: 12, color: '#64748b' }}>Trips: {rd.completed_trips} / {rd.referral_target_trips}</Text>
-                </View>
-                <Text style={{ fontWeight: '800', color: rd.referral_bonus_paid ? '#059669' : '#d97706' }}>
-                  {rd.referral_bonus_paid ? `Paid ৳${rd.referral_bonus_amount}` : 'In Progress'}
-                </Text>
+                <View style={{ flex: 1 }}><Text style={{ fontWeight: '800' }}>{rd.name} ({rd.phone})</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Trips: {rd.completed_trips} / {rd.referral_target_trips}</Text></View>
+                <Text style={{ fontWeight: '800', color: rd.referral_bonus_paid ? '#059669' : '#d97706' }}>{rd.referral_bonus_paid ? `Paid ৳${rd.referral_bonus_amount}` : 'In Progress'}</Text>
               </View>
             ))}
           </ScrollView>
@@ -496,6 +508,9 @@ const styles = StyleSheet.create({
   payPickCard: { flex: 1, alignItems: 'center', gap: 6, padding: 12, borderRadius: 14, borderWidth: 2, borderColor: '#e2e8f0' },
   merchantBox: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 16 },
   tripCard: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: '#f8fafc', borderRadius: 14, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' },
+  tripDetailCard: { padding: 14, backgroundColor: '#f8fafc', borderRadius: 16, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0' },
+  metricPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  metricTxt: { color: '#fff', fontWeight: '800', fontSize: 12 },
   pubBanner: { backgroundColor: '#0F172A', paddingVertical: 28, alignItems: 'center' },
   bigAvatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: '#0F172A', borderWidth: 2, borderColor: '#00D2B8', alignItems: 'center', justifyContent: 'center' },
   statCard: { flex: 1, backgroundColor: '#f8fafc', padding: 16, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
