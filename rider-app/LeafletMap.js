@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
@@ -9,7 +9,7 @@ export default function LeafletMap({
 }) {
   const webRef = useRef(null);
 
-  const html = `
+  const initialHtml = useMemo(() => `
     <!DOCTYPE html>
     <html>
     <head>
@@ -123,7 +123,7 @@ export default function LeafletMap({
       </script>
     </body>
     </html>
-  `;
+  `, []);
 
   useEffect(() => {
     const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText });
@@ -135,7 +135,7 @@ export default function LeafletMap({
       <WebView
         ref={webRef}
         originWhitelist={['*']}
-        source={{ html, baseUrl: 'https://uber-bd-platform.onrender.com' }}
+        source={{ html: initialHtml, baseUrl: 'https://uber-bd-platform.onrender.com' }}
         style={{ flex: 1, backgroundColor: '#f1f5f9' }}
         androidLayerType="hardware"
         javaScriptEnabled={true}

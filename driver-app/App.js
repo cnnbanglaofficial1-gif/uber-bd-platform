@@ -172,6 +172,8 @@ export default function App() {
   const ringPlayerRef = useRef(null);
   const visibleOffers = availableRides.filter((r) => !skippedIds.includes(r.id));
   const currentOffer = visibleOffers[0] || null;
+  const activeStops = Array.isArray(activeRide?.meta_json?.stops) ? activeRide.meta_json.stops : [];
+  const offerStops = Array.isArray(currentOffer?.meta_json?.stops) ? currentOffer.meta_json.stops : [];
 
   const startRingtone = () => {
     try {
@@ -226,23 +228,17 @@ export default function App() {
     return () => { sub.remove(); stopRingtone(); };
   }, [token]);
 
-  // APK-Ready Foreground Service (মিনিমাইজ অবস্থায় ব্যাকগ্রাউন্ডে চলবে)
   useEffect(() => {
     const syncBgService = async () => {
-      if (Constants.appOwnership === 'expo') return; // Expo Go-তে স্কিপ, আসল APK-তে চালু হবে!
+      if (Constants.appOwnership === 'expo') return;
       try {
         const started = await Location.hasStartedLocationUpdatesAsync(BG_LOC_TASK);
         if (isOnline && !started) {
           const bg = await Location.requestBackgroundPermissionsAsync();
           if (bg.granted) {
             await Location.startLocationUpdatesAsync(BG_LOC_TASK, {
-              accuracy: Location.Accuracy.Balanced,
-              timeInterval: 5000,
-              foregroundService: {
-                notificationTitle: 'Zoddir Driver Online',
-                notificationBody: 'Listening for nearby ride requests...',
-                notificationColor: '#00D2B8'
-              }
+              accuracy: Location.Accuracy.Balanced, timeInterval: 5000,
+              foregroundService: { notificationTitle: 'Zoddir Driver Online', notificationBody: 'Listening for ride requests...', notificationColor: '#00D2B8' }
             });
           }
         } else if (!isOnline && started) {
@@ -260,9 +256,7 @@ export default function App() {
           const p = await AudioModule.requestRecordingPermissionsAsync();
           if (p.granted) {
             await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-            await tripRecorder.prepareToRecordAsync();
-            tripRecorder.record();
-            setIsTripRecording(true);
+            await tripRecorder.prepareToRecordAsync(); tripRecorder.record(); setIsTripRecording(true);
           }
         } catch {}
       } else if (isTripRecording && activeRide?.status !== 'STARTED') {
@@ -297,13 +291,18 @@ export default function App() {
     } else setTripSec(0);
   }, [activeRide?.status, activeRide?.started_at]);
 
+  // সবগুলো Stop (1..5) + শেষ গন্তব্যসহ OSRM রুট লাইন আঁকা
   useEffect(() => {
     if (!activeRide) return setRouteCoords([]);
-    const from = activeRide.status === 'ACCEPTED' ? driverLocRef.current : { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng };
-    const to = activeRide.status === 'ACCEPTED' ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : { lat: activeRide.drop_lat, lng: activeRide.drop_lng };
-    axios.get(`https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`)
+    const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
+    const waypoints = activeRide.status === 'ACCEPTED'
+      ? [[driverLocRef.current.lng, driverLocRef.current.lat], [activeRide.pickup_lng, activeRide.pickup_lat]]
+      : [[activeRide.pickup_lng, activeRide.pickup_lat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
+
+    const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
+    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
       .then((r) => { if (r.data.routes?.length) setRouteCoords(r.data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng])); })
-      .catch(() => setRouteCoords([[from.lat, from.lng], [to.lat, to.lng]]));
+      .catch(() => setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng])));
   }, [activeRide?.id, activeRide?.status]);
 
   const loadSurge = () => {
@@ -368,9 +367,7 @@ export default function App() {
     const socket = io(API, { transports: ['websocket'] });
     socket.on('connect', () => socket.emit('join_room', { role: 'DRIVER', userId: user.id }));
     socket.on('new_ride_request', (ride) => { setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]); triggerRidePopup(ride); });
-    socket.on('ride_offer_cancelled', ({ id }) => {
-      setAvailableRides((prev) => prev.filter((r) => r.id !== id));
-    });
+    socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
     socket.on('ride_cancelled', () => { stopRingtone(); setActiveRide(null); setPinModal(false); Alert.alert('Cancelled', 'Rider cancelled the trip'); });
 
     const updateGpsNow = async () => {
@@ -437,9 +434,7 @@ export default function App() {
     setLoading(true);
     try {
       const res = await axios.post(`${API}/api/auth/forgot-password`, { email: fEmail, role: 'DRIVER' });
-      setFSent(true);
-      if (res.data.test_code) Alert.alert('Code (Test)', `Code: ${res.data.test_code}`);
-      else Alert.alert('Sent', res.data.message);
+      setFSent(true); Alert.alert('Sent', res.data.message);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -464,8 +459,7 @@ export default function App() {
   };
 
   const acceptRide = async (id) => {
-    stopRingtone();
-    setLoading(true);
+    stopRingtone(); setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${id}/accept`, {}, { headers: { Authorization: `Bearer ${token}` } });
       setActiveRide(res.data.ride); setAvailableRides([]);
@@ -499,6 +493,17 @@ export default function App() {
       setActiveRide(null); loadWallet(); loadQuests();
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
+  };
+
+  const openGoogleMapsNav = () => {
+    if (!activeRide) return;
+    if (activeRide.status === 'ACCEPTED') {
+      Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${activeRide.pickup_lat},${activeRide.pickup_lng}`);
+    } else {
+      const wp = activeStops.map((s) => `${s.lat},${s.lng}`).join('|');
+      const wpParam = wp ? `&waypoints=${encodeURIComponent(wp)}` : '';
+      Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${activeRide.drop_lat},${activeRide.drop_lng}${wpParam}`);
+    }
   };
 
   if (!user) {
@@ -638,6 +643,7 @@ export default function App() {
                 driverLoc={driverLoc}
                 pickup={activeRide ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : null}
                 drop={activeRide ? { lat: activeRide.drop_lat, lng: activeRide.drop_lng } : null}
+                stops={activeStops}
                 routeCoords={routeCoords} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
                 onSurgeTap={(z) => Alert.alert(`⚡ ${z.name} Surge`, `0 - ${z.radius_1_km} km: ${z.mult_1}x\n${z.radius_1_km} - ${z.radius_2_km} km: ${z.mult_2}x\nActive Time: ${z.start_time} - ${z.end_time}`)}
               />
@@ -683,10 +689,16 @@ export default function App() {
                       </View>
                     )}
                     <View style={styles.riderStrip}>
-                      <View style={{ flex: 1 }}>
+                      <ScrollView style={{ flex: 1, maxHeight: 135 }} showsVerticalScrollIndicator={false}>
                         <Text style={{ fontWeight: '800', fontSize: 16, color: '#0F172A' }}>{activeRide.rider_name || 'Rider'} • {getServiceLabel(activeRide.vehicle_type)}</Text>
-                        <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{activeRide.pickup_address} → {activeRide.drop_address}</Text>
-                        {activeRide.surge_multiplier > 1 && <Text style={{ fontSize: 11, color: '#ea580c', fontWeight: '800' }}>⚡ Surge {activeRide.surge_multiplier}x Applied</Text>}
+                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700', marginTop: 2 }}>🟢 Pickup: {activeRide.pickup_address}</Text>
+                        {activeStops.map((st, idx) => (
+                          <Text key={idx} style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>
+                            [{idx + 1}] Stop {idx + 1}: {st.address}
+                          </Text>
+                        ))}
+                        <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>🏁 Final Drop: {activeRide.drop_address}</Text>
+                        {activeRide.surge_multiplier > 1 && <Text style={{ fontSize: 11, color: '#ea580c', fontWeight: '800', marginTop: 2 }}>⚡ Surge {activeRide.surge_multiplier}x Applied</Text>}
                         {activeRide.ride_type === 'PARCEL' && activeRide.meta_json?.recipient_name && (
                           <Text style={{ fontSize: 11, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>Parcel To: {activeRide.meta_json.recipient_name} ({activeRide.meta_json.recipient_phone})</Text>
                         )}
@@ -694,13 +706,10 @@ export default function App() {
                           <PaymentLogo method={activeRide.payment_method} size={22} />
                           <Text style={{ fontSize: 14, fontWeight: '900', color: '#059669' }}>৳{Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare}</Text>
                         </View>
-                      </View>
-                      <View style={{ gap: 6 }}>
+                      </ScrollView>
+                      <View style={{ gap: 6, marginLeft: 8 }}>
                         <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}><Ionicons name="call" size={18} color="#0F172A" /></TouchableOpacity>
-                        <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => {
-                          const dest = activeRide.status === 'ACCEPTED' ? `${activeRide.pickup_lat},${activeRide.pickup_lng}` : `${activeRide.drop_lat},${activeRide.drop_lng}`;
-                          Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${dest}`);
-                        }}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
+                        <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={openGoogleMapsNav}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
                       </View>
                     </View>
                     {activeRide.status === 'ACCEPTED' && (
@@ -743,21 +752,19 @@ export default function App() {
                           </View>
                         </View>
                         <View style={{ height: 4, backgroundColor: '#1e293b', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}><View style={{ height: 4, backgroundColor: '#A3E635', width: `${offerSec * 10}%` }} /></View>
-                        <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }} numberOfLines={1}>From: {currentOffer.pickup_address}</Text>
-                        <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 2, marginBottom: 12 }} numberOfLines={1}>To: {currentOffer.drop_address}</Text>
+                        <ScrollView style={{ maxHeight: 90, marginBottom: 10 }}>
+                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>🟢 From: {currentOffer.pickup_address}</Text>
+                          {offerStops.map((st, idx) => (
+                            <Text key={idx} style={{ color: '#A3E635', fontSize: 12, marginTop: 2 }}>[{idx + 1}] Stop {idx + 1}: {st.address}</Text>
+                          ))}
+                          <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 2 }}>🏁 Drop: {currentOffer.drop_address}</Text>
+                        </ScrollView>
 
-                        {/* EXPLICIT INLINE BUTTONS - NEVER DISAPPEAR */}
                         <View style={{ flexDirection: 'row', gap: 10 }}>
-                          <TouchableOpacity
-                            onPress={() => declineRide(currentOffer.id)}
-                            style={{ flex: 1, backgroundColor: '#334155', borderWidth: 1.5, borderColor: '#64748b', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}
-                          >
+                          <TouchableOpacity onPress={() => declineRide(currentOffer.id)} style={{ flex: 1, backgroundColor: '#334155', borderWidth: 1.5, borderColor: '#64748b', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
                             <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>{t.decline}</Text>
                           </TouchableOpacity>
-                          <TouchableOpacity
-                            onPress={() => acceptRide(currentOffer.id)}
-                            style={{ flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 4 }}
-                          >
+                          <TouchableOpacity onPress={() => acceptRide(currentOffer.id)} style={{ flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 4 }}>
                             <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>{t.acceptRide} ({offerSec}s)</Text>
                           </TouchableOpacity>
                         </View>

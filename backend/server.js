@@ -109,12 +109,9 @@ const BD_PLACES = [
       ALTER TABLE rides ADD COLUMN IF NOT EXISTS ride_scope VARCHAR(20) DEFAULT 'LOCAL';
 
       INSERT INTO vehicle_rates (vehicle_type, base_fare, per_km_rate, per_min_rate, min_fare, commission_percent) VALUES
-        ('PREMIUM', 120, 38, 4.0, 180, 20),
-        ('XL', 160, 48, 5.0, 250, 18),
-        ('BIKE_IC', 60, 16, 1.5, 150, 15),
-        ('CNG_IC', 100, 24, 2.0, 250, 15),
-        ('CAR_IC', 250, 40, 3.0, 600, 18),
-        ('XL_IC', 400, 55, 4.0, 900, 18)
+        ('PREMIUM', 120, 38, 4.0, 180, 20), ('XL', 160, 48, 5.0, 250, 18),
+        ('BIKE_IC', 60, 16, 1.5, 150, 15), ('CNG_IC', 100, 24, 2.0, 250, 15),
+        ('CAR_IC', 250, 40, 3.0, 600, 18), ('XL_IC', 400, 55, 4.0, 900, 18)
       ON CONFLICT (vehicle_type) DO NOTHING;
 
       CREATE TABLE IF NOT EXISTS app_settings (key VARCHAR(50) PRIMARY KEY, value TEXT);
@@ -216,54 +213,29 @@ app.get('/api/surge/active', async (req, res) => {
   res.json({ zones, peak_hours: peaks, peak_hour: peaks[0] || null });
 });
 
-// সুপার-ফাস্ট প্যারালাল প্লেস সার্চ (৩-৪ অক্ষরেই সাথে সাথে রেজাল্ট!)
 app.get('/api/places/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const lat = Number(req.query.lat || 23.8103), lng = Number(req.query.lng || 90.4125);
   if (q.length < 2) return res.json({ places: [] });
-  const low = q.toLowerCase();
-  const results = [];
+  const low = q.toLowerCase(), results = [];
+  BD_PLACES.forEach((p) => { if (p.name.toLowerCase().includes(low) || p.kw.includes(low) || p.sub.toLowerCase().includes(low)) results.push({ name: p.name, subtitle: p.sub, lat: p.lat, lng: p.lng }); });
+  DISTRICTS_64.forEach((d) => { if (d.name_en.toLowerCase().includes(low) || d.name_bn.includes(q)) results.push({ name: `${d.name_en} (${d.name_bn})`, subtitle: `${d.center_desc}, ${d.division}`, lat: d.lat, lng: d.lng }); });
 
-  // ১. লোকাল ঢাকা + বাংলাদেশ গ্যাজেটিয়ার (০ মিলিসেকেন্ড)
-  BD_PLACES.forEach((p) => {
-    if (p.name.toLowerCase().includes(low) || p.kw.includes(low) || p.sub.toLowerCase().includes(low)) {
-      results.push({ name: p.name, subtitle: p.sub, lat: p.lat, lng: p.lng });
-    }
-  });
-  DISTRICTS_64.forEach((d) => {
-    if (d.name_en.toLowerCase().includes(low) || d.name_bn.includes(q)) {
-      results.push({ name: `${d.name_en} (${d.name_bn})`, subtitle: `${d.center_desc}, ${d.division}`, lat: d.lat, lng: d.lng });
-    }
-  });
-
-  // ২. Photon (প্রিফিক্স অটোকমপ্লিট) + Nominatim প্যারালাল কল
   const [phRes, nomRes] = await Promise.allSettled([
     axios.get(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${lat}&lon=${lng}&lang=en`, { timeout: 2200 }),
     axios.get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=bd&format=json&limit=6`, { headers: { 'User-Agent': 'ZoddirRideApp/2.0' }, timeout: 2200 })
   ]);
-
   if (phRes.status === 'fulfilled') {
     (phRes.value.data?.features || []).forEach((f) => {
-      const p = f.properties || {};
-      const [lon, la] = f.geometry.coordinates;
-      if (la >= 20.5 && la <= 26.7 && lon >= 88.0 && lon <= 92.7) {
-        results.push({ name: p.name || p.street || p.city || q, subtitle: [p.street, p.district, p.city, p.state].filter(Boolean).join(', ') || 'Bangladesh', lat: la, lng: lon });
-      }
+      const p = f.properties || {}, [lon, la] = f.geometry.coordinates;
+      if (la >= 20.5 && la <= 26.7 && lon >= 88.0 && lon <= 92.7) results.push({ name: p.name || p.street || p.city || q, subtitle: [p.street, p.district, p.city, p.state].filter(Boolean).join(', ') || 'Bangladesh', lat: la, lng: lon });
     });
   }
   if (nomRes.status === 'fulfilled' && Array.isArray(nomRes.value.data)) {
-    nomRes.value.data.forEach((item) => {
-      results.push({ name: item.name || item.display_name.split(',')[0], subtitle: item.display_name.split(',').slice(0, 3).join(', '), lat: Number(item.lat), lng: Number(item.lon) });
-    });
+    nomRes.value.data.forEach((item) => results.push({ name: item.name || item.display_name.split(',')[0], subtitle: item.display_name.split(',').slice(0, 3).join(', '), lat: Number(item.lat), lng: Number(item.lon) }));
   }
-
   const seen = new Set();
-  const unique = results.filter((r) => {
-    const k = `${String(r.name).toLowerCase()}_${Number(r.lat).toFixed(2)}`;
-    if (seen.has(k)) return false; seen.add(k); return true;
-  }).slice(0, 10);
-
-  res.json({ places: unique });
+  res.json({ places: results.filter((r) => { const k = `${String(r.name).toLowerCase()}_${Number(r.lat).toFixed(2)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10) });
 });
 
 app.post('/api/auth/register', async (req, res) => {
@@ -311,25 +283,48 @@ app.post('/api/auth/login', async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// সিকিউর ২-ঘণ্টা EMAIL OTP (কোনো test_code পপ-আপ নয় — সরাসরি আসল ইমেইলে কোড যাবে!)
 app.post('/api/auth/forgot-password', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase(), role = req.body.role || 'RIDER';
-  const uRes = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1 AND role = $2', [email, role]);
-  if (!uRes.rows.length) return res.status(404).json({ error: 'Email not found' });
-  const code = String(Math.floor(100000 + Math.random() * 900000));
-  await pool.query("INSERT INTO password_resets (email, role, code, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '15 minutes')", [email, role, code]);
-  let emailSent = false;
-  if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-    const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } });
-    await transporter.sendMail({ from: `"Zoddir" <${process.env.EMAIL_USER}>`, to: email, subject: 'Zoddir Password Reset Code', html: `<h2>Zoddir Code: ${code}</h2>` });
-    emailSent = true;
+  try {
+    const uRes = await pool.query('SELECT id, name FROM users WHERE LOWER(email) = $1 AND role = $2', [email, role]);
+    if (!uRes.rows.length) return res.status(404).json({ error: 'No account found with this email' });
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    await pool.query("INSERT INTO password_resets (email, role, code, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '2 hours')", [email, role, code]);
+
+    const htmlBody = `<div style="font-family:sans-serif;padding:24px;background:#0F172A;color:#fff;border-radius:16px;">
+      <h2 style="color:#00D2B8;margin:0;">Zoddir Password Reset</h2>
+      <p style="color:#cbd5e1;">Hi ${uRes.rows[0].name}, your 6-digit verification code is:</p>
+      <div style="font-size:32px;font-weight:900;color:#A3E635;letter-spacing:6px;margin:16px 0;">${code}</div>
+      <p style="color:#94a3b8;font-size:12px;">Valid for 2 hours. Do not share this code.</p>
+    </div>`;
+
+    if (process.env.BREVO_API_KEY && process.env.EMAIL_USER) {
+      await axios.post('https://api.brevo.com/v3/smtp/email', {
+        sender: { name: 'Zoddir', email: process.env.EMAIL_USER },
+        to: [{ email }],
+        subject: 'Zoddir Password Reset Code',
+        htmlContent: htmlBody
+      }, { headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json' }, timeout: 8000 });
+      return res.json({ sent: true, message: '6-digit verification code sent to your email! (Valid for 2 hours)' });
+    }
+
+    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+      const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } });
+      await transporter.sendMail({ from: `"Zoddir" <${process.env.EMAIL_USER}>`, to: email, subject: 'Zoddir Password Reset Code', html: htmlBody });
+      return res.json({ sent: true, message: '6-digit verification code sent to your email! (Valid for 2 hours)' });
+    }
+
+    return res.status(500).json({ error: 'Email service not configured! Add BREVO_API_KEY & EMAIL_USER in Render Environment.' });
+  } catch (err) {
+    res.status(500).json({ error: err.response?.data?.message || err.message || 'Email delivery failed' });
   }
-  res.json({ sent: true, email_sent: emailSent, message: emailSent ? 'Code sent!' : 'Use test code', test_code: emailSent ? undefined : code });
 });
 
 app.post('/api/auth/reset-password', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase(), role = req.body.role || 'RIDER';
   const r = await pool.query('SELECT * FROM password_resets WHERE email = $1 AND role = $2 AND code = $3 AND expires_at > NOW() ORDER BY id DESC LIMIT 1', [email, role, String(req.body.code)]);
-  if (!r.rows.length) return res.status(400).json({ error: 'Invalid code' });
+  if (!r.rows.length) return res.status(400).json({ error: 'Invalid or expired code' });
   await pool.query('UPDATE users SET password_hash = $1 WHERE LOWER(email) = $2 AND role = $3', [await bcrypt.hash(req.body.new_password, 10), email, role]);
   await pool.query('DELETE FROM password_resets WHERE email = $1 AND role = $2', [email, role]);
   res.json({ success: true });
@@ -401,23 +396,17 @@ app.put('/api/driver/profile', auth(['DRIVER']), async (req, res) => {
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
 });
 
-// MULTI-STOP (UP TO 5 STOPS) + 64-DISTRICT LOCAL/INTERCITY ESTIMATE
 app.post('/api/rides/estimate', async (req, res) => {
   const { pickup_lat, pickup_lng, drop_lat, drop_lng, stops = [], promo_code, ride_type, rental_hours } = req.body;
   try {
     const waypoints = [[pickup_lng, pickup_lat], ...(stops || []).slice(0, 5).map((s) => [s.lng, s.lat])];
     if (drop_lat && drop_lng) waypoints.push([drop_lng, drop_lat]);
-
     let distanceKm = 0, durationMin = 5, routeCoords = waypoints.map(([lng, lat]) => [lat, lng]);
-    for (let i = 1; i < waypoints.length; i++) {
-      distanceKm += haversineKm(waypoints[i - 1][1], waypoints[i - 1][0], waypoints[i][1], waypoints[i][0]) * 1.25;
-    }
+    for (let i = 1; i < waypoints.length; i++) distanceKm += haversineKm(waypoints[i - 1][1], waypoints[i - 1][0], waypoints[i][1], waypoints[i][0]) * 1.25;
     durationMin = Math.max(5, Math.round(distanceKm * 3));
-
     if (waypoints.length >= 2) {
       try {
-        const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-        const osrm = await axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`, { timeout: 4500 });
+        const osrm = await axios.get(`https://router.project-osrm.org/route/v1/driving/${waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';')}?overview=full&geometries=geojson`, { timeout: 4500 });
         if (osrm.data.routes?.length) {
           const r = osrm.data.routes[0];
           distanceKm = Number((r.distance / 1000).toFixed(2));
@@ -426,15 +415,11 @@ app.post('/api/rides/estimate', async (req, res) => {
         }
       } catch {}
     }
-
     const geoInfo = ride_type === 'RENTAL' ? { scope: 'LOCAL', district: null } : await detectTripScope(pickup_lat, pickup_lng, drop_lat, drop_lng);
     const surge = await computeSurgeAt(pickup_lat, pickup_lng);
     const ratesRes = await pool.query('SELECT * FROM vehicle_rates');
     let promo = null;
-    if (promo_code) {
-      const pRes = await pool.query('SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()]);
-      promo = pRes.rows[0] || null;
-    }
+    if (promo_code) promo = (await pool.query('SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()])).rows[0] || null;
 
     const wantTypes = geoInfo.scope === 'INTERCITY' ? ['BIKE_IC', 'CNG_IC', 'CAR_IC', 'XL_IC'] : ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL'];
     const hrs = Number(rental_hours || 1);
@@ -447,12 +432,7 @@ app.post('/api/rides/estimate', async (req, res) => {
       if (promo) discount = promo.discount_type === 'FIXED' ? Number(promo.discount_value) : Math.min(Number(promo.max_discount), Math.round((subtotal * Number(promo.discount_value)) / 100));
       return { vehicle_type: rate.vehicle_type, original_fare: subtotal, discount, estimated_fare: Math.max(0, subtotal - discount) };
     });
-
-    res.json({
-      distance_km: Number(distanceKm.toFixed(2)), duration_min: durationMin, route_coords: routeCoords,
-      promo_valid: !!promo, surge_multiplier: surge.multiplier, surge_label: surge.label,
-      ride_scope: geoInfo.scope, active_district: geoInfo.district?.name_en || '', estimates
-    });
+    res.json({ distance_km: Number(distanceKm.toFixed(2)), duration_min: durationMin, route_coords: routeCoords, promo_valid: !!promo, surge_multiplier: surge.multiplier, surge_label: surge.label, ride_scope: geoInfo.scope, active_district: geoInfo.district?.name_en || '', estimates });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -468,8 +448,7 @@ async function broadcastRideToNextDrivers(ride) {
   const cfg = await getSettingsMap(), radius = Number(cfg.dispatch_radius_km || 5);
   const declined = await redis.smembers(`ride:declined:${ride.id}`), targetSet = new Set();
   for (const key of getRedisKeysForRideVehicle(ride.vehicle_type)) {
-    const nearby = await redis.georadius(key, ride.pickup_lng, ride.pickup_lat, radius, 'km');
-    nearby.forEach((id) => { if (!declined.includes(id)) targetSet.add(id); });
+    for (const id of await redis.georadius(key, ride.pickup_lng, ride.pickup_lat, radius, 'km')) if (!declined.includes(id)) targetSet.add(id);
   }
   targetSet.forEach((driverId) => io.to(`driver_${driverId}`).emit('new_ride_request', ride));
   return targetSet.size;
@@ -494,13 +473,9 @@ app.post('/api/rides/request', auth(['RIDER']), async (req, res) => {
     const surge = await computeSurgeAt(pickup_lat, pickup_lng);
     const scope = ride_scope || (String(vehicle_type).endsWith('_IC') ? 'INTERCITY' : 'LOCAL');
     const ridePin = String(Math.floor(1000 + Math.random() * 9000));
-    const ride = (await pool.query(
-      `INSERT INTO rides (rider_id, vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, promo_code, ride_type, meta_json, ride_pin, surge_multiplier, surge_label, ride_scope)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
-      [req.user.id, vehicle_type, pickup_lat, pickup_lng, pickup_address || 'Pickup', drop_lat || pickup_lat, drop_lng || pickup_lng, drop_address || 'Destination', estimated_fare || 0, pm, validPromo, ride_type || 'RIDE', JSON.stringify(meta_json || {}), ridePin, surge.multiplier, surge.label, scope]
-    )).rows[0];
-    const notified = await broadcastRideToNextDrivers(ride);
-    res.json({ ride, notified_drivers: notified });
+    const ride = (await pool.query(`INSERT INTO rides (rider_id, vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, promo_code, ride_type, meta_json, ride_pin, surge_multiplier, surge_label, ride_scope) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+      [req.user.id, vehicle_type, pickup_lat, pickup_lng, pickup_address || 'Pickup', drop_lat || pickup_lat, drop_lng || pickup_lng, drop_address || 'Destination', estimated_fare || 0, pm, validPromo, ride_type || 'RIDE', JSON.stringify(meta_json || {}), ridePin, surge.multiplier, surge.label, scope])).rows[0];
+    res.json({ ride, notified_drivers: await broadcastRideToNextDrivers(ride) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -605,18 +580,12 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     let promoDiscount = 0;
     if (ride.promo_code) {
       const promo = (await client.query('SELECT * FROM rider_promos WHERE code = $1', [ride.promo_code])).rows[0];
-      if (promo) {
-        promoDiscount = promo.discount_type === 'FIXED' ? Number(promo.discount_value) : Math.min(Number(promo.max_discount), Math.round((subtotal * Number(promo.discount_value)) / 100));
-        await client.query('UPDATE rider_promos SET used_count = used_count + 1 WHERE id = $1', [promo.id]);
-      }
+      if (promo) { promoDiscount = promo.discount_type === 'FIXED' ? Number(promo.discount_value) : Math.min(Number(promo.max_discount), Math.round((subtotal * Number(promo.discount_value)) / 100)); await client.query('UPDATE rider_promos SET used_count = used_count + 1 WHERE id = $1', [promo.id]); }
     }
-    const finalFare = Math.max(0, Number((subtotal - promoDiscount).toFixed(2)));
-    const commission = Number(((subtotal * Number(rate.commission_percent)) / 100).toFixed(2));
-    const driverEarning = Number((subtotal - commission).toFixed(2));
+    const finalFare = Math.max(0, Number((subtotal - promoDiscount).toFixed(2))), commission = Number(((subtotal * Number(rate.commission_percent)) / 100).toFixed(2)), driverEarning = Number((subtotal - commission).toFixed(2));
     let currentBal = Number((await client.query('SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE', [ride.driver_id])).rows[0].balance);
     if (ride.payment_method === 'CASH') {
-      const net = Number((promoDiscount - commission).toFixed(2));
-      currentBal = Number((currentBal + net).toFixed(2));
+      const net = Number((promoDiscount - commission).toFixed(2)); currentBal = Number((currentBal + net).toFixed(2));
       await client.query('UPDATE wallets SET balance = $1, total_earned = total_earned + $2 WHERE user_id = $3', [currentBal, driverEarning, ride.driver_id]);
       await client.query('INSERT INTO wallet_transactions (user_id, ride_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5,$6)', [ride.driver_id, ride.id, 'COMMISSION_DEDUCT', net, currentBal, `Cash ride #${ride.id} commission`]);
     } else {
@@ -628,8 +597,7 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     for (const quest of activeQuests.rows) {
       const prog = (await client.query(`INSERT INTO driver_quest_progress (driver_id, quest_id, completed_trips) VALUES ($1, $2, 1) ON CONFLICT (driver_id, quest_id) DO UPDATE SET completed_trips = driver_quest_progress.completed_trips + 1 RETURNING *`, [ride.driver_id, quest.id])).rows[0];
       if (prog.completed_trips >= quest.target_trips && !prog.is_claimed) {
-        const bonus = Number(quest.bonus_amount);
-        currentBal = Number((currentBal + bonus).toFixed(2));
+        const bonus = Number(quest.bonus_amount); currentBal = Number((currentBal + bonus).toFixed(2));
         await client.query('UPDATE wallets SET balance = $1, total_earned = total_earned + $2 WHERE user_id = $3', [currentBal, bonus, ride.driver_id]);
         await client.query('UPDATE driver_quest_progress SET is_claimed = TRUE WHERE driver_id = $1 AND quest_id = $2', [ride.driver_id, quest.id]);
         await client.query('INSERT INTO wallet_transactions (user_id, ride_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5,$6)', [ride.driver_id, ride.id, 'QUEST_BONUS', bonus, currentBal, `Quest: ${quest.title}`]);
@@ -639,16 +607,14 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     if (dUser?.referred_by_id && !dUser.referral_bonus_paid && (!dUser.referral_deadline || new Date() <= new Date(dUser.referral_deadline))) {
       const doneTrips = Number((await client.query("SELECT COUNT(*) FROM rides WHERE driver_id = $1 AND status = 'COMPLETED'", [ride.driver_id])).rows[0].count) + 1;
       if (doneTrips >= Number(dUser.referral_target_trips || 15)) {
-        const refBonus = Number(dUser.referral_bonus_amount || 500);
-        const rBal = Number((await client.query('SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE', [dUser.referred_by_id])).rows[0].balance) + refBonus;
+        const refBonus = Number(dUser.referral_bonus_amount || 500), rBal = Number((await client.query('SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE', [dUser.referred_by_id])).rows[0].balance) + refBonus;
         await client.query('UPDATE wallets SET balance = $1, total_earned = total_earned + $2 WHERE user_id = $3', [rBal, refBonus, dUser.referred_by_id]);
         await client.query('UPDATE users SET referral_bonus_paid = TRUE WHERE id = $1', [ride.driver_id]);
         await client.query('INSERT INTO wallet_transactions (user_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5)', [dUser.referred_by_id, 'REFERRAL_BONUS', refBonus, rBal, `Referral Bonus (Driver #${ride.driver_id})`]);
       }
     }
     const updatedRide = (await client.query(`UPDATE rides SET status = 'COMPLETED', actual_distance_km = $1, actual_duration_min = $2, promo_discount = $3, final_fare = $4, platform_commission = $5, driver_earning = $6, completed_at = NOW(), payment_status = 'PAID' WHERE id = $7 RETURNING *`, [actualKm, Number(durationMin.toFixed(2)), promoDiscount, finalFare, commission, driverEarning, ride.id])).rows[0];
-    await client.query('COMMIT');
-    await redis.del(`ride:gps:${ride.id}`);
+    await client.query('COMMIT'); await redis.del(`ride:gps:${ride.id}`);
     io.to(`rider_${ride.rider_id}`).emit('ride_completed', updatedRide);
     res.json({ ride: updatedRide, wallet_balance: currentBal });
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
@@ -694,64 +660,17 @@ app.post('/api/driver/status', auth(['DRIVER']), async (req, res) => {
 });
 
 app.get('/api/driver/quests', auth(['DRIVER']), async (req, res) => res.json({ quests: (await pool.query(`SELECT q.*, COALESCE(p.completed_trips, 0) AS completed_trips, COALESCE(p.is_claimed, FALSE) AS is_claimed FROM driver_quests q LEFT JOIN driver_quest_progress p ON q.id = p.quest_id AND p.driver_id = $1 WHERE q.is_active = TRUE AND q.end_time >= NOW() ORDER BY q.id DESC`, [req.user.id])).rows }));
-
 app.get('/api/driver/wallet', auth(['DRIVER']), async (req, res) => {
   const w = (await pool.query('SELECT * FROM wallets WHERE user_id = $1', [req.user.id])).rows[0] || { balance: 0, total_earned: 0, total_withdrawn: 0 };
   const todayEarned = (await pool.query("SELECT COALESCE(SUM(driver_earning), 0) AS today_earned FROM rides WHERE driver_id = $1 AND status = 'COMPLETED' AND (completed_at + INTERVAL '6 hours')::date = (NOW() + INTERVAL '6 hours')::date", [req.user.id])).rows[0].today_earned;
-  res.json({
-    wallet: { ...w, today_earned: Number(todayEarned).toFixed(2) },
-    transactions: (await pool.query('SELECT * FROM wallet_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20', [req.user.id])).rows,
-    withdraws: (await pool.query('SELECT * FROM withdraw_requests WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 10', [req.user.id])).rows,
-    duePayments: (await pool.query('SELECT * FROM due_payments WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 10', [req.user.id])).rows
-  });
+  res.json({ wallet: { ...w, today_earned: Number(todayEarned).toFixed(2) }, transactions: (await pool.query('SELECT * FROM wallet_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20', [req.user.id])).rows, withdraws: (await pool.query('SELECT * FROM withdraw_requests WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 10', [req.user.id])).rows, duePayments: (await pool.query('SELECT * FROM due_payments WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 10', [req.user.id])).rows });
 });
-
 app.get('/api/driver/earnings-detail', auth(['DRIVER']), async (req, res) => res.json({ daily: (await pool.query(`SELECT TO_CHAR(completed_at + INTERVAL '6 hours', 'YYYY-MM-DD') AS day, COUNT(*) AS trips, COALESCE(SUM(driver_earning), 0) AS total_earning, COALESCE(SUM(final_fare), 0) AS total_fare FROM rides WHERE driver_id = $1 AND status = 'COMPLETED' AND completed_at >= NOW() - INTERVAL '30 days' GROUP BY day ORDER BY day DESC`, [req.user.id])).rows, trips: (await pool.query(`SELECT id, ride_type, ride_scope, pickup_address, drop_address, actual_distance_km, actual_duration_min, final_fare, platform_commission, driver_earning, payment_method, surge_multiplier, completed_at FROM rides WHERE driver_id = $1 AND status = 'COMPLETED' ORDER BY completed_at DESC LIMIT 40`, [req.user.id])).rows }));
 app.post('/api/driver/pay-due', auth(['DRIVER']), async (req, res) => { const { amount, method, trx_id } = req.body; if (!amount || !trx_id) return res.status(400).json({ error: 'Amount & TrxID required' }); res.json({ due_payment: (await pool.query('INSERT INTO due_payments (driver_id, amount, method, trx_id) VALUES ($1,$2,$3,$4) RETURNING *', [req.user.id, Number(amount), method, trx_id])).rows[0] }); });
-app.post('/api/driver/withdraw', auth(['DRIVER']), async (req, res) => {
-  const { amount, method, account_number } = req.body; const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const bal = Number((await client.query('SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE', [req.user.id])).rows[0].balance);
-    if (amount < 50 || bal < amount) throw new Error('Minimum 50 BDT required');
-    const newBal = Number((bal - amount).toFixed(2));
-    await client.query('UPDATE wallets SET balance = $1, total_withdrawn = total_withdrawn + $2 WHERE user_id = $3', [newBal, amount, req.user.id]);
-    await client.query('INSERT INTO wallet_transactions (user_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5)', [req.user.id, 'WITHDRAWAL', -amount, newBal, `${method} withdraw (${account_number})`]);
-    const reqRes = await client.query('INSERT INTO withdraw_requests (driver_id, amount, method, account_number) VALUES ($1,$2,$3,$4) RETURNING *', [req.user.id, amount, method, account_number]);
-    await client.query('COMMIT'); res.json({ withdraw_request: reqRes.rows[0], new_balance: newBal });
-  } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
-});
+app.post('/api/driver/withdraw', auth(['DRIVER']), async (req, res) => { const { amount, method, account_number } = req.body; const client = await pool.connect(); try { await client.query('BEGIN'); const bal = Number((await client.query('SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE', [req.user.id])).rows[0].balance); if (amount < 50 || bal < amount) throw new Error('Minimum 50 BDT required'); const newBal = Number((bal - amount).toFixed(2)); await client.query('UPDATE wallets SET balance = $1, total_withdrawn = total_withdrawn + $2 WHERE user_id = $3', [newBal, amount, req.user.id]); await client.query('INSERT INTO wallet_transactions (user_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5)', [req.user.id, 'WITHDRAWAL', -amount, newBal, `${method} withdraw (${account_number})`]); const reqRes = await client.query('INSERT INTO withdraw_requests (driver_id, amount, method, account_number) VALUES ($1,$2,$3,$4) RETURNING *', [req.user.id, amount, method, account_number]); await client.query('COMMIT'); res.json({ withdraw_request: reqRes.rows[0], new_balance: newBal }); } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); } });
 
-// ADMIN APIS
-app.get('/api/admin/overview', auth(['ADMIN']), async (req, res) => {
-  res.json({
-    stats: (await pool.query(`SELECT COUNT(*) AS total_rides, COUNT(*) FILTER (WHERE status IN ('SEARCHING','ACCEPTED','STARTED')) AS active_rides, COALESCE(SUM(final_fare),0) AS total_revenue, COALESCE(SUM(platform_commission),0) AS total_commission FROM rides`)).rows[0],
-    rides: (await pool.query(`SELECT r.*, ru.name AS rider_name, du.name AS driver_name FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id ORDER BY r.created_at DESC LIMIT 30`)).rows,
-    rates: (await pool.query('SELECT * FROM vehicle_rates ORDER BY base_fare ASC')).rows,
-    promos: (await pool.query('SELECT * FROM rider_promos ORDER BY id DESC')).rows,
-    quests: (await pool.query('SELECT * FROM driver_quests ORDER BY id DESC')).rows,
-    withdraws: (await pool.query('SELECT w.*, u.name, u.phone FROM withdraw_requests w JOIN users u ON w.driver_id = u.id ORDER BY w.created_at DESC')).rows,
-    duePayments: (await pool.query('SELECT dp.*, u.name, u.phone FROM due_payments dp JOIN users u ON dp.driver_id = u.id ORDER BY dp.created_at DESC')).rows,
-    monthlyRentals: (await pool.query('SELECT mr.*, u.name AS user_name FROM monthly_rentals mr LEFT JOIN users u ON mr.user_id = u.id ORDER BY mr.created_at DESC')).rows,
-    drivers: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, u.avatar_url, COALESCE(w.balance,0) AS wallet_balance, dp.* FROM users u JOIN driver_profiles dp ON u.id = dp.user_id LEFT JOIN wallets w ON u.id = w.user_id ORDER BY u.id DESC`)).rows,
-    riders: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, (SELECT COUNT(*) FROM rides WHERE rider_id = u.id) AS total_rides FROM users u WHERE u.role = 'RIDER' ORDER BY u.id DESC LIMIT 50`)).rows,
-    surgeZones: (await pool.query('SELECT * FROM surge_zones ORDER BY id DESC')).rows,
-    peakHours: (await pool.query('SELECT * FROM peak_hours ORDER BY id DESC')).rows,
-    districts: (await pool.query('SELECT * FROM district_zones ORDER BY id ASC')).rows,
-    settings: await getSettingsMap()
-  });
-});
-
-app.get('/api/admin/online-drivers', auth(['ADMIN']), async (req, res) => {
-  const map = new Map();
-  for (const t of ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL']) {
-    for (const item of await redis.georadius(`drivers:online:${t}`, 90.4, 23.8, 500, 'km', 'WITHCOORD')) map.set(item[0], { id: Number(item[0]), lat: Number(item[1][1]), lng: Number(item[1][0]), type: t });
-  }
-  const ids = Array.from(map.keys()).map(Number); if (!ids.length) return res.json({ drivers: [] });
-  const rows = (await pool.query('SELECT u.id, u.name, u.phone, dp.vehicle_type, dp.plate_number FROM users u JOIN driver_profiles dp ON u.id = dp.user_id WHERE u.id = ANY($1) AND dp.is_online = TRUE', [ids])).rows;
-  res.json({ drivers: rows.map((r) => ({ ...r, lat: map.get(String(r.id))?.lat, lng: map.get(String(r.id))?.lng })) });
-});
-
+app.get('/api/admin/overview', auth(['ADMIN']), async (req, res) => res.json({ stats: (await pool.query(`SELECT COUNT(*) AS total_rides, COUNT(*) FILTER (WHERE status IN ('SEARCHING','ACCEPTED','STARTED')) AS active_rides, COALESCE(SUM(final_fare),0) AS total_revenue, COALESCE(SUM(platform_commission),0) AS total_commission FROM rides`)).rows[0], rides: (await pool.query(`SELECT r.*, ru.name AS rider_name, du.name AS driver_name FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id ORDER BY r.created_at DESC LIMIT 30`)).rows, rates: (await pool.query('SELECT * FROM vehicle_rates ORDER BY base_fare ASC')).rows, promos: (await pool.query('SELECT * FROM rider_promos ORDER BY id DESC')).rows, quests: (await pool.query('SELECT * FROM driver_quests ORDER BY id DESC')).rows, withdraws: (await pool.query('SELECT w.*, u.name, u.phone FROM withdraw_requests w JOIN users u ON w.driver_id = u.id ORDER BY w.created_at DESC')).rows, duePayments: (await pool.query('SELECT dp.*, u.name, u.phone FROM due_payments dp JOIN users u ON dp.driver_id = u.id ORDER BY dp.created_at DESC')).rows, monthlyRentals: (await pool.query('SELECT mr.*, u.name AS user_name FROM monthly_rentals mr LEFT JOIN users u ON mr.user_id = u.id ORDER BY mr.created_at DESC')).rows, drivers: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, u.avatar_url, COALESCE(w.balance,0) AS wallet_balance, dp.* FROM users u JOIN driver_profiles dp ON u.id = dp.user_id LEFT JOIN wallets w ON u.id = w.user_id ORDER BY u.id DESC`)).rows, riders: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, (SELECT COUNT(*) FROM rides WHERE rider_id = u.id) AS total_rides FROM users u WHERE u.role = 'RIDER' ORDER BY u.id DESC LIMIT 50`)).rows, surgeZones: (await pool.query('SELECT * FROM surge_zones ORDER BY id DESC')).rows, peakHours: (await pool.query('SELECT * FROM peak_hours ORDER BY id DESC')).rows, districts: (await pool.query('SELECT * FROM district_zones ORDER BY id ASC')).rows, settings: await getSettingsMap() }));
+app.get('/api/admin/online-drivers', auth(['ADMIN']), async (req, res) => { const map = new Map(); for (const t of ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL']) for (const item of await redis.georadius(`drivers:online:${t}`, 90.4, 23.8, 500, 'km', 'WITHCOORD')) map.set(item[0], { id: Number(item[0]), lat: Number(item[1][1]), lng: Number(item[1][0]), type: t }); const ids = Array.from(map.keys()).map(Number); if (!ids.length) return res.json({ drivers: [] }); const rows = (await pool.query('SELECT u.id, u.name, u.phone, dp.vehicle_type, dp.plate_number FROM users u JOIN driver_profiles dp ON u.id = dp.user_id WHERE u.id = ANY($1) AND dp.is_online = TRUE', [ids])).rows; res.json({ drivers: rows.map((r) => ({ ...r, lat: map.get(String(r.id))?.lat, lng: map.get(String(r.id))?.lng })) }); });
 app.put('/api/admin/districts/:id', auth(['ADMIN']), async (req, res) => { const { center_desc, center_lat, center_lng, tier, radius_km, coverage, is_active } = req.body; res.json((await pool.query(`UPDATE district_zones SET center_desc=$1, center_lat=$2, center_lng=$3, tier=$4, radius_km=$5, coverage=$6, is_active=COALESCE($7, is_active) WHERE id=$8 RETURNING *`, [center_desc, Number(center_lat), Number(center_lng), tier, Number(radius_km), coverage, is_active, req.params.id])).rows[0]); });
 app.post('/api/admin/peak-hours', auth(['ADMIN']), async (req, res) => res.json((await pool.query('INSERT INTO peak_hours (title, start_time, end_time, multiplier) VALUES ($1,$2,$3,$4) RETURNING *', [req.body.title, req.body.start_time, req.body.end_time, Number(req.body.multiplier || 1.25)])).rows[0]));
 app.post('/api/admin/peak-hours/:id/toggle', auth(['ADMIN']), async (req, res) => res.json((await pool.query('UPDATE peak_hours SET is_active = NOT is_active WHERE id = $1 RETURNING *', [req.params.id])).rows[0]));

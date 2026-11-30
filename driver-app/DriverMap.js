@@ -1,14 +1,14 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 export default function DriverMap({
-  driverLoc, pickup, drop, routeCoords = [], surgeZones = [],
+  driverLoc, pickup, drop, stops = [], routeCoords = [], surgeZones = [],
   isOnline = false, recenterCount = 0, dark = false, onSurgeTap
 }) {
   const webRef = useRef(null);
 
-  const html = `
+  const initialHtml = useMemo(() => `
     <!DOCTYPE html>
     <html>
     <head>
@@ -23,6 +23,7 @@ export default function DriverMap({
         @keyframes sonar { 0% { transform: scale(0.7); opacity: 0.9; } 100% { transform: scale(2.2); opacity: 0; } }
         .pickup-pin { width: 18px; height: 18px; background: #00D2B8; border: 3px solid #0F172A; border-radius: 50%; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
         .drop-pin { width: 16px; height: 16px; background: #A3E635; border: 3px solid #0F172A; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+        .stop-num { width: 22px; height: 22px; background: #0F172A; color: #A3E635; border: 2px solid #00D2B8; border-radius: 6px; font-family: sans-serif; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
         .surge-cloud-badge { background: rgba(249,115,22,0.92); color: #fff; border: 2px solid #fff; font-family: sans-serif; font-size: 11px; font-weight: 900; padding: 5px 10px; border-radius: 16px; box-shadow: 0 3px 10px rgba(249,115,22,0.45); cursor: pointer; white-space: nowrap; }
       </style>
     </head>
@@ -43,16 +44,13 @@ export default function DriverMap({
         dWrap.innerHTML = '<div id="sonar" class="puck-pulse"></div><div class="puck-core">▲</div>';
         const driverMarker = new maplibregl.Marker({ element: dWrap }).setLngLat([${driverLoc.lng}, ${driverLoc.lat}]).addTo(map);
 
-        let pickupMarker = null, dropMarker = null, surgeMarkers = [];
+        let pickupMarker = null, dropMarker = null, surgeMarkers = [], stopMarkers = [];
 
         function makeCircle(lng, lat, km) {
-          const pts = [];
-          const R = 6371;
+          const pts = [], R = 6371;
           for (let i = 0; i <= 48; i++) {
             const ang = (i * 2 * Math.PI) / 48;
-            const dLat = (km / R) * (180 / Math.PI) * Math.sin(ang);
-            const dLng = ((km / R) * (180 / Math.PI) * Math.cos(ang)) / Math.cos((lat * Math.PI) / 180);
-            pts.push([lng + dLng, lat + dLat]);
+            pts.push([lng + ((km / R) * (180 / Math.PI) * Math.cos(ang)) / Math.cos((lat * Math.PI) / 180), lat + (km / R) * (180 / Math.PI) * Math.sin(ang)]);
           }
           return pts;
         }
@@ -61,13 +59,10 @@ export default function DriverMap({
           mapLoaded = true;
           map.addSource('surge-outer', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
           map.addLayer({ id: 'surge-outer-fill', type: 'fill', source: 'surge-outer', paint: { 'fill-color': '#00D2B8', 'fill-opacity': 0.16 } });
-
           map.addSource('surge-inner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
           map.addLayer({ id: 'surge-inner-fill', type: 'fill', source: 'surge-inner', paint: { 'fill-color': '#f97316', 'fill-opacity': 0.24 } });
-
           map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
           map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
-
           if (pending) applyUpdate(pending);
         });
 
@@ -77,10 +72,7 @@ export default function DriverMap({
 
           if (data.driverLoc) {
             driverMarker.setLngLat([data.driverLoc.lng, data.driverLoc.lat]);
-            if (!centeredOnce) {
-              centeredOnce = true;
-              map.jumpTo({ center: [data.driverLoc.lng, data.driverLoc.lat], zoom: 15.2 });
-            }
+            if (!centeredOnce) { centeredOnce = true; map.jumpTo({ center: [data.driverLoc.lng, data.driverLoc.lat], zoom: 15.2 }); }
           }
 
           if (data.recenterCount && data.recenterCount !== lastRecenter && data.driverLoc) {
@@ -89,69 +81,65 @@ export default function DriverMap({
             return;
           }
 
-          // Surge Clouds আপডেট
-          surgeMarkers.forEach(m => m.remove());
-          surgeMarkers = [];
+          surgeMarkers.forEach(m => m.remove()); surgeMarkers = [];
           const outFeatures = [], inFeatures = [];
           (data.surgeZones || []).forEach(z => {
             outFeatures.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [makeCircle(z.center_lng, z.center_lat, Number(z.radius_2_km || 10))] } });
             inFeatures.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [makeCircle(z.center_lng, z.center_lat, Number(z.radius_1_km || 5))] } });
-            const el = document.createElement('div');
-            el.className = 'surge-cloud-badge';
-            el.innerText = '⚡ ' + z.name + ' ' + z.mult_1 + 'x';
+            const el = document.createElement('div'); el.className = 'surge-cloud-badge'; el.innerText = '⚡ ' + z.name + ' ' + z.mult_1 + 'x';
             el.onclick = () => window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'SURGE_TAP', zone: z }));
             surgeMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([z.center_lng, z.center_lat]).addTo(map));
           });
           if (map.getSource('surge-outer')) map.getSource('surge-outer').setData({ type: 'FeatureCollection', features: outFeatures });
           if (map.getSource('surge-inner')) map.getSource('surge-inner').setData({ type: 'FeatureCollection', features: inFeatures });
 
+          stopMarkers.forEach(m => m.remove()); stopMarkers = [];
+          (data.stops || []).forEach((s, idx) => {
+            if (s && s.lat && s.lng) {
+              const el = document.createElement('div'); el.className = 'stop-num'; el.innerText = String(idx + 1);
+              stopMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map));
+            }
+          });
+
           if (data.pickup) {
-            if (!pickupMarker) {
-              const pEl = document.createElement('div'); pEl.className = 'pickup-pin';
-              pickupMarker = new maplibregl.Marker({ element: pEl }).setLngLat([data.pickup.lng, data.pickup.lat]).addTo(map);
-            } else pickupMarker.setLngLat([data.pickup.lng, data.pickup.lat]);
+            if (!pickupMarker) { const pEl = document.createElement('div'); pEl.className = 'pickup-pin'; pickupMarker = new maplibregl.Marker({ element: pEl }).setLngLat([data.pickup.lng, data.pickup.lat]).addTo(map); }
+            else pickupMarker.setLngLat([data.pickup.lng, data.pickup.lat]);
           } else if (pickupMarker) { pickupMarker.remove(); pickupMarker = null; }
 
           if (data.drop) {
-            if (!dropMarker) {
-              const drEl = document.createElement('div'); drEl.className = 'drop-pin';
-              dropMarker = new maplibregl.Marker({ element: drEl }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map);
-            } else dropMarker.setLngLat([data.drop.lng, data.drop.lat]);
+            if (!dropMarker) { const drEl = document.createElement('div'); drEl.className = 'drop-pin'; dropMarker = new maplibregl.Marker({ element: drEl }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map); }
+            else dropMarker.setLngLat([data.drop.lng, data.drop.lat]);
           } else if (dropMarker) { dropMarker.remove(); dropMarker = null; }
 
-          // শুধু রুট পরিবর্তন হলেই fitBounds করবে — প্রতি ৪ সেকেন্ডে জুম রিসেট করবে না!
           const src = map.getSource('route');
           if (src) {
             const coords = (data.routeCoords && data.routeCoords.length > 1) ? data.routeCoords.map(c => [c[1], c[0]]) : [];
             src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
-            const rKey = coords.length > 1 ? (coords[0][0].toFixed(4) + ',' + coords[coords.length - 1][0].toFixed(4)) : '';
+            const rKey = coords.length > 1 ? (coords[0][0].toFixed(4) + '_' + coords[coords.length - 1][0].toFixed(4) + '_' + coords.length) : '';
             if (rKey && rKey !== lastRouteKey) {
               lastRouteKey = rKey;
-              const b = new maplibregl.LngLatBounds();
-              coords.forEach(c => b.extend(c));
+              const b = new maplibregl.LngLatBounds(); coords.forEach(c => b.extend(c));
               map.fitBounds(b, { padding: { top: 95, bottom: 300, left: 45, right: 45 }, maxZoom: 15.8 });
-            } else if (!rKey) {
-              lastRouteKey = '';
-            }
+            } else if (!rKey) { lastRouteKey = ''; }
           }
         }
         window.updateDriverMap = function(data) { if (!mapLoaded) { pending = data; return; } applyUpdate(data); };
       </script>
     </body>
     </html>
-  `;
+  `, [dark]);
 
   useEffect(() => {
-    const payload = JSON.stringify({ driverLoc, pickup, drop, routeCoords, surgeZones, isOnline, recenterCount });
+    const payload = JSON.stringify({ driverLoc, pickup, drop, stops, routeCoords, surgeZones, isOnline, recenterCount });
     webRef.current?.injectJavaScript(`if(window.updateDriverMap) window.updateDriverMap(${payload}); true;`);
-  }, [driverLoc, pickup, drop, routeCoords, surgeZones, isOnline, recenterCount]);
+  }, [driverLoc, pickup, drop, stops, routeCoords, surgeZones, isOnline, recenterCount]);
 
   return (
     <View style={styles.container}>
       <WebView
         ref={webRef}
         originWhitelist={['*']}
-        source={{ html, baseUrl: 'https://uber-bd-platform.onrender.com' }}
+        source={{ html: initialHtml, baseUrl: 'https://uber-bd-platform.onrender.com' }}
         style={{ flex: 1, backgroundColor: '#e2e8f0' }}
         androidLayerType="hardware"
         javaScriptEnabled={true}
