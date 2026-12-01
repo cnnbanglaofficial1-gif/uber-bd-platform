@@ -71,6 +71,13 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Custom Toast State
+  const [toast, setToast] = useState(null);
+  const showToast = (title, msg, type = 'info') => {
+    setToast({ title, msg, type });
+    setTimeout(() => setToast(null), 4000);
+  };
+
   const [forgotOpen, setForgotOpen] = useState(false);
   const [fEmail, setFEmail] = useState('');
   const [fCode, setFCode] = useState('');
@@ -114,7 +121,7 @@ export default function App() {
   const [driverLoc, setDriverLoc] = useState(null);
   const [history, setHistory] = useState([]);
 
-  // Mid-Trip Edit Modal & Price Change Confirmation (Uber-style)
+  // Mid-Trip Edit Modal & Price Change Confirmation
   const [midTripEditModal, setMidTripEditModal] = useState(false);
   const [midStops, setMidStops] = useState([]);
   const [midDropAddress, setMidDropAddress] = useState('');
@@ -230,31 +237,49 @@ export default function App() {
     loadHistory();
     const socket = io(API, { transports: ['websocket'] });
     socket.on('connect', () => socket.emit('join_room', { role: 'RIDER', userId: user.id }));
-    socket.on('ride_accepted', (r) => { setActiveRide(r); setStage('ACTIVE'); });
-    socket.on('ride_started', (r) => { setActiveRide(r); setStage('ACTIVE'); });
+    socket.on('ride_accepted', (r) => {
+      setActiveRide(r); setStage('ACTIVE');
+      showToast('Ride Accepted! 🚕', `${r.driver_name} is on the way.`, 'success');
+    });
+    socket.on('driver_arrived', (r) => {
+      setActiveRide(r); setStage('ACTIVE');
+      Vibration.vibrate([0, 500, 200, 500]);
+      showToast("Driver Arrived! 🟢", "Your driver is waiting at the pickup spot.", "success");
+    });
+    socket.on('ride_started', (r) => {
+      setActiveRide(r); setStage('ACTIVE');
+      showToast('Trip Started! 🛣️', 'Live GPS tracking active.', 'info');
+    });
     socket.on('ride_route_updated', (data) => {
       setActiveRide(data.ride);
       if (data.route_coords) setRouteCoords(data.route_coords);
       if (data.stops) setStops(data.stops);
+      showToast('Route Updated ✅', `New Fare: ৳${data.new_fare}`, 'info');
     });
     socket.on('ride_completed', (r) => {
       setActiveRide(null); setRevRating(0); setRevTags([]); setRevComment('');
       setCompletedReceipt(r); setStage('MAIN'); loadHistory();
     });
-    socket.on('ride_cancelled', () => resetToHome());
+    socket.on('ride_cancelled', () => {
+      showToast('Ride Cancelled ✕', 'The ride has been cancelled.', 'warn');
+      resetToHome();
+    });
     socket.on('driver_live_location', (loc) => setDriverLoc(loc));
 
     const checkActive = async () => {
       try {
         const res = await axios.get(`${API}/api/rides/my-active`, { headers: { Authorization: `Bearer ${token}` } });
         if (res.data.ride) {
-          setActiveRide(res.data.ride); setStage('ACTIVE');
+          setActiveRide(res.data.ride);
+          setStage('ACTIVE'); // লক রাখা যাতে চলমান ট্রিপে ডুপ্লিকেট বুকিং স্ক্রিনে না যায়
           if (res.data.ride.meta_json?.stops) setStops(res.data.ride.meta_json.stops);
-        } else setActiveRide(null);
+        } else if (stage === 'ACTIVE' && !activeRide) {
+          setStage('MAIN');
+        }
       } catch {}
     };
     checkActive();
-    const timer = setInterval(checkActive, 5000);
+    const timer = setInterval(checkActive, 4500);
     return () => { socket.disconnect(); clearInterval(timer); };
   }, [user, token]);
 
@@ -361,7 +386,6 @@ export default function App() {
     setActiveField('DROP');
   };
 
-  // রানিং ট্রিপের স্টপ এডিট ওপেন করা
   const openMidTripEditor = () => {
     if (!activeRide) return;
     const currentStops = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
@@ -372,7 +396,7 @@ export default function App() {
     setMidTripEditModal(true);
   };
 
-  // রানিং ট্রিপে নতুন ভাড়া প্রিভিউ করা ও Uber পপ-আপ দেখানো
+  // রানিং ট্রিপের ইন্টারসিটি রুট পুনঃগণনা (ভাড়া উল্টাপাল্টা/কম আসার সমস্যা সমাধান)
   const previewMidTripChanges = async () => {
     if (!activeRide || !midDropCoords) return;
     setLoading(true);
@@ -383,7 +407,19 @@ export default function App() {
         drop_lat: midDropCoords.lat, drop_lng: midDropCoords.lng,
         stops: validStops, promo_code: activeRide.promo_code, ride_type: activeRide.ride_type
       });
-      const chosen = (res.data.estimates || []).find((e) => e.vehicle_type === activeRide.vehicle_type) || res.data.estimates[0];
+
+      // সঠিক গাড়ি ও ইন্টারসিটি ম্যাপিং
+      let targetVt = activeRide.vehicle_type;
+      if (res.data.ride_scope === 'INTERCITY') {
+        if (targetVt === 'BIKE') targetVt = 'BIKE_IC';
+        else if (targetVt === 'CNG') targetVt = 'CNG_IC';
+        else if (targetVt === 'CAR' || targetVt === 'PREMIUM') targetVt = 'CAR_IC';
+        else if (targetVt === 'XL') targetVt = 'XL_IC';
+      } else {
+        targetVt = targetVt.replace('_IC', '');
+      }
+
+      const chosen = (res.data.estimates || []).find((e) => e.vehicle_type === targetVt) || res.data.estimates[0];
       const newEstimatedFare = chosen ? chosen.estimated_fare : activeRide.estimated_fare;
 
       setPriceChangeConfirm({
@@ -394,12 +430,11 @@ export default function App() {
         routeCoords: res.data.route_coords
       });
     } catch {
-      Alert.alert('Error', 'Could not recalculate new route');
+      Alert.alert('Error', 'Could not recalculate route');
     }
     setLoading(false);
   };
 
-  // নতুন ভাড়া ও রুট কনফার্ম করে সার্ভার ও ড্রাইভারকে পাঠানো
   const confirmMidTripUpdate = async () => {
     if (!priceChangeConfirm || !activeRide) return;
     setLoading(true);
@@ -419,7 +454,7 @@ export default function App() {
 
       setPriceChangeConfirm(null);
       setMidTripEditModal(false);
-      Alert.alert('Updated ✅', 'Destination & stops updated. Driver has been notified!');
+      showToast('Updated ✅', 'Destination & stops updated. Driver notified!', 'success');
     } catch (err) {
       Alert.alert('Error', err.response?.data?.error || 'Failed to update route');
     }
@@ -452,6 +487,9 @@ export default function App() {
   };
 
   const confirmAndRequestRide = async () => {
+    if (activeRide) {
+      return Alert.alert('Active Ride', 'You already have an active ride in progress.');
+    }
     const finalPickup = centerTemp || pickup;
     const chosen = estimates.find((e) => e.vehicle_type === selectedVehicle);
     const validStops = stops.filter((s) => s.lat && s.lng);
@@ -703,6 +741,7 @@ export default function App() {
     );
   }
 
+  // ACTIVE RIDE & CHOOSE STAGES (HANDLING ARRIVED, ACCEPTED & STARTED WITHOUT BLANK SCREEN)
   if (stage === 'CHOOSE' || stage === 'CONFIRM_PICKUP' || (stage === 'ACTIVE' && activeRide)) {
     const validStops = stops.filter((s) => s.lat && s.lng);
     return (
@@ -715,8 +754,22 @@ export default function App() {
           onCenterChange={(c) => { if (stage === 'CONFIRM_PICKUP') { setCenterTemp(c); reverseGeo(c.lat, c.lng, setPickupAddress); } }}
         />
 
+        {/* Custom In-App Toast Banner */}
+        {toast && (
+          <View style={[styles.customToast, { top: TOP_PAD + 54 }]}>
+            <Ionicons name={toast.type === 'success' ? 'checkmark-circle' : toast.type === 'warn' ? 'alert-circle' : 'information-circle'} size={22} color="#00D2B8" />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>{toast.title}</Text>
+              <Text style={{ color: '#cbd5e1', fontSize: 11 }}>{toast.msg}</Text>
+            </View>
+          </View>
+        )}
+
         <View style={[styles.mapTopBar, { top: TOP_PAD }]}>
           <TouchableOpacity style={styles.roundBtn} onPress={() => {
+            if (activeRide) {
+              return Alert.alert('Active Trip', 'You have an ongoing trip. Tap below to view details.');
+            }
             if (stage === 'CONFIRM_PICKUP') setStage('CHOOSE');
             else if (stage === 'CHOOSE') { if (rideType === 'RENTAL') setStage('MAIN'); else setStage('PLAN'); }
             else setStage('MAIN');
@@ -797,6 +850,7 @@ export default function App() {
           </View>
         )}
 
+        {/* ACTIVE RIDE: ACCEPTED, ARRIVED & STARTED HANDLED SAFELY WITHOUT BLANK SCREEN! */}
         {stage === 'ACTIVE' && activeRide && (
           <View style={styles.zoddirSheet}>
             <View style={styles.sheetHandle} />
@@ -824,20 +878,28 @@ export default function App() {
               </View>
             )}
 
-            {(activeRide.status === 'ACCEPTED' || activeRide.status === 'STARTED') && (
+            {['ACCEPTED', 'ARRIVED', 'STARTED'].includes(activeRide.status) && (
               <View style={{ gap: 12 }}>
-                <Text style={{ fontSize: 19, fontWeight: '800', color: '#0F172A', textAlign: 'center' }}>
-                  {activeRide.status === 'ACCEPTED' ? t.pickupIn : t.tripInProgress}
-                </Text>
+                {activeRide.status === 'ARRIVED' ? (
+                  <View style={styles.arrivedBanner}>
+                    <Ionicons name="location" size={20} color="#0F172A" />
+                    <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>Driver has arrived! (Waiting at pickup)</Text>
+                  </View>
+                ) : (
+                  <Text style={{ fontSize: 19, fontWeight: '800', color: '#0F172A', textAlign: 'center' }}>
+                    {activeRide.status === 'ACCEPTED' ? t.pickupIn : t.tripInProgress}
+                  </Text>
+                )}
 
-                {activeRide.status === 'ACCEPTED' && activeRide.ride_pin && (
+                {/* PIN DISPLAY */}
+                {['ACCEPTED', 'ARRIVED'].includes(activeRide.status) && activeRide.ride_pin && (
                   <View style={styles.pinBanner}>
                     <Text style={{ color: '#cbd5e1', fontSize: 11 }}>{t.tripPinLabel}</Text>
                     <Text style={{ color: '#A3E635', fontSize: 24, fontWeight: '900', letterSpacing: 6, marginTop: 2 }}>{activeRide.ride_pin}</Text>
                   </View>
                 )}
 
-                {/* TRIP DETAILS WITH EDIT PENCIL & ADD STOPS (+) BUTTON (UBER SCREENSHOT 1-6) */}
+                {/* TRIP DETAILS & EDIT / ADD STOPS BUTTON */}
                 <View style={styles.tripDetailBox}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>Trip details</Text>
@@ -856,6 +918,7 @@ export default function App() {
                   )}
                 </View>
 
+                {/* DRIVER STRIP */}
                 <TouchableOpacity style={styles.driverStrip} onPress={() => setModalMode('DRIVER_PROFILE')}>
                   {activeRide.driver_avatar ? <Image source={{ uri: activeRide.driver_avatar }} style={styles.drvImg} /> : <View style={styles.drvImgPlaceholder}><Ionicons name="person" size={24} color="#00D2B8" /></View>}
                   <View style={{ flex: 1 }}>
@@ -869,7 +932,7 @@ export default function App() {
                   <TouchableOpacity style={[styles.grayPillBtn, { flex: 1 }]} onPress={() => Share.share({ message: `Zoddir Trip with ${activeRide.driver_name} (${activeRide.plate_number})` })}>
                     <Ionicons name="share-social" size={16} color="#0F172A" /><Text style={{ fontWeight: '700', fontSize: 13 }}>{t.shareTrip}</Text>
                   </TouchableOpacity>
-                  {activeRide.status === 'ACCEPTED' && (
+                  {['ACCEPTED', 'ARRIVED'].includes(activeRide.status) && (
                     <TouchableOpacity style={[styles.cancelRedBtn, { flex: 1 }]} onPress={() => setCancelStep(1)}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{t.cancelRide}</Text></TouchableOpacity>
                   )}
                 </View>
@@ -923,7 +986,7 @@ export default function App() {
           </View>
         </Modal>
 
-        {/* UBER "YOUR PRICE HAS CHANGED" CONFIRMATION MODAL (SCREENSHOT 6) */}
+        {/* UBER "YOUR PRICE HAS CHANGED" CONFIRMATION MODAL */}
         <Modal visible={!!priceChangeConfirm} transparent animationType="fade">
           <View style={styles.modalBg}>
             <View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}>
@@ -1241,6 +1304,7 @@ const styles = StyleSheet.create({
   progFill: { width: 140, height: 5, backgroundColor: '#00D2B8', borderRadius: 4 },
   detailBox: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 12 },
   pinBanner: { backgroundColor: '#0F172A', padding: 10, borderRadius: 14, alignItems: 'center', borderWidth: 1.5, borderColor: '#00D2B8' },
+  arrivedBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#A3E635', paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, elevation: 4 },
   tripDetailBox: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0' },
   editRoutePill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14 },
   driverStrip: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#f8fafc', padding: 12, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0' },
@@ -1254,5 +1318,6 @@ const styles = StyleSheet.create({
   reasonRow: { paddingVertical: 14, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   tagChip: { backgroundColor: '#f1f5f9', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 },
   addStopBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 },
-  removeStopBtn: { backgroundColor: '#fee2e2', paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center', alignItems: 'center' }
+  removeStopBtn: { backgroundColor: '#fee2e2', paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  customToast: { position: 'absolute', left: 20, right: 20, zIndex: 99, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#0F172A', padding: 14, borderRadius: 18, elevation: 12, borderWidth: 1.5, borderColor: '#00D2B8' }
 });
