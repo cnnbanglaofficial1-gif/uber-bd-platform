@@ -78,16 +78,16 @@ export default function App() {
   const [fSent, setFSent] = useState(false);
 
   const [mainTab, setMainTab] = useState('HOME');
-  const [stage, setStage] = useState('MAIN'); // 'MAIN' | 'PLAN' | 'PICK_ON_MAP' | 'CHOOSE' | 'CONFIRM_PICKUP' | 'ACTIVE'
+  const [stage, setStage] = useState('MAIN');
 
   const [pickup, setPickup] = useState({ lat: 23.8103, lng: 90.4125 });
   const [pickupAddress, setPickupAddress] = useState('Current location');
   const [pickupQuery, setPickupQuery] = useState('Current location');
-  const [stops, setStops] = useState([]); // up to 5 stops: [{ lat, lng, address, query }]
+  const [stops, setStops] = useState([]);
   const [drop, setDrop] = useState(null);
   const [dropAddress, setDropAddress] = useState('');
   const [dropQuery, setDropQuery] = useState('');
-  const [activeField, setActiveField] = useState('DROP'); // 'PICKUP' | 'DROP' | 'STOP_0'..'STOP_4'
+  const [activeField, setActiveField] = useState('DROP');
   const [searchResults, setSearchResults] = useState([]);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
   const [recenterCount, setRecenterCount] = useState(0);
@@ -113,6 +113,15 @@ export default function App() {
   const [searchElapsed, setSearchElapsed] = useState(0);
   const [driverLoc, setDriverLoc] = useState(null);
   const [history, setHistory] = useState([]);
+
+  // Mid-Trip Edit Modal & Price Change Confirmation (Uber-style)
+  const [midTripEditModal, setMidTripEditModal] = useState(false);
+  const [midStops, setMidStops] = useState([]);
+  const [midDropAddress, setMidDropAddress] = useState('');
+  const [midDropCoords, setMidDropCoords] = useState(null);
+  const [midDropQuery, setMidDropQuery] = useState('');
+  const [midActiveField, setMidActiveField] = useState('DROP');
+  const [priceChangeConfirm, setPriceChangeConfirm] = useState(null);
 
   const [revRating, setRevRating] = useState(0);
   const [revTags, setRevTags] = useState([]);
@@ -223,6 +232,11 @@ export default function App() {
     socket.on('connect', () => socket.emit('join_room', { role: 'RIDER', userId: user.id }));
     socket.on('ride_accepted', (r) => { setActiveRide(r); setStage('ACTIVE'); });
     socket.on('ride_started', (r) => { setActiveRide(r); setStage('ACTIVE'); });
+    socket.on('ride_route_updated', (data) => {
+      setActiveRide(data.ride);
+      if (data.route_coords) setRouteCoords(data.route_coords);
+      if (data.stops) setStops(data.stops);
+    });
     socket.on('ride_completed', (r) => {
       setActiveRide(null); setRevRating(0); setRevTags([]); setRevComment('');
       setCompletedReceipt(r); setStage('MAIN'); loadHistory();
@@ -233,7 +247,10 @@ export default function App() {
     const checkActive = async () => {
       try {
         const res = await axios.get(`${API}/api/rides/my-active`, { headers: { Authorization: `Bearer ${token}` } });
-        if (res.data.ride) { setActiveRide(res.data.ride); setStage('ACTIVE'); } else setActiveRide(null);
+        if (res.data.ride) {
+          setActiveRide(res.data.ride); setStage('ACTIVE');
+          if (res.data.ride.meta_json?.stops) setStops(res.data.ride.meta_json.stops);
+        } else setActiveRide(null);
       } catch {}
     };
     checkActive();
@@ -246,6 +263,7 @@ export default function App() {
     setDrop(null); setDropAddress(''); setDropQuery(''); setStops([]);
     setEstimates([]); setRouteCoords([]); setDriverLoc(null);
     setRideType('RIDE'); setRideScope('LOCAL'); setParcelMeta(null);
+    setMidTripEditModal(false); setPriceChangeConfirm(null);
     loadHistory();
   };
 
@@ -287,7 +305,6 @@ export default function App() {
     setLoading(false);
   };
 
-  // ২০০ মিলিসেকেন্ডে ফাস্ট সার্চ
   const searchPlace = (text, field) => {
     setActiveField(field);
     if (field === 'PICKUP') setPickupQuery(text);
@@ -295,7 +312,13 @@ export default function App() {
     else if (field.startsWith('STOP_')) {
       const idx = Number(field.split('_')[1]);
       setStops((prev) => prev.map((s, i) => (i === idx ? { ...s, query: text } : s)));
+    } else if (field === 'MID_DROP') {
+      setMidDropQuery(text);
+    } else if (field.startsWith('MID_STOP_')) {
+      const idx = Number(field.split('_')[2]);
+      setMidStops((prev) => prev.map((s, i) => (i === idx ? { ...s, query: text } : s)));
     }
+
     if (searchTimer.current) clearTimeout(searchTimer.current);
     if (text.trim().length < 2) { setSearchResults([]); setSearchingPlaces(false); return; }
     setSearchingPlaces(true);
@@ -311,13 +334,16 @@ export default function App() {
   const applySelectedLocation = (coords, title) => {
     setSearchResults([]);
     if (activeField === 'PICKUP') {
-      setPickup(coords); setPickupAddress(title); setPickupQuery(title); setActiveField('DROP');
-      setStage('PLAN');
+      setPickup(coords); setPickupAddress(title); setPickupQuery(title); setActiveField('DROP'); setStage('PLAN');
     } else if (activeField.startsWith('STOP_')) {
       const idx = Number(activeField.split('_')[1]);
       setStops((prev) => prev.map((s, i) => (i === idx ? { ...coords, address: title, query: title } : s)));
-      setActiveField('DROP');
-      setStage('PLAN');
+      setActiveField('DROP'); setStage('PLAN');
+    } else if (activeField === 'MID_DROP') {
+      setMidDropCoords(coords); setMidDropAddress(title); setMidDropQuery(title);
+    } else if (activeField.startsWith('MID_STOP_')) {
+      const idx = Number(activeField.split('_')[2]);
+      setMidStops((prev) => prev.map((s, i) => (i === idx ? { ...coords, address: title, query: title } : s)));
     } else {
       openChooseRide(pickup, coords, title, rideType === 'PARCEL' ? 'BIKE' : selectedVehicle);
     }
@@ -333,6 +359,71 @@ export default function App() {
   const removeStopSlot = (idx) => {
     setStops(stops.filter((_, i) => i !== idx));
     setActiveField('DROP');
+  };
+
+  // রানিং ট্রিপের স্টপ এডিট ওপেন করা
+  const openMidTripEditor = () => {
+    if (!activeRide) return;
+    const currentStops = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
+    setMidStops(currentStops.map((s) => ({ ...s, query: s.address || '' })));
+    setMidDropAddress(activeRide.drop_address || '');
+    setMidDropQuery(activeRide.drop_address || '');
+    setMidDropCoords({ lat: activeRide.drop_lat, lng: activeRide.drop_lng });
+    setMidTripEditModal(true);
+  };
+
+  // রানিং ট্রিপে নতুন ভাড়া প্রিভিউ করা ও Uber পপ-আপ দেখানো
+  const previewMidTripChanges = async () => {
+    if (!activeRide || !midDropCoords) return;
+    setLoading(true);
+    try {
+      const validStops = midStops.filter((s) => s.lat && s.lng);
+      const res = await axios.post(`${API}/api/rides/estimate`, {
+        pickup_lat: activeRide.pickup_lat, pickup_lng: activeRide.pickup_lng,
+        drop_lat: midDropCoords.lat, drop_lng: midDropCoords.lng,
+        stops: validStops, promo_code: activeRide.promo_code, ride_type: activeRide.ride_type
+      });
+      const chosen = (res.data.estimates || []).find((e) => e.vehicle_type === activeRide.vehicle_type) || res.data.estimates[0];
+      const newEstimatedFare = chosen ? chosen.estimated_fare : activeRide.estimated_fare;
+
+      setPriceChangeConfirm({
+        newFare: newEstimatedFare,
+        newDropAddress: midDropAddress,
+        newDropCoords: midDropCoords,
+        newStops: validStops,
+        routeCoords: res.data.route_coords
+      });
+    } catch {
+      Alert.alert('Error', 'Could not recalculate new route');
+    }
+    setLoading(false);
+  };
+
+  // নতুন ভাড়া ও রুট কনফার্ম করে সার্ভার ও ড্রাইভারকে পাঠানো
+  const confirmMidTripUpdate = async () => {
+    if (!priceChangeConfirm || !activeRide) return;
+    setLoading(true);
+    try {
+      const res = await axios.put(`${API}/api/rides/${activeRide.id}/edit-route`, {
+        drop_lat: priceChangeConfirm.newDropCoords.lat,
+        drop_lng: priceChangeConfirm.newDropCoords.lng,
+        drop_address: priceChangeConfirm.newDropAddress,
+        stops: priceChangeConfirm.newStops
+      }, { headers: { Authorization: `Bearer ${token}` } });
+
+      setActiveRide(res.data.ride);
+      if (res.data.route_coords) setRouteCoords(res.data.route_coords);
+      setStops(priceChangeConfirm.newStops);
+      setDrop(priceChangeConfirm.newDropCoords);
+      setDropAddress(priceChangeConfirm.newDropAddress);
+
+      setPriceChangeConfirm(null);
+      setMidTripEditModal(false);
+      Alert.alert('Updated ✅', 'Destination & stops updated. Driver has been notified!');
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.error || 'Failed to update route');
+    }
+    setLoading(false);
   };
 
   const openChooseRide = async (pCoords, dCoords, dLabel, vType = selectedVehicle, rType = rideType, hrs = rentalHours) => {
@@ -495,7 +586,6 @@ export default function App() {
     return true;
   });
 
-  // STAGE: PLAN YOUR RIDE (WITH CLEAR X BUTTONS, ADD UP TO 5 STOPS, AND SET LOCATION ON MAP)
   if (stage === 'PLAN') {
     return (
       <View style={[styles.fullWhite, { paddingTop: TOP_PAD }]}>
@@ -509,7 +599,6 @@ export default function App() {
         </View>
 
         <View style={styles.planInputBox}>
-          {/* Pickup Row with Clear X */}
           <View style={styles.planRow}>
             <View style={styles.dotTeal} />
             <TextInput style={styles.planInput} value={pickupQuery} onFocus={() => setActiveField('PICKUP')} onChangeText={(tx) => searchPlace(tx, 'PICKUP')} placeholder={t.pickupPh} />
@@ -520,7 +609,6 @@ export default function App() {
             )}
           </View>
 
-          {/* Up to 5 Stops */}
           {stops.map((st, idx) => (
             <View key={idx}>
               <View style={{ height: 1, backgroundColor: '#e2e8f0', marginLeft: 24, marginVertical: 5 }} />
@@ -533,7 +621,6 @@ export default function App() {
           ))}
 
           <View style={{ height: 1, backgroundColor: '#e2e8f0', marginLeft: 24, marginVertical: 6 }} />
-          {/* Drop Row with Clear X */}
           <View style={styles.planRow}>
             <View style={styles.sqNavy} />
             <TextInput style={styles.planInput} value={dropQuery} onFocus={() => setActiveField('DROP')} onChangeText={(tx) => searchPlace(tx, 'DROP')} placeholder={t.whereTo} autoFocus />
@@ -546,7 +633,6 @@ export default function App() {
         </View>
 
         <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 8 }} keyboardShouldPersistTaps="handled">
-          {/* SET LOCATION ON MAP BUTTON (SCREENSHOT 2) */}
           <TouchableOpacity style={styles.setMapRow} onPress={() => { setCenterTemp(pickup); setMapPinLabel(pickupAddress); setStage('PICK_ON_MAP'); }}>
             <View style={[styles.placeIcon, { backgroundColor: '#0F172A' }]}><Ionicons name="pin" size={18} color="#00D2B8" /></View>
             <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A', flex: 1 }}>
@@ -586,7 +672,6 @@ export default function App() {
     );
   }
 
-  // STAGE: SET LOCATION ON MAP (SCREENSHOT 3)
   if (stage === 'PICK_ON_MAP') {
     return (
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
@@ -752,6 +837,25 @@ export default function App() {
                   </View>
                 )}
 
+                {/* TRIP DETAILS WITH EDIT PENCIL & ADD STOPS (+) BUTTON (UBER SCREENSHOT 1-6) */}
+                <View style={styles.tripDetailBox}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>Trip details</Text>
+                    <TouchableOpacity style={styles.editRoutePill} onPress={openMidTripEditor}>
+                      <Ionicons name="pencil" size={14} color="#00D2B8" />
+                      <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>Edit / Add stops</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>🟢 {activeRide.pickup_address}</Text>
+                  {validStops.map((st, i) => (
+                    <Text key={i} style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>[{i + 1}] {st.address}</Text>
+                  ))}
+                  <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>🏁 {activeRide.drop_address}</Text>
+                  {activeRide.waiting_charge > 0 && (
+                    <Text style={{ fontSize: 12, color: '#ea580c', fontWeight: '800', marginTop: 2 }}>⏱️ Waiting charge: +৳{activeRide.waiting_charge}</Text>
+                  )}
+                </View>
+
                 <TouchableOpacity style={styles.driverStrip} onPress={() => setModalMode('DRIVER_PROFILE')}>
                   {activeRide.driver_avatar ? <Image source={{ uri: activeRide.driver_avatar }} style={styles.drvImg} /> : <View style={styles.drvImgPlaceholder}><Ionicons name="person" size={24} color="#00D2B8" /></View>}
                   <View style={{ flex: 1 }}>
@@ -760,6 +864,7 @@ export default function App() {
                   </View>
                   <TouchableOpacity style={styles.callCircle} onPress={() => Linking.openURL(`tel:${activeRide.driver_phone}`)}><Ionicons name="call" size={20} color="#0F172A" /></TouchableOpacity>
                 </TouchableOpacity>
+
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <TouchableOpacity style={[styles.grayPillBtn, { flex: 1 }]} onPress={() => Share.share({ message: `Zoddir Trip with ${activeRide.driver_name} (${activeRide.plate_number})` })}>
                     <Ionicons name="share-social" size={16} color="#0F172A" /><Text style={{ fontWeight: '700', fontSize: 13 }}>{t.shareTrip}</Text>
@@ -772,6 +877,74 @@ export default function App() {
             )}
           </View>
         )}
+
+        {/* MID-TRIP EDIT ROUTE / ADD STOPS MODAL */}
+        <Modal visible={midTripEditModal} transparent animationType="slide">
+          <View style={styles.modalBg}>
+            <View style={[styles.cancelCard, { maxHeight: '85%' }]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <Text style={{ fontSize: 18, fontWeight: '800' }}>Edit destination / stops</Text>
+                <TouchableOpacity onPress={() => setMidTripEditModal(false)}><Ionicons name="close" size={24} /></TouchableOpacity>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <Text style={styles.lbl}>Destination</Text>
+                <TextInput style={styles.authInput} value={midDropQuery} onFocus={() => setMidActiveField('MID_DROP')} onChangeText={(tx) => searchPlace(tx, 'MID_DROP')} placeholder="Change destination" />
+
+                {midStops.map((st, i) => (
+                  <View key={i} style={{ marginBottom: 8 }}>
+                    <Text style={styles.lbl}>Stop {i + 1}</Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput style={[styles.authInput, { flex: 1, marginBottom: 0 }]} value={st.query} onFocus={() => setMidActiveField(`MID_STOP_${i}`)} onChangeText={(tx) => searchPlace(tx, `MID_STOP_${i}`)} placeholder={`Stop ${i + 1}`} />
+                      <TouchableOpacity style={styles.removeStopBtn} onPress={() => setMidStops(midStops.filter((_, idx) => idx !== i))}>
+                        <Ionicons name="trash" size={18} color="#e11d48" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+
+                {midStops.length < 5 && (
+                  <TouchableOpacity style={styles.addStopBtn} onPress={() => setMidStops([...midStops, { lat: null, lng: null, address: '', query: '' }])}>
+                    <Ionicons name="add" size={18} color="#00D2B8" /><Text style={{ fontWeight: '800', color: '#00D2B8' }}>Add a stop (+)</Text>
+                  </TouchableOpacity>
+                )}
+
+                {searchResults.map((item, i) => (
+                  <TouchableOpacity key={i} style={styles.placeRow} onPress={() => applySelectedLocation({ lat: item.lat, lng: item.lng }, item.name)}>
+                    <View style={styles.placeIcon}><Ionicons name="location" size={16} color="#0F172A" /></View>
+                    <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 14 }}>{item.name}</Text><Text style={{ color: '#64748b', fontSize: 11 }}>{item.subtitle}</Text></View>
+                  </TouchableOpacity>
+                ))}
+
+                <TouchableOpacity style={[styles.navyBtn, { marginTop: 14 }]} onPress={previewMidTripChanges} disabled={loading}>
+                  {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Done (Recalculate Price)</Text>}
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* UBER "YOUR PRICE HAS CHANGED" CONFIRMATION MODAL (SCREENSHOT 6) */}
+        <Modal visible={!!priceChangeConfirm} transparent animationType="fade">
+          <View style={styles.modalBg}>
+            <View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}>
+              <Text style={{ fontSize: 22, fontWeight: '900', color: '#0F172A', marginBottom: 8 }}>Your price has changed</Text>
+              <Text style={{ fontSize: 14, color: '#475569', lineHeight: 20 }}>
+                Based on your new destination and stops, your new estimated price will be <Text style={{ fontWeight: '900', color: '#0F172A' }}>BDT {priceChangeConfirm?.newFare}</Text>.
+              </Text>
+              <Text style={{ fontSize: 11, color: '#94a3b8', marginVertical: 12 }}>
+                If applicable, you may see multiple holds on your statement. Don't worry, you'll only be charged once.
+              </Text>
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <TouchableOpacity style={styles.navyBtn} onPress={confirmMidTripUpdate} disabled={loading}>
+                  {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Confirm</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.grayPillBtn, { paddingVertical: 14 }]} onPress={() => setPriceChangeConfirm(null)}>
+                  <Text style={{ fontWeight: '800', color: '#0F172A' }}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         <Modal visible={cancelStep > 0} transparent animationType="slide">
           <View style={styles.modalBg}>
@@ -996,8 +1169,8 @@ export default function App() {
         visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)}
         user={user} token={token} API={API} onUpdateUser={setUser} onLogout={() => { setUser(null); setToken(''); }}
         paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod}
-        promoCode={promoCode} setPromoCode={setPromoCode} driverInfo={activeRide}
-        lang={lang} setLang={setLang} pubSettings={pubSettings}
+        promoCode={promoCode} setPromoCode={(c) => { setPromoCode(c); if (drop) openChooseRide(pickup, drop, dropAddress); }}
+        driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings}
       />
       <SupportAndSafetyModal
         visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)}
@@ -1068,6 +1241,8 @@ const styles = StyleSheet.create({
   progFill: { width: 140, height: 5, backgroundColor: '#00D2B8', borderRadius: 4 },
   detailBox: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 12 },
   pinBanner: { backgroundColor: '#0F172A', padding: 10, borderRadius: 14, alignItems: 'center', borderWidth: 1.5, borderColor: '#00D2B8' },
+  tripDetailBox: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0' },
+  editRoutePill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14 },
   driverStrip: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#f8fafc', padding: 12, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0' },
   drvImg: { width: 50, height: 50, borderRadius: 25, borderWidth: 2, borderColor: '#00D2B8' },
   drvImgPlaceholder: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
@@ -1077,5 +1252,7 @@ const styles = StyleSheet.create({
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center' },
   cancelCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
   reasonRow: { paddingVertical: 14, borderBottomWidth: 1, borderColor: '#f1f5f9' },
-  tagChip: { backgroundColor: '#f1f5f9', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 }
+  tagChip: { backgroundColor: '#f1f5f9', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 },
+  addStopBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 },
+  removeStopBtn: { backgroundColor: '#fee2e2', paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center', alignItems: 'center' }
 });

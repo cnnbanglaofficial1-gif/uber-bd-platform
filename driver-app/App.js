@@ -154,10 +154,12 @@ export default function App() {
   const [activeRide, setActiveRide] = useState(null);
   const [routeCoords, setRouteCoords] = useState([]);
   const [tripSec, setTripSec] = useState(0);
+  const [waitSec, setWaitSec] = useState(0);
   const [tripReceipt, setTripReceipt] = useState(null);
 
   const [surgeZones, setSurgeZones] = useState([]);
   const [peakHour, setPeakHour] = useState(null);
+  const [pubSettings, setPubSettings] = useState({});
 
   const [pinModal, setPinModal] = useState(false);
   const [riderPinInput, setRiderPinInput] = useState('');
@@ -178,20 +180,15 @@ export default function App() {
   const startRingtone = () => {
     try {
       if (ringPlayerRef.current) {
-        ringPlayerRef.current.volume = 1.0;
-        ringPlayerRef.current.loop = true;
-        ringPlayerRef.current.seekTo(0);
-        ringPlayerRef.current.play();
+        ringPlayerRef.current.volume = 1.0; ringPlayerRef.current.loop = true;
+        ringPlayerRef.current.seekTo(0); ringPlayerRef.current.play();
       }
     } catch {}
   };
 
   const stopRingtone = () => {
     try {
-      if (ringPlayerRef.current) {
-        ringPlayerRef.current.loop = false;
-        ringPlayerRef.current.pause();
-      }
+      if (ringPlayerRef.current) { ringPlayerRef.current.loop = false; ringPlayerRef.current.pause(); }
     } catch {}
   };
 
@@ -203,9 +200,7 @@ export default function App() {
         file.create({ overwrite: true });
         file.write(buildLoudUberChimeWav());
         const p = createAudioPlayer({ uri: file.uri });
-        p.volume = 1.0;
-        p.loop = true;
-        ringPlayerRef.current = p;
+        p.volume = 1.0; p.loop = true; ringPlayerRef.current = p;
       } catch {}
       try {
         await Notifications.requestPermissionsAsync();
@@ -284,6 +279,7 @@ export default function App() {
     return () => { clearInterval(iv); stopRingtone(); };
   }, [currentOffer?.id]);
 
+  // লাইভ ট্রিপ টাইমার
   useEffect(() => {
     if (activeRide?.status === 'STARTED' && activeRide.started_at) {
       const iv = setInterval(() => setTripSec(Math.max(0, Math.floor((Date.now() - new Date(activeRide.started_at).getTime()) / 1000))), 1000);
@@ -291,11 +287,19 @@ export default function App() {
     } else setTripSec(0);
   }, [activeRide?.status, activeRide?.started_at]);
 
-  // সবগুলো Stop (1..5) + শেষ গন্তব্যসহ OSRM রুট লাইন আঁকা
+  // লাইভ ওয়েটিং চার্জ টাইমার (ARRIVED অবস্থায়)
+  useEffect(() => {
+    if (activeRide?.status === 'ARRIVED' && activeRide.driver_arrived_at) {
+      const iv = setInterval(() => setWaitSec(Math.max(0, Math.floor((Date.now() - new Date(activeRide.driver_arrived_at).getTime()) / 1000))), 1000);
+      return () => clearInterval(iv);
+    } else setWaitSec(0);
+  }, [activeRide?.status, activeRide?.driver_arrived_at]);
+
+  // OSRM রুট লাইন (পিকআপ -> সব স্টপ -> শেষ গন্তব্য)
   useEffect(() => {
     if (!activeRide) return setRouteCoords([]);
     const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
-    const waypoints = activeRide.status === 'ACCEPTED'
+    const waypoints = ['ACCEPTED', 'ARRIVED'].includes(activeRide.status)
       ? [[driverLocRef.current.lng, driverLocRef.current.lat], [activeRide.pickup_lng, activeRide.pickup_lat]]
       : [[activeRide.pickup_lng, activeRide.pickup_lat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
 
@@ -303,12 +307,15 @@ export default function App() {
     axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
       .then((r) => { if (r.data.routes?.length) setRouteCoords(r.data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng])); })
       .catch(() => setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng])));
-  }, [activeRide?.id, activeRide?.status]);
+  }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json]);
 
   const loadSurge = () => {
     axios.get(`${API}/api/surge/active`).then((r) => {
       setSurgeZones(r.data.zones || []);
       setPeakHour(r.data.peak_hour || null);
+    }).catch(() => {});
+    axios.get(`${API}/api/settings/public`).then((r) => {
+      setPubSettings(r.data || {});
     }).catch(() => {});
   };
 
@@ -368,6 +375,18 @@ export default function App() {
     socket.on('connect', () => socket.emit('join_room', { role: 'DRIVER', userId: user.id }));
     socket.on('new_ride_request', (ride) => { setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]); triggerRidePopup(ride); });
     socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
+
+    // যাত্রী রানিং ট্রিপে স্টপ বা গন্তব্য পরিবর্তন করলে লাইভ নোটিফিকেশন ও অটো রুট আপডেট
+    socket.on('ride_route_updated', (data) => {
+      setActiveRide(data.ride);
+      if (data.route_coords) setRouteCoords(data.route_coords);
+      Vibration.vibrate([0, 400, 200, 400]);
+      Alert.alert(
+        'Route Updated! 🛣️',
+        `Rider changed destination/stops!\nNew Estimated Fare: ৳${data.new_fare}\nDrop: ${data.ride.drop_address}`
+      );
+    });
+
     socket.on('ride_cancelled', () => { stopRingtone(); setActiveRide(null); setPinModal(false); Alert.alert('Cancelled', 'Rider cancelled the trip'); });
 
     const updateGpsNow = async () => {
@@ -474,6 +493,17 @@ export default function App() {
     try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${token}` } }); } catch {}
   };
 
+  // আমি পৌঁছেছি (I'VE ARRIVED) বাটন অ্যাকশন
+  const markArrived = async () => {
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API}/api/rides/${activeRide.id}/arrived`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      setActiveRide({ ...activeRide, ...res.data.ride });
+      Alert.alert('Arrived ✅', 'Rider has been notified! Waiting fee timer has started.');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+
   const verifyPinAndStart = async () => {
     if (!riderPinInput || riderPinInput.length < 4) return Alert.alert('PIN Required', 'Enter 4-digit Rider PIN');
     setLoading(true);
@@ -497,7 +527,7 @@ export default function App() {
 
   const openGoogleMapsNav = () => {
     if (!activeRide) return;
-    if (activeRide.status === 'ACCEPTED') {
+    if (['ACCEPTED', 'ARRIVED'].includes(activeRide.status)) {
       Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${activeRide.pickup_lat},${activeRide.pickup_lng}`);
     } else {
       const wp = activeStops.map((s) => `${s.lat},${s.lng}`).join('|');
@@ -610,6 +640,11 @@ export default function App() {
   const themeTxt = nightMode ? '#f8fafc' : '#0F172A';
   const timerTxt = `${String(Math.floor(tripSec / 60)).padStart(2, '0')}:${String(tripSec % 60).padStart(2, '0')}`;
 
+  const graceSec = Number(pubSettings.waiting_grace_min || 3) * 60;
+  const waitRate = Number(pubSettings.waiting_per_min_rate || 3.0);
+  const extraWaitMin = waitSec > graceSec ? Math.floor((waitSec - graceSec) / 60) : 0;
+  const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
+
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
       <StatusBar barStyle={nightMode ? 'light-content' : 'dark-content'} />
@@ -677,25 +712,44 @@ export default function App() {
                 {activeRide ? (
                   <View style={{ gap: 10 }}>
                     <View style={styles.stepRow}>
-                      {[{ s: 'ACCEPTED', lbl: '1. Pickup' }, { s: 'STARTED', lbl: '2. On Trip' }].map((st) => {
+                      {[
+                        { s: 'ACCEPTED', lbl: '1. Pickup' },
+                        { s: 'ARRIVED', lbl: '2. Arrived' },
+                        { s: 'STARTED', lbl: '3. On Trip' }
+                      ].map((st) => {
                         const cur = activeRide.status === st.s;
                         return <View key={st.s} style={[styles.stepPill, cur && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 11, fontWeight: '800', color: cur ? '#00D2B8' : '#64748b' }}>{st.lbl}</Text></View>;
                       })}
                     </View>
+
+                    {/* LIVE WAITING TIMER BAR */}
+                    {activeRide.status === 'ARRIVED' && (
+                      <View style={styles.waitTimerBar}>
+                        <View>
+                          <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 12 }}>
+                            {waitSec <= graceSec ? `Free Waiting (${Math.floor((graceSec - waitSec) / 60)}m left)` : `⏱️ Waiting Fee: +৳${curWaitingFee}`}
+                          </Text>
+                          <Text style={{ color: '#cbd5e1', fontSize: 10 }}>Rate: ৳{waitRate}/min after {pubSettings.waiting_grace_min || 3} min</Text>
+                        </View>
+                        <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>
+                          {String(Math.floor(waitSec / 60)).padStart(2, '0')}:{String(waitSec % 60).padStart(2, '0')}
+                        </Text>
+                      </View>
+                    )}
+
                     {activeRide.status === 'STARTED' && (
                       <View style={styles.liveTimerBar}>
                         <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>{isTripRecording ? '🔴 REC • ' : ''}{getServiceLabel(activeRide.vehicle_type)}</Text>
                         <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 16 }}>{timerTxt}</Text>
                       </View>
                     )}
+
                     <View style={styles.riderStrip}>
                       <ScrollView style={{ flex: 1, maxHeight: 135 }} showsVerticalScrollIndicator={false}>
                         <Text style={{ fontWeight: '800', fontSize: 16, color: '#0F172A' }}>{activeRide.rider_name || 'Rider'} • {getServiceLabel(activeRide.vehicle_type)}</Text>
                         <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700', marginTop: 2 }}>🟢 Pickup: {activeRide.pickup_address}</Text>
                         {activeStops.map((st, idx) => (
-                          <Text key={idx} style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>
-                            [{idx + 1}] Stop {idx + 1}: {st.address}
-                          </Text>
+                          <Text key={idx} style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>[{idx + 1}] Stop {idx + 1}: {st.address}</Text>
                         ))}
                         <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>🏁 Final Drop: {activeRide.drop_address}</Text>
                         {activeRide.surge_multiplier > 1 && <Text style={{ fontSize: 11, color: '#ea580c', fontWeight: '800', marginTop: 2 }}>⚡ Surge {activeRide.surge_multiplier}x Applied</Text>}
@@ -712,12 +766,28 @@ export default function App() {
                         <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={openGoogleMapsNav}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
                       </View>
                     </View>
+
+                    {/* I'VE ARRIVED BUTTON */}
                     {activeRide.status === 'ACCEPTED' && (
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}>
+                          <Ionicons name="location" size={18} color="#A3E635" />
+                          <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}>
+                          <Ionicons name="key" size={18} color="#0F172A" />
+                          <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {activeRide.status === 'ARRIVED' && (
                       <TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}>
                         <Ionicons name="key" size={20} color="#0F172A" />
                         <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text>
                       </TouchableOpacity>
                     )}
+
                     {activeRide.status === 'STARTED' && (
                       <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}>
                         <Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text>
@@ -891,6 +961,9 @@ export default function App() {
             </View>
             <View style={styles.receiptRow}><Text>Distance</Text><Text style={{ fontWeight: '800' }}>{tripReceipt?.actual_distance_km} km</Text></View>
             <View style={styles.receiptRow}><Text>Duration</Text><Text style={{ fontWeight: '800' }}>{tripReceipt?.actual_duration_min} min</Text></View>
+            {Number(tripReceipt?.waiting_charge) > 0 && (
+              <View style={styles.receiptRow}><Text>Waiting Fee ({tripReceipt.waiting_minutes}m)</Text><Text style={{ fontWeight: '800', color: '#059669' }}>+৳{tripReceipt.waiting_charge}</Text></View>
+            )}
             <View style={styles.receiptRow}><Text>Total Fare</Text><Text style={{ fontWeight: '800' }}>৳{tripReceipt?.final_fare}</Text></View>
             <View style={styles.receiptRow}><Text>Commission</Text><Text style={{ fontWeight: '800', color: '#e11d48' }}>-৳{tripReceipt?.platform_commission}</Text></View>
             <TouchableOpacity style={[styles.navyBtn, { marginTop: 14 }]} onPress={() => setTripReceipt(null)}><Text style={styles.navyBtnTxt}>{t.ok}</Text></TouchableOpacity>
@@ -944,6 +1017,7 @@ const styles = StyleSheet.create({
   stepRow: { flexDirection: 'row', gap: 6 },
   stepPill: { flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 6, borderRadius: 10, alignItems: 'center' },
   liveTimerBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
+  waitTimerBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: '#A3E635' },
   riderStrip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0' },
   h1: { fontSize: 30, fontWeight: '800', marginBottom: 10 },
   oppCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', padding: 18, borderRadius: 18, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
