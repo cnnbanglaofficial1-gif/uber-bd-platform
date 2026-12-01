@@ -95,6 +95,18 @@ const BD_PLACES = [
       ALTER TABLE rides ADD COLUMN IF NOT EXISTS waiting_minutes NUMERIC(6,2) DEFAULT 0;
       ALTER TABLE rides ADD COLUMN IF NOT EXISTS waiting_charge NUMERIC(10,2) DEFAULT 0;
 
+      ALTER TABLE rider_promos ADD COLUMN IF NOT EXISTS district_name VARCHAR(60) DEFAULT 'ALL';
+      ALTER TABLE driver_quests ADD COLUMN IF NOT EXISTS district_name VARCHAR(60) DEFAULT 'ALL';
+
+      CREATE TABLE IF NOT EXISTS promo_usages (
+        id SERIAL PRIMARY KEY,
+        promo_id INT REFERENCES rider_promos(id) ON DELETE CASCADE,
+        user_id INT REFERENCES users(id) ON DELETE CASCADE,
+        ride_id INT REFERENCES rides(id) ON DELETE SET NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (promo_id, user_id)
+      );
+
       INSERT INTO vehicle_rates (vehicle_type, base_fare, per_km_rate, per_min_rate, min_fare, commission_percent) VALUES
         ('PREMIUM', 120, 38, 4.0, 180, 20),
         ('XL', 160, 48, 5.0, 250, 18),
@@ -118,6 +130,9 @@ const BD_PLACES = [
         ('nagad_merchant', '01800000000'),
         ('nagad_qr_url', ''),
         ('nagad_pay_link', ''),
+        ('bangla_qr_url', ''),
+        ('merchant_api_url', ''),
+        ('merchant_secret_key', ''),
         ('bank_details', 'City Bank • A/C: 1234567890 • Mirpur Branch'),
         ('required_docs_json', '${JSON.stringify(DEFAULT_DOCS_CONFIG)}'),
         ('referrals_config_json', '${JSON.stringify(DEFAULT_REFERRALS_CONFIG)}'),
@@ -127,11 +142,11 @@ const BD_PLACES = [
         ('google_maps_api_key', '')
       ON CONFLICT (key) DO NOTHING;
 
-      CREATE TABLE IF NOT EXISTS due_payments (id SERIAL PRIMARY KEY, driver_id INT REFERENCES users(id), amount NUMERIC(10,2) NOT NULL, method VARCHAR(20) NOT NULL, trx_id VARCHAR(100), status VARCHAR(20) DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-      CREATE TABLE IF NOT EXISTS monthly_rentals (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id), vehicle_type VARCHAR(40), brand_model VARCHAR(120), purpose VARCHAR(30), start_date VARCHAR(40), start_time VARCHAR(40), duration_text VARCHAR(60), fuel_option VARCHAR(60), offered_budget NUMERIC(12,2), phone VARCHAR(30), email VARCHAR(120), location TEXT, notes TEXT, status VARCHAR(20) DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE IF NOT EXISTS due_payments (id SERIAL PRIMARY KEY, driver_id INT REFERENCES users(id) ON DELETE CASCADE, amount NUMERIC(10,2) NOT NULL, method VARCHAR(20) NOT NULL, trx_id VARCHAR(100), status VARCHAR(20) DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE IF NOT EXISTS monthly_rentals (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, vehicle_type VARCHAR(40), brand_model VARCHAR(120), purpose VARCHAR(30), start_date VARCHAR(40), start_time VARCHAR(40), duration_text VARCHAR(60), fuel_option VARCHAR(60), offered_budget NUMERIC(12,2), phone VARCHAR(30), email VARCHAR(120), location TEXT, notes TEXT, status VARCHAR(20) DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE IF NOT EXISTS password_resets (id SERIAL PRIMARY KEY, email VARCHAR(120) NOT NULL, role VARCHAR(20) NOT NULL, code VARCHAR(10) NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-      CREATE TABLE IF NOT EXISTS ride_reviews (id SERIAL PRIMARY KEY, ride_id INT UNIQUE REFERENCES rides(id), rider_id INT REFERENCES users(id), driver_id INT REFERENCES users(id), rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5), tags TEXT, comment TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-      CREATE TABLE IF NOT EXISTS support_tickets (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id), user_role VARCHAR(20), status VARCHAR(20) DEFAULT 'OPEN', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE IF NOT EXISTS ride_reviews (id SERIAL PRIMARY KEY, ride_id INT UNIQUE REFERENCES rides(id) ON DELETE CASCADE, rider_id INT REFERENCES users(id) ON DELETE CASCADE, driver_id INT REFERENCES users(id) ON DELETE CASCADE, rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5), tags TEXT, comment TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE IF NOT EXISTS support_tickets (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, user_role VARCHAR(20), status VARCHAR(20) DEFAULT 'OPEN', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE IF NOT EXISTS support_messages (id SERIAL PRIMARY KEY, ticket_id INT REFERENCES support_tickets(id) ON DELETE CASCADE, sender_role VARCHAR(20) NOT NULL, msg_type VARCHAR(20) DEFAULT 'TEXT', content TEXT, file_data TEXT, file_name TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE IF NOT EXISTS surge_zones (id SERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, center_lat DOUBLE PRECISION NOT NULL, center_lng DOUBLE PRECISION NOT NULL, radius_1_km NUMERIC(5,2) DEFAULT 5, mult_1 NUMERIC(4,2) DEFAULT 1.3, radius_2_km NUMERIC(5,2) DEFAULT 10, mult_2 NUMERIC(4,2) DEFAULT 1.15, start_time VARCHAR(10) DEFAULT '00:00', end_time VARCHAR(10) DEFAULT '23:59', is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE IF NOT EXISTS peak_hours (id SERIAL PRIMARY KEY, title VARCHAR(100) NOT NULL, start_time VARCHAR(10) NOT NULL, end_time VARCHAR(10) NOT NULL, multiplier NUMERIC(4,2) DEFAULT 1.25, is_active BOOLEAN DEFAULT TRUE);
@@ -218,7 +233,7 @@ app.get('/api/surge/active', async (req, res) => {
   res.json({ zones, peak_hours: peaks, peak_hour: peaks[0] || null });
 });
 
-// ফাস্ট প্লেস সার্চ
+// দ্রুত প্লেস সার্চ
 app.get('/api/places/search', async (req, res) => {
   const q = String(req.query.q || '').trim(), lat = Number(req.query.lat || 23.8103), lng = Number(req.query.lng || 90.4125);
   if (q.length < 2) return res.json({ places: [] });
@@ -243,7 +258,6 @@ app.get('/api/places/search', async (req, res) => {
   res.json({ places: results.filter((r) => { const k = `${String(r.name).toLowerCase()}_${Number(r.lat).toFixed(2)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10) });
 });
 
-// AUTH ROUTES (VEHICLE-MATCHED REFERRAL & ANTI-SELF-REFERRAL)
 app.post('/api/auth/register', async (req, res) => {
   const { name, phone, email, password, role, vehicle_type, vehicle_model, plate_number, license_number, referral_phone } = req.body;
   const userRole = role || 'RIDER', vKey = userRole === 'DRIVER' ? (vehicle_type || 'BIKE').toUpperCase() : '', cleanPhone = String(phone || '').replace(/[\s-]/g, '');
@@ -257,7 +271,6 @@ app.post('/api/auth/register', async (req, res) => {
     let refById = null;
     if (userRole === 'DRIVER' && referral_phone) {
       const candidates = normalizePhoneCandidates(referral_phone);
-      // রুল: সেলফ-রেফার ব্লক + একই গাড়ির ক্যাটাগরি মিলতে হবে!
       const refRes = await client.query(
         "SELECT id, phone, vehicle_key FROM users WHERE phone = ANY($1) AND role = 'DRIVER' AND vehicle_key = $2 AND phone != ANY($3) LIMIT 1",
         [candidates, vKey, normalizePhoneCandidates(cleanPhone)]
@@ -382,8 +395,8 @@ app.put('/api/driver/profile', auth(['DRIVER']), async (req, res) => {
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
 });
 
-// OSRM ESTIMATE FUNCTION
-async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop_lng, stops = [], promo_code, ride_type, rental_hours }) {
+// OSRM রুট ও ভাড়া হিসাব (১ ইউজার ১ বার প্রমো কোড রিডিম করতে পারবে)
+async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop_lng, stops = [], promo_code, ride_type, rental_hours, rider_id = null }) {
   const waypoints = [[pickup_lng, pickup_lat], ...(stops || []).slice(0, 5).map((s) => [s.lng, s.lat])];
   if (drop_lat && drop_lng) waypoints.push([drop_lng, drop_lat]);
 
@@ -409,7 +422,23 @@ async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop
   const ratesRes = await pool.query('SELECT * FROM vehicle_rates');
 
   let promo = null;
-  if (promo_code) promo = (await pool.query('SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()])).rows[0] || null;
+  if (promo_code) {
+    let pQ = 'SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())';
+    const params = [promo_code.toUpperCase()];
+    if (geoInfo.district?.name_en) {
+      pQ += " AND (district_name = 'ALL' OR district_name ILIKE $2)";
+      params.push(`%${geoInfo.district.name_en}%`);
+    }
+    const pRes = await pool.query(pQ, params);
+    if (pRes.rows.length) {
+      promo = pRes.rows[0];
+      // ১ ইউজার ১ বার প্রমো ব্যবহার চেক
+      if (rider_id) {
+        const used = await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [promo.id, rider_id]);
+        if (used.rows.length > 0) promo = null;
+      }
+    }
+  }
 
   const wantTypes = geoInfo.scope === 'INTERCITY' ? ['BIKE_IC', 'CNG_IC', 'CAR_IC', 'XL_IC'] : ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL'];
   const hrs = Number(rental_hours || 1);
@@ -423,7 +452,7 @@ async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop
     return { vehicle_type: rate.vehicle_type, original_fare: subtotal, discount, estimated_fare: Math.max(0, subtotal - discount) };
   });
 
-  return { distance_km: Number(distanceKm.toFixed(2)), duration_min: durationMin, route_coords: routeCoords, promo_valid: !!promo, surge_multiplier: surge.multiplier, surge_label: surge.label, ride_scope: geoInfo.scope, active_district: geoInfo.district?.name_en || '', estimates };
+  return { distance_km: Number(distanceKm.toFixed(2)), duration_min: durationMin, route_coords: routeCoords, promo_valid: !!promo, promo_id: promo?.id || null, surge_multiplier: surge.multiplier, surge_label: surge.label, ride_scope: geoInfo.scope, active_district: geoInfo.district?.name_en || '', estimates };
 }
 
 app.post('/api/rides/estimate', async (req, res) => {
@@ -451,9 +480,18 @@ async function broadcastRideToNextDrivers(ride) {
   return targetSet.size;
 }
 
+// রাইড রিকোয়েস্ট (চলমান ট্রিপ থাকলে ডুপ্লিকেট রিকোয়েস্ট ব্লক)
 app.post('/api/rides/request', auth(['RIDER']), async (req, res) => {
   const { vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, promo_code, ride_type, meta_json, ride_scope } = req.body;
   try {
+    const activeCheck = await pool.query(
+      "SELECT id FROM rides WHERE rider_id = $1 AND status IN ('SEARCHING', 'ACCEPTED', 'ARRIVED', 'STARTED') LIMIT 1",
+      [req.user.id]
+    );
+    if (activeCheck.rows.length) {
+      return res.status(400).json({ error: 'You already have an active ride in progress' });
+    }
+
     const pm = (payment_method || 'CASH').toUpperCase(), cfg = await getSettingsMap();
     if (pm === 'BKASH' && cfg.enable_bkash !== 'true') return res.status(400).json({ error: 'bKash disabled' });
     if (pm === 'NAGAD' && cfg.enable_nagad !== 'true') return res.status(400).json({ error: 'Nagad disabled' });
@@ -462,11 +500,20 @@ app.post('/api/rides/request', auth(['RIDER']), async (req, res) => {
       const u = (await pool.query('SELECT bkash_linked, nagad_linked, card_linked FROM users WHERE id = $1', [req.user.id])).rows[0];
       if ((pm === 'BKASH' && !u.bkash_linked) || (pm === 'NAGAD' && !u.nagad_linked) || (pm === 'CARD' && !u.card_linked)) return res.status(400).json({ error: `Link ${pm} in Wallet first` });
     }
+
     let validPromo = null;
+    let validPromoId = null;
     if (promo_code) {
-      const pRes = await pool.query('SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()]);
-      if (pRes.rows.length > 0) validPromo = pRes.rows[0].code;
+      const pRes = await pool.query('SELECT id, code FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()]);
+      if (pRes.rows.length > 0) {
+        const uChk = await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [pRes.rows[0].id, req.user.id]);
+        if (uChk.rows.length === 0) {
+          validPromo = pRes.rows[0].code;
+          validPromoId = pRes.rows[0].id;
+        }
+      }
     }
+
     const surge = await computeSurgeAt(pickup_lat, pickup_lng);
     const scope = ride_scope || (String(vehicle_type).endsWith('_IC') ? 'INTERCITY' : 'LOCAL');
     const ridePin = String(Math.floor(1000 + Math.random() * 9000));
@@ -475,35 +522,53 @@ app.post('/api/rides/request', auth(['RIDER']), async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [req.user.id, vehicle_type, pickup_lat, pickup_lng, pickup_address || 'Pickup', drop_lat || pickup_lat, drop_lng || pickup_lng, drop_address || 'Destination', estimated_fare || 0, pm, validPromo, ride_type || 'RIDE', JSON.stringify(meta_json || {}), ridePin, surge.multiplier, surge.label, scope]
     )).rows[0];
+
+    if (validPromoId) {
+      await pool.query('INSERT INTO promo_usages (promo_id, user_id, ride_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [validPromoId, req.user.id, ride.id]);
+    }
+
     res.json({ ride, notified_drivers: await broadcastRideToNextDrivers(ride) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// রানিং ট্রিপ চলাকালীন Stops ও গন্তব্য পরিবর্তন (Uber-স্টাইল)
+// রানিং ট্রিপে রুট এডিট (ভাড়া কম আসার বাগ ১০০% ফিক্স করা হয়েছে!)
 app.put('/api/rides/:id/edit-route', auth(['RIDER']), async (req, res) => {
   const { drop_lat, drop_lng, drop_address, stops = [], pickup_address } = req.body;
   try {
-    const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND rider_id = $2 AND status IN ('ACCEPTED', 'STARTED')", [req.params.id, req.user.id]);
+    const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND rider_id = $2 AND status IN ('ACCEPTED', 'ARRIVED', 'STARTED')", [req.params.id, req.user.id]);
     if (!rRes.rows.length) return res.status(400).json({ error: 'Cannot edit: ride is not in progress' });
     const currentRide = rRes.rows[0];
 
     const estResult = await computeRouteAndEstimates({
       pickup_lat: currentRide.pickup_lat, pickup_lng: currentRide.pickup_lng,
-      drop_lat, drop_lng, stops, promo_code: currentRide.promo_code, ride_type: currentRide.ride_type
+      drop_lat, drop_lng, stops, promo_code: currentRide.promo_code, ride_type: currentRide.ride_type,
+      rider_id: req.user.id
     });
-    const chosen = estResult.estimates.find(e => e.vehicle_type === currentRide.vehicle_type) || estResult.estimates[0];
+
+    // সঠিক ইন্টারসিটি vs লোকাল গাড়ি টাইপ ম্যাপিং যাতে ভাড়া কমে না যায়!
+    let targetVt = currentRide.vehicle_type;
+    if (estResult.ride_scope === 'INTERCITY') {
+      if (targetVt === 'BIKE') targetVt = 'BIKE_IC';
+      else if (targetVt === 'CNG') targetVt = 'CNG_IC';
+      else if (targetVt === 'CAR' || targetVt === 'PREMIUM') targetVt = 'CAR_IC';
+      else if (targetVt === 'XL') targetVt = 'XL_IC';
+    } else {
+      targetVt = targetVt.replace('_IC', '');
+    }
+
+    const chosen = estResult.estimates.find(e => e.vehicle_type === targetVt) || estResult.estimates[0];
     const newFare = chosen ? chosen.estimated_fare : currentRide.estimated_fare;
     const currentMeta = currentRide.meta_json || {};
     const updatedMeta = { ...currentMeta, stops };
 
     const updated = (await pool.query(
       `UPDATE rides SET drop_lat = $1, drop_lng = $2, drop_address = $3,
-       pickup_address = COALESCE($4, pickup_address), estimated_fare = $5, meta_json = $6, ride_scope = $7
-       WHERE id = $8 RETURNING *`,
-      [drop_lat, drop_lng, drop_address, pickup_address || null, newFare, JSON.stringify(updatedMeta), estResult.ride_scope, currentRide.id]
+       pickup_address = COALESCE($4, pickup_address), estimated_fare = $5, meta_json = $6,
+       ride_scope = $7, vehicle_type = $8
+       WHERE id = $9 RETURNING *`,
+      [drop_lat, drop_lng, drop_address, pickup_address || null, newFare, JSON.stringify(updatedMeta), estResult.ride_scope, targetVt, currentRide.id]
     )).rows[0];
 
-    // সাথে সাথে ড্রাইভারের অ্যাপে লাইভ রুট ও স্টপ আপডেট পাঠানো
     if (updated.driver_id) {
       io.to(`driver_${updated.driver_id}`).emit('ride_route_updated', {
         ride: updated, route_coords: estResult.route_coords, stops, new_fare: newFare
@@ -579,7 +644,6 @@ app.post('/api/rides/:id/accept', auth(['DRIVER']), async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ড্রাইভার পৌঁছানোর স্ট্যাটাস (ARRIVED)
 app.post('/api/rides/:id/arrived', auth(['DRIVER']), async (req, res) => {
   const r = (await pool.query("UPDATE rides SET status = 'ARRIVED', driver_arrived_at = NOW() WHERE id = $1 AND driver_id = $2 RETURNING *", [req.params.id, req.user.id])).rows[0];
   if (r) io.to(`rider_${r.rider_id}`).emit('driver_arrived', r);
@@ -606,7 +670,6 @@ app.post('/api/rides/:id/cancel', auth(['RIDER', 'DRIVER']), async (req, res) =>
   res.json({ ride });
 });
 
-// ট্রিপ শেষ -> ওয়েটিং চার্জ (Waiting Fee) হিসাবসহ মোট ভাড়া
 app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
   const client = await pool.connect();
   try {
@@ -618,7 +681,6 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     const graceMin = Number(cfg.waiting_grace_min || 3);
     const perMinWaitingRate = Number(cfg.waiting_per_min_rate || 3.0);
 
-    // ওয়েটিং চার্জ ক্যালকুলেশন
     let waitingMinutes = 0, waitingCharge = 0;
     if (ride.driver_arrived_at && ride.started_at) {
       const waitTotalMin = Math.max(0, (new Date(ride.started_at).getTime() - new Date(ride.driver_arrived_at).getTime()) / 60000);
@@ -639,7 +701,7 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     if ((ride.ride_type !== 'RENTAL' && !ride.meta_json?.stops?.length) || subtotal === 0) {
       subtotal = Math.round(Math.max(Number(rate.min_fare), Math.round(Number(rate.base_fare) + actualKm * Number(rate.per_km_rate) + durationMin * Number(rate.per_min_rate))) * mult);
     }
-    subtotal += waitingCharge; // ড্রাইভারের ওয়েটিং চার্জ যুক্ত
+    subtotal += waitingCharge;
 
     let promoDiscount = 0;
     if (ride.promo_code) {
@@ -668,7 +730,7 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
         [ride.driver_id, ride.id, 'RIDE_EARNING', driverEarning, currentBal, `Auto-charged ${ride.payment_method} (#${ride.id})`]);
     }
 
-    // কোয়েস্ট চেক
+    // কোয়েস্ট
     const activeQuests = await client.query('SELECT * FROM driver_quests WHERE is_active = TRUE AND start_time <= NOW() AND end_time >= NOW()');
     for (const quest of activeQuests.rows) {
       const prog = (await client.query(`INSERT INTO driver_quest_progress (driver_id, quest_id, completed_trips) VALUES ($1, $2, 1) ON CONFLICT (driver_id, quest_id) DO UPDATE SET completed_trips = driver_quest_progress.completed_trips + 1 RETURNING *`, [ride.driver_id, quest.id])).rows[0];
@@ -681,7 +743,7 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
       }
     }
 
-    // রেফারেল চেক
+    // রেফারেল
     const dUser = (await client.query('SELECT referred_by_id, referral_bonus_paid, referral_target_trips, referral_bonus_amount, referral_deadline FROM users WHERE id = $1', [ride.driver_id])).rows[0];
     if (dUser?.referred_by_id && !dUser.referral_bonus_paid && (!dUser.referral_deadline || new Date() <= new Date(dUser.referral_deadline))) {
       const doneTrips = Number((await client.query("SELECT COUNT(*) FROM rides WHERE driver_id = $1 AND status = 'COMPLETED'", [ride.driver_id])).rows[0].count) + 1;
@@ -776,11 +838,11 @@ app.post('/api/driver/withdraw', auth(['DRIVER']), async (req, res) => {
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
 });
 
-// ADMIN APIS
+// ADMIN OVERVIEW
 app.get('/api/admin/overview', auth(['ADMIN']), async (req, res) => {
   res.json({
-    stats: (await pool.query(`SELECT COUNT(*) AS total_rides, COUNT(*) FILTER (WHERE status IN ('SEARCHING','ACCEPTED','STARTED')) AS active_rides, COALESCE(SUM(final_fare),0) AS total_revenue, COALESCE(SUM(platform_commission),0) AS total_commission FROM rides`)).rows[0],
-    rides: (await pool.query(`SELECT r.*, ru.name AS rider_name, du.name AS driver_name FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id ORDER BY r.created_at DESC LIMIT 30`)).rows,
+    stats: (await pool.query(`SELECT COUNT(*) AS total_rides, COUNT(*) FILTER (WHERE status IN ('SEARCHING','ACCEPTED','ARRIVED','STARTED')) AS active_rides, COALESCE(SUM(final_fare),0) AS total_revenue, COALESCE(SUM(platform_commission),0) AS total_commission FROM rides`)).rows[0],
+    rides: (await pool.query(`SELECT r.*, ru.name AS rider_name, du.name AS driver_name FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id ORDER BY r.created_at DESC LIMIT 40`)).rows,
     rates: (await pool.query('SELECT * FROM vehicle_rates ORDER BY base_fare ASC')).rows,
     promos: (await pool.query('SELECT * FROM rider_promos ORDER BY id DESC')).rows,
     quests: (await pool.query('SELECT * FROM driver_quests ORDER BY id DESC')).rows,
@@ -788,7 +850,7 @@ app.get('/api/admin/overview', auth(['ADMIN']), async (req, res) => {
     duePayments: (await pool.query('SELECT dp.*, u.name, u.phone FROM due_payments dp JOIN users u ON dp.driver_id = u.id ORDER BY dp.created_at DESC')).rows,
     monthlyRentals: (await pool.query('SELECT mr.*, u.name AS user_name FROM monthly_rentals mr LEFT JOIN users u ON mr.user_id = u.id ORDER BY mr.created_at DESC')).rows,
     drivers: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, u.avatar_url, COALESCE(w.balance,0) AS wallet_balance, dp.* FROM users u JOIN driver_profiles dp ON u.id = dp.user_id LEFT JOIN wallets w ON u.id = w.user_id ORDER BY u.id DESC`)).rows,
-    riders: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, (SELECT COUNT(*) FROM rides WHERE rider_id = u.id) AS total_rides FROM users u WHERE u.role = 'RIDER' ORDER BY u.id DESC LIMIT 50`)).rows,
+    riders: (await pool.query(`SELECT u.id, u.name, u.phone, u.is_active, u.created_at, (SELECT COUNT(*) FROM rides WHERE rider_id = u.id) AS total_rides FROM users u WHERE u.role = 'RIDER' ORDER BY u.id DESC LIMIT 100`)).rows,
     surgeZones: (await pool.query('SELECT * FROM surge_zones ORDER BY id DESC')).rows,
     peakHours: (await pool.query('SELECT * FROM peak_hours ORDER BY id DESC')).rows,
     districts: (await pool.query('SELECT * FROM district_zones ORDER BY id ASC')).rows,
@@ -818,6 +880,14 @@ app.get('/api/admin/online-drivers', auth(['ADMIN']), async (req, res) => {
     areaCounts[assigned] = (areaCounts[assigned] || 0) + 1;
   });
   res.json({ drivers: list, areaCounts });
+});
+
+// ড্রাইভার ও ইউজার পার্মানেন্ট ডিলিট
+app.delete('/api/admin/users/:id', auth(['ADMIN']), async (req, res) => {
+  const uId = req.params.id;
+  for (const k of ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL', 'TRUCK']) await redis.zrem(`drivers:online:${k}`, uId.toString());
+  await pool.query('DELETE FROM users WHERE id = $1', [uId]);
+  res.json({ deleted: true });
 });
 
 // নতুন দেশ ও জেলা/শহর যোগ ও এডিট
@@ -864,10 +934,25 @@ app.post('/api/admin/drivers/:id/wallet-adjust', auth(['ADMIN']), async (req, re
 app.post('/api/admin/users/:id/toggle-active', auth(['ADMIN']), async (req, res) => { const r = await pool.query('UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *', [req.body.is_active, req.params.id]); if (!req.body.is_active) await pool.query('UPDATE driver_profiles SET is_online = FALSE WHERE user_id = $1', [req.params.id]); res.json(r.rows[0]); });
 app.post('/api/admin/rides/:id/force-cancel', auth(['ADMIN']), async (req, res) => { const r = (await pool.query("UPDATE rides SET status = 'CANCELLED', cancel_reason = 'Admin' WHERE id = $1 RETURNING *", [req.params.id])).rows[0]; if (r) { io.emit('ride_offer_cancelled', { id: r.id }); if (r.driver_id) io.to(`driver_${r.driver_id}`).emit('ride_cancelled', r); io.to(`rider_${r.rider_id}`).emit('ride_cancelled', r); } res.json(r || {}); });
 app.put('/api/admin/rates/:type', auth(['ADMIN']), async (req, res) => { const { base_fare, per_km_rate, per_min_rate, min_fare, commission_percent } = req.body; res.json((await pool.query('UPDATE vehicle_rates SET base_fare=$1, per_km_rate=$2, per_min_rate=$3, min_fare=$4, commission_percent=$5 WHERE vehicle_type=$6 RETURNING *', [base_fare, per_km_rate, per_min_rate, min_fare, commission_percent, req.params.type.toUpperCase()])).rows[0]); });
-app.post('/api/admin/promos', auth(['ADMIN']), async (req, res) => res.json((await pool.query('INSERT INTO rider_promos (code, discount_type, discount_value, max_discount, usage_limit) VALUES ($1,$2,$3,$4,$5) RETURNING *', [req.body.code.toUpperCase(), req.body.discount_type, req.body.discount_value, 100, 1000])).rows[0]));
+
+// প্রমো কোড তৈরি (জেলা ভিত্তিক)
+app.post('/api/admin/promos', auth(['ADMIN']), async (req, res) => {
+  const { code, discount_type, discount_value, max_discount, usage_limit, district_name } = req.body;
+  res.json((await pool.query('INSERT INTO rider_promos (code, discount_type, discount_value, max_discount, usage_limit, district_name) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+    [code.toUpperCase(), discount_type, discount_value, max_discount || 100, usage_limit || 1000, district_name || 'ALL'])).rows[0]);
+});
+app.delete('/api/admin/promos/:id', auth(['ADMIN']), async (req, res) => { await pool.query('DELETE FROM rider_promos WHERE id = $1', [req.params.id]); res.json({ deleted: true }); });
 app.post('/api/admin/promos/:id/toggle', auth(['ADMIN']), async (req, res) => res.json((await pool.query('UPDATE rider_promos SET is_active = NOT is_active WHERE id = $1 RETURNING *', [req.params.id])).rows[0]));
-app.post('/api/admin/quests', auth(['ADMIN']), async (req, res) => res.json((await pool.query('INSERT INTO driver_quests (title, target_trips, bonus_amount, start_time, end_time) VALUES ($1,$2,$3,$4,$5) RETURNING *', [req.body.title, req.body.target_trips, req.body.bonus_amount, req.body.start_time, req.body.end_time])).rows[0]));
+
+// কোয়েস্ট বোনাস তৈরি (জেলা ভিত্তিক)
+app.post('/api/admin/quests', auth(['ADMIN']), async (req, res) => {
+  const { title, target_trips, bonus_amount, start_time, end_time, district_name } = req.body;
+  res.json((await pool.query('INSERT INTO driver_quests (title, target_trips, bonus_amount, start_time, end_time, district_name) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+    [title, target_trips, bonus_amount, start_time, end_time, district_name || 'ALL'])).rows[0]);
+});
+app.delete('/api/admin/quests/:id', auth(['ADMIN']), async (req, res) => { await pool.query('DELETE FROM driver_quests WHERE id = $1', [req.params.id]); res.json({ deleted: true }); });
 app.post('/api/admin/quests/:id/toggle', auth(['ADMIN']), async (req, res) => res.json((await pool.query('UPDATE driver_quests SET is_active = NOT is_active WHERE id = $1 RETURNING *', [req.params.id])).rows[0]));
+
 app.post('/api/admin/withdraws/:id/approve', auth(['ADMIN']), async (req, res) => res.json((await pool.query("UPDATE withdraw_requests SET status = 'COMPLETED', trx_id = $1 WHERE id = $2 RETURNING *", [req.body.trx_id || 'PAID', req.params.id])).rows[0]));
 app.post('/api/admin/withdraws/:id/reject', auth(['ADMIN']), async (req, res) => { const wr = (await pool.query("SELECT * FROM withdraw_requests WHERE id = $1 AND status = 'PENDING'", [req.params.id])).rows[0]; if (wr) { await pool.query('UPDATE wallets SET balance = balance + $1 WHERE user_id = $2', [wr.amount, wr.driver_id]); await pool.query("UPDATE withdraw_requests SET status = 'FAILED' WHERE id = $1", [wr.id]); } res.json({ refunded: true }); });
 
