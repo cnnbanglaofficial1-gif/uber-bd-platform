@@ -59,7 +59,7 @@
       <button onclick="showTab('RIDES')" id="t_RIDES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap">🗺️ লাইভ রাইডস</button>
       <button onclick="showTab('DRIVERS')" id="t_DRIVERS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🪪 ড্রাইভার ও পার্টনার</button>
       <button onclick="showTab('RIDERS')" id="t_RIDERS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">👥 যাত্রী তালিকা</button>
-      <button onclick="showTab('DISTRICTS')" id="t_DISTRICTS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🌐 দেশ, জেলা ও ম্যাপ</button>
+      <button onclick="showTab('DISTRICTS')" id="t_DISTRICTS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🌐 দেশ, জেলা ও ম্যাপ বাউন্ডারি</button>
       <button onclick="showTab('SURGE')" id="t_SURGE" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚡ Surge ও Peak</button>
       <button onclick="showTab('SUPPORT')" id="t_SUPPORT" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💬 Support চ্যাট</button>
       <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📅 Monthly Rentals</button>
@@ -95,17 +95,35 @@
       <div id="ridersList" class="grid md:grid-cols-2 gap-2"></div>
     </div>
 
-    <!-- TAB 4: DISTRICTS & LIVE DRIVER MAP -->
+    <!-- TAB 4: DISTRICTS & SHAPE DRAWING -->
     <div id="sec_DISTRICTS" class="tabSec hidden space-y-4">
       <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2">
-          <h2 class="font-extrabold text-[#00D2B8]">🌐 এরিয়া অনুযায়ী লাইভ ড্রাইভার ও এক্টিভ যাত্রী মনিটর</h2>
+          <div>
+            <h2 class="font-extrabold text-[#00D2B8]">🌐 এরিয়া অনুযায়ী লাইভ ড্রাইভার ও কাস্টম বাউন্ডারি ম্যাপ</h2>
+            <p id="shapeHelpText" class="text-[11px] text-slate-400">যেকোনো জেলার পাশে 'বাউন্ডারি আঁকুন' চাপলে ম্যাপে ক্লিক করে কাস্টম বাউন্ডারি পয়েন্ট আঁকতে পারবেন।</p>
+          </div>
           <span id="onlineDriversBadge" class="px-3 py-1 rounded-xl bg-[#A3E635]/20 text-[#A3E635] text-xs font-extrabold">ড্রাইভার: 0 জন</span>
         </div>
+
+        <!-- Shape Drawing Controls -->
+        <div id="shapeControlBar" class="hidden p-3 bg-slate-800 rounded-xl flex flex-wrap justify-between items-center gap-2 border border-[#00D2B8]">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-[#A3E635]" id="drawingDistrictTitle"></span>
+            <span class="text-xs text-slate-300" id="polyPointCount">(পয়েন্ট: 0 টি)</span>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="finishPolygonSave()" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg text-xs">💾 বাউন্ডারি সেভ করুন</button>
+            <button onclick="resetToCircleMode()" class="bg-amber-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs">বৃত্তাকার রেডিয়াসে ফিরুন</button>
+            <button onclick="cancelShapeDraw()" class="bg-slate-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs">বাতিল</button>
+          </div>
+        </div>
+
         <div id="areaBreakdownBox" class="flex flex-wrap gap-2 text-xs"></div>
-        <div id="bdMap" class="w-full h-80 rounded-2xl border border-slate-700 z-10"></div>
+        <div id="bdMap" class="w-full h-84 rounded-2xl border border-slate-700 z-10" style="height: 380px;"></div>
       </div>
 
+      <!-- Add New Country / District Form -->
       <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
         <h2 class="font-extrabold text-[#A3E635] text-sm">+ নতুন দেশ, বিভাগ বা জেলা/শহর জিওফেন্স যোগ করুন</h2>
         <div class="grid md:grid-cols-5 gap-2">
@@ -125,6 +143,7 @@
         <button onclick="addDistrict()" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-6 py-2.5 rounded-xl text-xs">+ নতুন জেলা/জোন সেভ করুন</button>
       </div>
 
+      <!-- District List & Search -->
       <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
         <div class="flex flex-wrap gap-2">
           <select id="divFilter" onchange="renderDistricts()" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
@@ -342,6 +361,12 @@
   let token = localStorage.getItem('admin_token') || '';
   let allDistricts = [], allDrivers = [], allRiders = [], allWithdraws = [], allDuePayments = [];
   let bdMap = null, mapLayer = null;
+
+  // Custom Shape/Polygon Drawing Variables
+  let editingDistrictId = null;
+  let customPolyPoints = [];
+  let customPolyLayer = null;
+
   if (token) loadDashboard();
 
   function showTab(k) {
@@ -421,7 +446,10 @@
             ` : ''}
           </div>
         </div>
-        <div class="flex flex-wrap gap-2 text-xs">${dynBtns}</div>
+        <div class="flex flex-wrap gap-2 text-xs">
+          ${dr.qr_photo ? `<button onclick="showDoc('${dr.name} - Bangla QR', '${dr.qr_photo}')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">🇧🇩 Bangla QR</button>` : ''}
+          ${dynBtns}
+        </div>
         <div class="flex flex-wrap gap-2 pt-1 text-xs">
           <button onclick="verifyDriver(${dr.user_id}, 'APPROVED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✅ Approve</button>
           <button onclick="verifyDriver(${dr.user_id}, 'REJECTED')" class="bg-amber-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">❌ Reject</button>
@@ -451,7 +479,7 @@
   }
 
   async function deleteUserPermanently(id, name) {
-    if (!confirm(`আপনি কি নিশ্চিত যে "${name}"-কে পার্মানেন্টলি ডিলিট করতে চান? এই ইউজারের সব ডাটা ডাটাবেস থেকে সম্পূর্ণ মুছে যাবে!`)) return;
+    if (!confirm(`আপনি কি নিশ্চিত যে "${name}"-কে পার্মানেন্টলি ডিলিট করতে চান? এই আইডি সম্পূর্ণ মুছে যাবে!`)) return;
     await fetch(`${API}/api/admin/users/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     alert('পার্মানেন্টলি ডিলিট করা হয়েছে! 🗑️');
     loadDashboard();
@@ -462,18 +490,88 @@
       bdMap = L.map('bdMap').setView([23.78, 90.40], 7);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(bdMap);
       mapLayer = L.layerGroup().addTo(bdMap);
+
+      bdMap.on('click', (e) => {
+        if (!editingDistrictId) return;
+        customPolyPoints.push([e.latlng.lat, e.latlng.lng]);
+        updateCustomPolyPreview();
+      });
     }
     bdMap.invalidateSize();
     drawDistrictsOnMap();
+  }
+
+  function startShapeDraw(id) {
+    const d = allDistricts.find(x => x.id === id);
+    if (!d) return;
+    editingDistrictId = id;
+    customPolyPoints = Array.isArray(d.polygon_json) ? [...d.polygon_json] : [];
+    document.getElementById('shapeControlBar').classList.remove('hidden');
+    document.getElementById('drawingDistrictTitle').innerText = `✏️ বাউন্ডারি সম্পাদনা: ${d.name_bn} (${d.name_en})`;
+    bdMap.setView([d.center_lat, d.center_lng], 11);
+    updateCustomPolyPreview();
+  }
+
+  function updateCustomPolyPreview() {
+    document.getElementById('polyPointCount').innerText = `(পয়েন্ট: ${customPolyPoints.length} টি)`;
+    if (customPolyLayer) { bdMap.removeLayer(customPolyLayer); customPolyLayer = null; }
+    if (customPolyPoints.length >= 2) {
+      customPolyLayer = L.polygon(customPolyPoints, { color: '#00D2B8', weight: 2.5, fillColor: '#A3E635', fillOpacity: 0.35 }).addTo(bdMap);
+    }
+  }
+
+  function cancelShapeDraw() {
+    editingDistrictId = null;
+    customPolyPoints = [];
+    if (customPolyLayer) { bdMap.removeLayer(customPolyLayer); customPolyLayer = null; }
+    document.getElementById('shapeControlBar').classList.add('hidden');
+    drawDistrictsOnMap();
+  }
+
+  async function resetToCircleMode() {
+    if (!editingDistrictId) return;
+    customPolyPoints = [];
+    updateCustomPolyPreview();
+    await saveDistrictPolygon(editingDistrictId, []);
+    cancelShapeDraw();
+    alert('কাস্টম বাউন্ডারি মুছে বৃত্তাকার রেডিয়াসে রিসেট করা হয়েছে!');
+  }
+
+  async function finishPolygonSave() {
+    if (!editingDistrictId) return;
+    if (customPolyPoints.length < 3) return alert('কমপক্ষে ৩টি পয়েন্টে ক্লিক করে পূর্ণাঙ্গ বাউন্ডারি তৈরি করুন!');
+    await saveDistrictPolygon(editingDistrictId, customPolyPoints);
+    cancelShapeDraw();
+    alert('কাস্টম বাউন্ডারি শেপ সফলভাবে সংরক্ষিত হয়েছে! ✅');
+  }
+
+  async function saveDistrictPolygon(id, polyArray) {
+    const d = allDistricts.find(x => x.id === id);
+    if (!d) return;
+    await fetch(`${API}/api/admin/districts/${id}`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+      body: JSON.stringify({
+        country: d.country, division: d.division, name_en: d.name_en, name_bn: d.name_bn,
+        tier: d.tier, center_desc: d.center_desc, center_lat: d.center_lat, center_lng: d.center_lng,
+        radius_km: d.radius_km, coverage: d.coverage, polygon_json: polyArray
+      })
+    });
+    await loadDashboard();
   }
 
   function drawDistrictsOnMap() {
     if (!mapLayer) return;
     mapLayer.clearLayers();
     allDistricts.forEach(d => {
-      const col = d.tier.includes('মেগা') ? '#f97316' : d.tier.includes('বড়') ? '#00D2B8' : '#3b82f6';
-      L.circle([d.center_lat, d.center_lng], { radius: Number(d.radius_km) * 1000, color: col, fillOpacity: 0.18, weight: 1.5 })
-        .bindPopup(`<b>${d.name_bn} (${d.name_en})</b><br/>Country: ${d.country || 'Bangladesh'}<br/>Tier: ${d.tier}<br/>Radius: ${d.radius_km} km<br/>${d.coverage}`).addTo(mapLayer);
+      const poly = Array.isArray(d.polygon_json) ? d.polygon_json : [];
+      if (poly.length >= 3) {
+        L.polygon(poly, { color: '#00D2B8', weight: 2, fillColor: '#A3E635', fillOpacity: 0.22 })
+          .bindPopup(`<b>${d.name_bn} (${d.name_en}) [Custom Shape]</b><br/>Tier: ${d.tier}<br/>Points: ${poly.length}<br/>${d.coverage}`).addTo(mapLayer);
+      } else {
+        const col = d.tier.includes('মেগা') ? '#f97316' : d.tier.includes('বড়') ? '#00D2B8' : '#3b82f6';
+        L.circle([d.center_lat, d.center_lng], { radius: Number(d.radius_km) * 1000, color: col, fillOpacity: 0.18, weight: 1.5 })
+          .bindPopup(`<b>${d.name_bn} (${d.name_en})</b><br/>Country: ${d.country || 'Bangladesh'}<br/>Tier: ${d.tier}<br/>Radius: ${d.radius_km} km<br/>${d.coverage}`).addTo(mapLayer);
+      }
     });
   }
 
@@ -504,18 +602,23 @@
     document.getElementById('divFilter').innerHTML = `<option value="">সব বিভাগ / অঞ্চল (${allDistricts.length} টি)</option>` +
       Array.from(divSet).map(dv => `<option value="${dv}" ${dv === currentDiv ? 'selected' : ''}>${dv}</option>`).join('');
 
-    // Update District Dropdowns for Promo and Quests
     const distOpts = `<option value="ALL">সব জেলা (ALL Bangladesh)</option>` +
       allDistricts.map(d => `<option value="${d.name_en}">${d.name_en} (${d.name_bn})</option>`).join('');
     if (document.getElementById('pDistrict')) document.getElementById('pDistrict').innerHTML = distOpts;
     if (document.getElementById('qDistrict')) document.getElementById('qDistrict').innerHTML = distOpts;
 
-    document.getElementById('districtsList').innerHTML = list.map(d => `
+    document.getElementById('districtsList').innerHTML = list.map(d => {
+      const hasCustomShape = Array.isArray(d.polygon_json) && d.polygon_json.length >= 3;
+      return `
       <div class="bg-slate-800 p-3 rounded-xl border border-slate-700 space-y-2">
         <div class="flex flex-wrap justify-between items-center gap-2">
-          <span class="font-extrabold text-sm text-[#00D2B8]">${d.id}. ${d.name_bn} (${d.name_en}) • ${d.division} [${d.country || 'Bangladesh'}]</span>
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-sm text-[#00D2B8]">${d.id}. ${d.name_bn} (${d.name_en}) • ${d.division} [${d.country || 'Bangladesh'}]</span>
+            ${hasCustomShape ? `<span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-700">Custom Shape (${d.polygon_json.length} pts)</span>` : ''}
+          </div>
           <div class="flex items-center gap-2">
             <span class="px-2 py-0.5 rounded bg-slate-900 text-[#A3E635] font-bold">${d.tier}</span>
+            <button onclick="startShapeDraw(${d.id})" class="bg-slate-700 hover:bg-slate-600 text-sky-300 font-bold px-2.5 py-1 rounded-lg">✏️ বাউন্ডারি আঁকুন</button>
             <button onclick="delDistrict(${d.id})" class="text-rose-400 hover:text-rose-300 font-bold px-2 py-0.5">🗑️</button>
           </div>
         </div>
@@ -527,10 +630,10 @@
         </div>
         <div class="flex gap-2">
           <input id="dcov_${d.id}" value="${d.coverage || ''}" class="flex-1 p-2 rounded bg-slate-900 border border-slate-700" />
-          <button onclick="saveDistrict(${d.id}, '${d.tier}')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-4 py-2 rounded-lg">Save</button>
+          <button onclick="saveDistrict(${d.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-5 py-2 rounded-lg">Save</button>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
   }
 
   async function addDistrict() {
@@ -549,12 +652,23 @@
     loadDashboard();
   }
 
-  async function saveDistrict(id, tier) {
+  // রেডিয়াস পরিবর্তন সরাসরি ডাটাবেসে নির্ভুলভাবে সেভ হওয়া ফিক্স
+  async function saveDistrict(id) {
+    const d = allDistricts.find(x => x.id === id);
+    if (!d) return;
+    const body = {
+      country: d.country, division: d.division, name_en: d.name_en, name_bn: d.name_bn,
+      tier: d.tier, center_desc: val(`dc_${id}`), center_lat: Number(val(`dlat_${id}`)),
+      center_lng: Number(val(`dlng_${id}`)), radius_km: Number(val(`drad_${id}`)),
+      coverage: val(`dcov_${id}`), polygon_json: d.polygon_json || []
+    };
     await fetch(`${API}/api/admin/districts/${id}`, {
       method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
-      body: JSON.stringify({ center_desc: val(`dc_${id}`), center_lat: val(`dlat_${id}`), center_lng: val(`dlng_${id}`), tier, radius_km: val(`drad_${id}`), coverage: val(`dcov_${id}`) })
+      body: JSON.stringify(body)
     });
-    await loadDashboard(); drawDistrictsOnMap(); alert('জেলা আপডেট হয়েছে! ✅');
+    await loadDashboard();
+    drawDistrictsOnMap();
+    alert(`জেলা #${id} (Radius: ${body.radius_km} km) সফলভাবে সেভ হয়েছে! ✅`);
   }
 
   async function delDistrict(id) {
@@ -594,7 +708,7 @@
   async function loadDashboard() {
     document.getElementById('authBox').classList.add('hidden');
     document.getElementById('dashBox').classList.remove('hidden');
-    const res = await fetch(`${API}/api/admin/overview`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch(`${API}/api/admin/overview?_t=${Date.now()}`, { headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401 || res.status === 403) return logout();
     const d = await res.json();
     allDistricts = d.districts || [];
@@ -682,7 +796,6 @@
     document.getElementById('localRatesList').innerHTML = d.rates.filter(r => !r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
     document.getElementById('icRatesList').innerHTML = d.rates.filter(r => r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
 
-    // Promo List with District & Delete
     document.getElementById('promosList').innerHTML = d.promos.map(p => `
       <div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center">
         <div><b>${p.code}</b> (${p.discount_value}) • <span class="text-[#00D2B8] font-bold">📍 ${p.district_name || 'ALL'}</span></div>
@@ -693,7 +806,6 @@
       </div>
     `).join('') || 'নেই';
 
-    // Quest List with District & Delete
     document.getElementById('questsList').innerHTML = d.quests.map(q => `
       <div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center">
         <div><b>${q.title}</b> (৳${q.bonus_amount}) • <span class="text-[#A3E635] font-bold">📍 ${q.district_name || 'ALL'}</span></div>
