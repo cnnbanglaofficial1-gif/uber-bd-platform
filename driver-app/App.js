@@ -8,8 +8,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { AudioModule, RecordingPresets, createAudioPlayer, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
+import { AudioModule, RecordingPresets, useAudioPlayer, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import DriverMap from './DriverMap';
@@ -39,29 +38,6 @@ const COUNTRIES = [
   { name: 'United Kingdom', code: '+44', flag: '🇬🇧' },
   { name: 'United States', code: '+1', flag: '🇺🇸' }
 ];
-
-function buildLoudUberChimeWav() {
-  const sr = 16000;
-  const totalSamples = Math.floor(sr * 1.0);
-  const buffer = new ArrayBuffer(44 + totalSamples * 2);
-  const view = new DataView(buffer);
-  const str = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); view.setUint32(4, 36 + totalSamples * 2, true); str(8, 'WAVE');
-  str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true); view.setUint32(24, sr, true); view.setUint32(28, sr * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true); str(36, 'data'); view.setUint32(40, totalSamples * 2, true);
-
-  for (let i = 0; i < totalSamples; i++) {
-    const t = i / sr;
-    let sample = 0;
-    if (t < 0.18) sample = (Math.sin(2 * Math.PI * 880 * t) + 0.5 * Math.sin(2 * Math.PI * 1760 * t)) * Math.exp(-t * 7);
-    else if (t >= 0.18 && t < 0.36) { const lt = t - 0.18; sample = (Math.sin(2 * Math.PI * 1108.73 * lt) + 0.5 * Math.sin(2 * Math.PI * 2217.46 * lt)) * Math.exp(-lt * 7); }
-    else if (t >= 0.36 && t < 0.85) { const lt = t - 0.36; sample = (Math.sin(2 * Math.PI * 1318.51 * lt) + 0.5 * Math.sin(2 * Math.PI * 2637.02 * lt)) * Math.exp(-lt * 3.8); }
-    const clamped = Math.max(-1, Math.min(1, sample * 0.98));
-    view.setInt16(44 + i * 2, clamped * 32767, true);
-  }
-  return new Uint8Array(buffer);
-}
 
 function getServiceLabel(vType) {
   if (vType === 'XL_IC') return 'XL Intercity';
@@ -150,6 +126,9 @@ export default function App() {
   const [savedTripAudioUri, setSavedTripAudioUri] = useState(null);
   const tripRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
+  // ১00% নির্ভরযোগ্য useAudioPlayer রিংটোন (সরাসরি Render WAV এন্ডপয়েন্ট থেকে)
+  const ringPlayer = useAudioPlayer({ uri: `${API}/api/ringtone.wav` });
+
   const [isOnline, setIsOnline] = useState(false);
   const [driverLoc, setDriverLoc] = useState({ lat: 23.8103, lng: 90.4125, accuracy: 10 });
   const driverLocRef = useRef({ lat: 23.8103, lng: 90.4125, accuracy: 10 });
@@ -178,38 +157,36 @@ export default function App() {
   const [quests, setQuests] = useState([]);
 
   const notifiedIds = useRef(new Set());
-  const ringPlayerRef = useRef(null);
   const visibleOffers = availableRides.filter((r) => !skippedIds.includes(r.id));
   const currentOffer = visibleOffers[0] || null;
   const activeStops = Array.isArray(activeRide?.meta_json?.stops) ? activeRide.meta_json.stops : [];
   const offerStops = Array.isArray(currentOffer?.meta_json?.stops) ? currentOffer.meta_json.stops : [];
 
-  const startRingtone = () => {
+  const startRingtone = async () => {
     try {
-      if (ringPlayerRef.current) {
-        ringPlayerRef.current.volume = 1.0; ringPlayerRef.current.loop = true;
-        ringPlayerRef.current.seekTo(0); ringPlayerRef.current.play();
-      }
-    } catch {}
+      await setAudioModeAsync({ playsInSilentMode: true, shouldRouteThroughEarpiece: false });
+      ringPlayer.loop = true;
+      ringPlayer.volume = 1.0;
+      await ringPlayer.seekTo(0);
+      ringPlayer.play();
+    } catch {
+      try { ringPlayer.play(); } catch {}
+    }
+    try { Vibration.vibrate([0, 600, 350], true); } catch {}
   };
 
   const stopRingtone = () => {
     try {
-      if (ringPlayerRef.current) { ringPlayerRef.current.loop = false; ringPlayerRef.current.pause(); }
+      ringPlayer.loop = false;
+      ringPlayer.pause();
     } catch {}
+    try { Vibration.cancel(); } catch {}
   };
 
   useEffect(() => {
     (async () => {
       try {
-        await setAudioModeAsync({ playsInSilentMode: true });
-        const file = new File(Paths.cache, 'zoddir_loud_ring.wav');
-        file.create({ overwrite: true });
-        file.write(buildLoudUberChimeWav());
-        const p = createAudioPlayer({ uri: file.uri });
-        p.volume = 1.0; p.loop = true; ringPlayerRef.current = p;
-      } catch {}
-      try {
+        await setAudioModeAsync({ playsInSilentMode: true, shouldRouteThroughEarpiece: false });
         await Notifications.requestPermissionsAsync();
         if (Platform.OS === 'android') {
           await Notifications.setNotificationChannelAsync('ride-alerts', {
@@ -243,9 +220,7 @@ export default function App() {
               foregroundService: { notificationTitle: 'Zoddir Driver Online', notificationBody: 'Listening for ride requests...', notificationColor: '#00D2B8' }
             });
           }
-        } else if (!isOnline && started) {
-          await Location.stopLocationUpdatesAsync(BG_LOC_TASK);
-        }
+        } else if (!isOnline && started) await Location.stopLocationUpdatesAsync(BG_LOC_TASK);
       } catch {}
     };
     syncBgService();
@@ -273,6 +248,7 @@ export default function App() {
     syncTripAudio();
   }, [activeRide?.status, recordOnTrip]);
 
+  // রাইড অফার আসলে ১০ সেকেন্ড টাইমার + রিংটোন + ভাইব্রেশন
   useEffect(() => {
     if (!currentOffer) { stopRingtone(); setOfferSec(10); return; }
     setOfferSec(10);
@@ -321,7 +297,6 @@ export default function App() {
   const triggerRidePopup = async (ride) => {
     if (notifiedIds.current.has(ride.id)) return;
     notifiedIds.current.add(ride.id);
-    Vibration.vibrate([0, 500, 200, 500]);
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
@@ -374,7 +349,7 @@ export default function App() {
     socket.on('ride_route_updated', (data) => {
       setActiveRide((prev) => ({ ...(prev || {}), ...data.ride }));
       if (data.route_coords) setRouteCoords(data.route_coords);
-      Vibration.vibrate([0, 400, 200, 400]);
+      try { Vibration.vibrate([0, 400, 200, 400]); } catch {}
       showToast('Route Updated by Rider', `New Fare: BDT ${data.new_fare}`, 'map');
     });
 
@@ -402,7 +377,7 @@ export default function App() {
       } catch {}
     };
     updateGpsNow();
-    const gpsTimer = setInterval(updateGpsNow, 4000);
+    const gpsTimer = setInterval(updateGpsNow, 3000);
     const surgeTimer = setInterval(loadSurge, 15000);
 
     const pollTimer = setInterval(async () => {
@@ -482,7 +457,6 @@ export default function App() {
     try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${token}` } }); } catch {}
   };
 
-  // প্রফেশনাল ইন-অ্যাপ টোস্ট (কোনো লোকাল পপ-আপ নয়)
   const markArrived = async () => {
     setLoading(true);
     try {
@@ -497,7 +471,9 @@ export default function App() {
     if (!riderPinInput || riderPinInput.length < 4) return Alert.alert('PIN Required', 'Enter 4-digit Rider PIN');
     setLoading(true);
     try {
-      const res = await axios.post(`${API}/api/rides/${activeRide.id}/start`, { pin: riderPinInput }, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.post(`${API}/api/rides/${activeRide.id}/start`, {
+        pin: riderPinInput, lat: driverLocRef.current.lat, lng: driverLocRef.current.lng
+      }, { headers: { Authorization: `Bearer ${token}` } });
       setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride }));
       setPinModal(false); setRiderPinInput('');
     } catch (err) { Alert.alert('Wrong PIN', err.response?.data?.error || 'Invalid PIN'); }
@@ -507,7 +483,9 @@ export default function App() {
   const completeRide = async () => {
     setLoading(true);
     try {
-      const res = await axios.post(`${API}/api/rides/${activeRide.id}/complete`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.post(`${API}/api/rides/${activeRide.id}/complete`, {
+        lat: driverLocRef.current.lat, lng: driverLocRef.current.lng
+      }, { headers: { Authorization: `Bearer ${token}` } });
       const completed = { ...res.data.ride, new_balance: res.data.wallet_balance };
       setActiveRide(null); loadWallet(); loadQuests();
       if (completed.payment_method !== 'CASH' && completed.payment_status === 'PENDING') {
@@ -868,7 +846,6 @@ export default function App() {
         })}
       </View>
 
-      {/* PIN MODAL */}
       <Modal visible={pinModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -881,7 +858,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* BANGLA QR PAYMENT CONFIRMATION MODAL FOR DRIVER */}
       <Modal visible={!!pendingPayRide} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -889,9 +865,7 @@ export default function App() {
               <PaymentLogo method={pendingPayRide?.payment_method} size={52} />
               <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', textAlign: 'center' }}>Confirm Digital Payment</Text>
               <Text style={{ fontSize: 34, fontWeight: '900', color: '#00D2B8' }}>BDT {pendingPayRide?.final_fare}</Text>
-              <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center' }}>
-                Rider is scanning QR to pay ৳{pendingPayRide?.final_fare} via {pendingPayRide?.payment_method}. Tap below once received!
-              </Text>
+              <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center' }}>Rider is paying ৳{pendingPayRide?.final_fare} via {pendingPayRide?.payment_method}. Tap below once received!</Text>
             </View>
             <TouchableOpacity style={[styles.tealGoBtn, { marginTop: 18 }]} onPress={confirmDigitalPaymentReceived} disabled={loading}>
               {loading ? <ActivityIndicator color="#0F172A" /> : <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>Confirm Payment Received</Text>}
@@ -900,7 +874,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* TRIP RECEIPT MODAL */}
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
