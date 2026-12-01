@@ -9,8 +9,8 @@ import axios from 'axios';
 import { PaymentLogo } from './BrandIcons';
 import { STRINGS } from './i18n';
 
-const BRANDS = ['Toyota', 'Honda', 'Suzuki', 'Yamaha', 'Bajaj', 'TVS', 'Noah', 'HiAce'];
-const YEARS = ['2026', '2025', '2024', '2023', '2022', '2020', '2018', '2015', '2010', '2005', '2004'];
+const BRANDS = ['Toyota', 'Honda', 'Suzuki', 'Yamaha', 'Bajaj', 'TVS', 'Hero', 'Hyundai'];
+const YEARS = ['2026', '2025', '2024', '2023', '2022', '2020', '2018', '2015', '2010', '2005'];
 
 export default function DriverMenus({
   screen, setScreen, onClose, user, token, API, onRefreshUser, onLogout,
@@ -21,6 +21,8 @@ export default function DriverMenus({
   const bn = lang === 'bn';
   const dp = user?.driverProfile || {};
   const [loading, setLoading] = useState(false);
+  const [pubSettings, setPubSettings] = useState({});
+  const [reqDocs, setReqDocs] = useState([]);
 
   const [vType, setVType] = useState(dp.vehicle_type || 'BIKE');
   const [vMake, setVMake] = useState('Toyota');
@@ -30,8 +32,8 @@ export default function DriverMenus({
   const [vLicense, setVLicense] = useState(dp.license_number || '');
 
   const [docTarget, setDocTarget] = useState('');
-  const [docsJson, setDocsJson] = useState(dp.docs_json || {});
-  const [requiredDocs, setRequiredDocs] = useState([]);
+  const [docsMap, setDocsMap] = useState(dp.docs_json || {});
+  const [qrPhoto, setQrPhoto] = useState(dp.qr_photo || null);
 
   const [pName, setPName] = useState(user?.name || '');
   const [pPhone, setPPhone] = useState(user?.phone || '');
@@ -42,45 +44,48 @@ export default function DriverMenus({
   const [wAmount, setWAmount] = useState('');
   const [wMethod, setWMethod] = useState('BKASH');
   const [wNumber, setWNumber] = useState('');
+
   const [dueMethod, setDueMethod] = useState('BKASH');
   const [dueAmount, setDueAmount] = useState('');
   const [dueTrx, setDueTrx] = useState('');
-  const [pubSettings, setPubSettings] = useState({});
 
-  const [earnSubTab, setEarnSubTab] = useState('TRIPS'); // 'TRIPS' | 'DAILY'
-  const [dailyList, setDailyList] = useState([]);
-  const [tripList, setTripList] = useState([]);
-  const [refData, setRefData] = useState(null);
+  const [earnTab, setEarnTab] = useState('DAILY');
+  const [earnDetail, setEarnDetail] = useState({ daily: [], trips: [] });
+  const [refInfo, setRefInfo] = useState({ config: {}, referred_drivers: [] });
+
+  useEffect(() => {
+    if (!screen) return;
+    axios.get(`${API}/api/settings/public`).then((r) => {
+      setPubSettings(r.data || {});
+      const vKey = dp.vehicle_type || 'BIKE';
+      const list = r.data?.required_docs?.[vKey] || ['Vehicle Registration', 'National ID (NID)', 'Driving License'];
+      setReqDocs(list);
+    }).catch(() => {});
+
+    if (screen === 'EARNINGS_DETAIL' && token) {
+      axios.get(`${API}/api/driver/earnings-detail`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => setEarnDetail(r.data)).catch(() => {});
+    }
+    if (screen === 'REFER' && token) {
+      axios.get(`${API}/api/driver/referral-status`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => setRefInfo(r.data)).catch(() => {});
+    }
+  }, [screen]);
 
   useEffect(() => {
     if (user) {
       setPName(user.name || ''); setPPhone(user.phone || '');
       setPBkash(user.bkash_number || ''); setPNagad(user.nagad_number || '');
-      setPAvatar(user.avatar_url || null);
-      setWNumber(user.bkash_number || user.phone || '');
+      setPAvatar(user.avatar_url || null); setWNumber(user.bkash_number || user.phone || '');
     }
     if (dp) {
       setVType(dp.vehicle_type || 'BIKE'); setVModel(dp.vehicle_model || '');
       setVPlate(dp.plate_number || ''); setVLicense(dp.license_number || '');
-      setDocsJson(dp.docs_json || {});
+      setDocsMap(dp.docs_json || {});
+      setQrPhoto(dp.qr_photo || null);
     }
-    if (Number(wallet?.balance) < 0) setDueAmount(String(Math.abs(Number(wallet.balance)).toFixed(2)));
-    if (screen) {
-      axios.get(`${API}/api/settings/public`).then((r) => {
-        setPubSettings(r.data || {});
-        const map = r.data?.required_docs || {};
-        setRequiredDocs(map[dp.vehicle_type || 'BIKE'] || ['Vehicle Registration', 'National ID (NID)', 'Driving License']);
-      }).catch(() => {});
-    }
-    if (screen === 'EARNINGS_DETAIL' && token) {
-      axios.get(`${API}/api/driver/earnings-detail`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => { setDailyList(r.data.daily || []); setTripList(r.data.trips || []); }).catch(() => {});
-    }
-    if (screen === 'REFER' && token) {
-      axios.get(`${API}/api/driver/referral-status`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => setRefData(r.data)).catch(() => {});
-    }
-  }, [user, screen, wallet?.balance]);
+    if (Number(wallet?.balance) < 0) setDueAmount(String(Math.abs(Number(wallet.balance)).toFixed(0)));
+  }, [user, screen]);
 
   const saveAll = async (extra = {}) => {
     setLoading(true);
@@ -90,11 +95,12 @@ export default function DriverMenus({
         avatar_url: extra.avatar_url !== undefined ? extra.avatar_url : pAvatar,
         bkash_number: pBkash, nagad_number: pNagad,
         vehicle_type: vType, vehicle_model: extra.vehicle_model || vModel, plate_number: vPlate, license_number: vLicense,
-        docs_json: extra.docs_json || undefined
+        docs_json: extra.docs_json || undefined,
+        qr_photo: extra.qr_photo !== undefined ? extra.qr_photo : undefined
       }, { headers: { Authorization: `Bearer ${token}` } });
       await onRefreshUser();
-      Alert.alert('Saved', bn ? 'তথ্য সংরক্ষণ হয়েছে!' : 'Profile updated!');
-    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+      Alert.alert('Saved', bn ? 'তথ্য সংরক্ষণ হয়েছে!' : 'Profile & QR updated!');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Save failed'); }
     setLoading(false);
   };
 
@@ -105,18 +111,21 @@ export default function DriverMenus({
         if (!perm.granted) return Alert.alert('Permission', 'Allow camera access');
       }
       const fn = useCamera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-      const res = await fn({ mediaTypes: ['images'], allowsEditing: true, quality: 0.25, base64: true });
+      const res = await fn({ mediaTypes: ['images'], allowsEditing: true, quality: 0.28, base64: true });
       if (!res.canceled && res.assets[0]?.base64) {
         const b64 = `data:image/jpeg;base64,${res.assets[0].base64}`;
-        if (docTarget === 'AVATAR') { setPAvatar(b64); await saveAll({ avatar_url: b64 }); setScreen('PROFILE'); }
-        else {
-          const updated = { ...docsJson, [docTarget]: b64 };
-          setDocsJson(updated);
+        if (docTarget === 'AVATAR') {
+          setPAvatar(b64); await saveAll({ avatar_url: b64 }); setScreen('PROFILE');
+        } else if (docTarget === 'BANGLA_QR') {
+          setQrPhoto(b64); await saveAll({ qr_photo: b64 }); setScreen('WALLET');
+        } else {
+          const nextMap = { ...docsMap, [docTarget]: b64 };
+          setDocsMap(nextMap);
           await saveAll({ docs_json: { [docTarget]: b64 } });
           setScreen('DOCUMENTS');
         }
       }
-    } catch { Alert.alert('Error', 'Could not capture image'); }
+    } catch { Alert.alert('Error', 'Image error'); }
   };
 
   const submitWithdraw = async () => {
@@ -124,9 +133,9 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.post(`${API}/api/driver/withdraw`, { amount: Number(wAmount), method: wMethod, account_number: wNumber }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Success', `Withdraw request for ৳${wAmount} submitted!`);
+      Alert.alert('Success', `Withdraw request sent!`);
       setWAmount(''); onReloadWallet();
-    } catch (err) { Alert.alert('Failed', err.response?.data?.error || 'Withdraw failed'); }
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
 
@@ -135,13 +144,15 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.post(`${API}/api/driver/pay-due`, { amount: Number(dueAmount), method: dueMethod, trx_id: dueTrx }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Submitted', 'Payment submitted! Admin will clear your balance shortly.');
+      Alert.alert('Submitted', 'Payment submitted! Admin will approve and clear your due.');
       setDueTrx(''); onReloadWallet(); setScreen('WALLET');
-    } catch (err) { Alert.alert('Failed', err.response?.data?.error || 'Error'); }
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
 
   if (!screen) return null;
+
+  const refCat = refInfo.config?.[dp.vehicle_type] || { bonus: 500, target_trips: 15, days_limit: 30 };
 
   return (
     <Modal visible={!!screen} animationType="slide" onRequestClose={onClose}>
@@ -149,31 +160,22 @@ export default function DriverMenus({
 
         {screen === 'ACCOUNT' && (
           <ScrollView style={{ flex: 1 }}>
-            <View style={styles.header}>
-              <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-              <Text style={styles.bigHeaderTxt}>{t.account}</Text>
-            </View>
+            <View style={styles.header}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.bigHeaderTxt}>{t.account}</Text></View>
             {[
               { lbl: t.vehicles, sub: `${dp.vehicle_model || dp.vehicle_type} • ${dp.plate_number || ''}`, icon: 'car-cog', to: 'VEHICLES' },
-              { lbl: t.documents, icon: 'file-document-check', to: 'DOCUMENTS' },
-              { lbl: 'Wallet & Payouts', icon: 'wallet', to: 'WALLET' },
-              { lbl: 'Personal Info & Payout Numbers', icon: 'account-cog', to: 'MANAGE_ACCOUNT' },
-              { lbl: 'Safety Hub (999 & Audio Rec)', icon: 'shield-check', fn: () => { onClose(); onOpenSafety(); } },
-              { lbl: 'Contact Support (Chat)', icon: 'chat', fn: () => { onClose(); onOpenSupport(); } },
-              { lbl: t.settings, icon: 'cog', to: 'SETTINGS' }
+              { lbl: t.documents, sub: `${reqDocs.length} required`, icon: 'file-document-check', to: 'DOCUMENTS' },
+              { lbl: 'Wallet, Bangla QR & Cash Out', sub: `Bal: ৳${wallet.balance}`, icon: 'qrcode-scan', to: 'WALLET' },
+              { lbl: 'Safety Hub (999 & Audio)', sub: 'Emergency & Recording', icon: 'shield-check', fn: () => { onClose(); onOpenSafety(); } },
+              { lbl: 'Contact Support', sub: 'Chat, Voice & Call', icon: 'headset', fn: () => { onClose(); onOpenSupport(); } },
+              { lbl: t.settings, sub: `${lang === 'en' ? 'English' : 'বাংলা'}`, icon: 'cog', to: 'SETTINGS' }
             ].map((item) => (
               <TouchableOpacity key={item.lbl} style={styles.menuRow} onPress={() => item.fn ? item.fn() : setScreen(item.to)}>
                 <View style={styles.menuIconBox}><MaterialCommunityIcons name={item.icon} size={22} color="#00D2B8" /></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.menuTxt}>{item.lbl}</Text>
-                  {item.sub && <Text style={styles.menuSub}>{item.sub}</Text>}
-                </View>
+                <View style={{ flex: 1 }}><Text style={styles.menuTxt}>{item.lbl}</Text><Text style={styles.menuSub}>{item.sub}</Text></View>
                 <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
               </TouchableOpacity>
             ))}
-            <TouchableOpacity style={{ padding: 20 }} onPress={() => { onClose(); onLogout(); }}>
-              <Text style={{ color: '#e11d48', fontSize: 17, fontWeight: '800' }}>{t.signOut}</Text>
-            </TouchableOpacity>
+            <TouchableOpacity style={{ padding: 20 }} onPress={() => { onClose(); onLogout(); }}><Text style={{ color: '#e11d48', fontSize: 17, fontWeight: '800' }}>{t.signOut}</Text></TouchableOpacity>
           </ScrollView>
         )}
 
@@ -182,19 +184,15 @@ export default function DriverMenus({
             <View style={styles.topNav}>
               <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
               <Text style={styles.navTitle}>{t.vehicles}</Text>
-              <TouchableOpacity style={styles.addVehBtn} onPress={() => setScreen('ADD_VEHICLE')}>
-                <Ionicons name="create-outline" size={16} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '800', fontSize: 12 }}>Edit</Text>
-              </TouchableOpacity>
+              <TouchableOpacity style={styles.addVehBtn} onPress={() => setScreen('ADD_VEHICLE')}><Ionicons name="add" size={16} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '800', fontSize: 12 }}>Edit</Text></TouchableOpacity>
             </View>
             <ScrollView style={{ padding: 20 }}>
               <TouchableOpacity style={styles.vehCard} onPress={() => setScreen('DOCUMENTS')}>
-                <MaterialCommunityIcons name={dp.vehicle_type === 'BIKE' ? 'motorbike' : dp.vehicle_type === 'XL' ? 'van-passenger' : 'car-side'} size={36} color="#0F172A" />
+                <MaterialCommunityIcons name={dp.vehicle_type === 'BIKE' ? 'motorbike' : 'car-side'} size={36} color="#0F172A" />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>{dp.vehicle_model || dp.vehicle_type}</Text>
-                  <Text style={{ fontSize: 13, color: '#64748b' }}>{dp.plate_number || 'No Plate'}</Text>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: dp.is_approved ? '#059669' : '#d97706', marginTop: 2 }}>
-                    {dp.is_approved ? 'Approved' : 'Pending'} {dp.allow_go ? '• Go' : ''}{dp.allow_premium ? ' • Premium' : ''}{dp.allow_xl ? ' • XL' : ''}
-                  </Text>
+                  <Text style={{ fontSize: 13, color: '#64748b' }}>{dp.plate_number || 'Add plate'}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: dp.is_approved ? '#059669' : '#d97706' }}>{dp.is_approved ? 'Approved' : 'Documents Needed'}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#475569" />
               </TouchableOpacity>
@@ -205,51 +203,42 @@ export default function DriverMenus({
         {screen === 'ADD_VEHICLE' && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <TouchableOpacity onPress={() => setScreen('VEHICLES')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 14, marginBottom: 12 }}>Vehicle Information</Text>
+            <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 14, marginBottom: 12 }}>Vehicle Details</Text>
             <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14 }}>
               {['BIKE', 'CNG', 'CAR', 'XL'].map((vt) => (
-                <TouchableOpacity key={vt} onPress={() => setVType(vt)} style={[styles.chip, vType === vt && { backgroundColor: '#0F172A' }]}>
-                  <Text style={{ color: vType === vt ? '#00D2B8' : '#0F172A', fontWeight: '800', fontSize: 12 }}>{vt}</Text>
-                </TouchableOpacity>
+                <TouchableOpacity key={vt} onPress={() => setVType(vt)} style={[styles.chip, vType === vt && { backgroundColor: '#0F172A' }]}><Text style={{ color: vType === vt ? '#00D2B8' : '#0F172A', fontWeight: '800' }}>{vt}</Text></TouchableOpacity>
               ))}
             </View>
-            <Text style={styles.lbl}>Brand</Text>
+            <Text style={styles.lbl}>Brand *</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
-              {BRANDS.map((b) => (
-                <TouchableOpacity key={b} onPress={() => setVMake(b)} style={[styles.miniPill, vMake === b && { backgroundColor: '#0F172A' }]}>
-                  <Text style={{ color: vMake === b ? '#00D2B8' : '#0F172A', fontSize: 12, fontWeight: '700' }}>{b}</Text>
-                </TouchableOpacity>
-              ))}
+              {BRANDS.map((b) => <TouchableOpacity key={b} onPress={() => setVMake(b)} style={[styles.miniPill, vMake === b && { backgroundColor: '#0F172A' }]}><Text style={{ color: vMake === b ? '#00D2B8' : '#0F172A', fontSize: 12, fontWeight: '700' }}>{b}</Text></TouchableOpacity>)}
             </ScrollView>
             <TextInput style={styles.input} value={vMake} onChangeText={setVMake} />
-            <Text style={styles.lbl}>Model</Text><TextInput style={styles.input} value={vModel} onChangeText={setVModel} placeholder="Noah / Corolla / FZ-S" />
-            <Text style={styles.lbl}>Year</Text>
+            <Text style={styles.lbl}>Model *</Text><TextInput style={styles.input} value={vModel} onChangeText={setVModel} />
+            <Text style={styles.lbl}>Year *</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {YEARS.map((y) => (
-                <TouchableOpacity key={y} onPress={() => setVYear(y)} style={[styles.miniPill, vYear === y && { backgroundColor: '#0F172A' }]}>
-                  <Text style={{ color: vYear === y ? '#A3E635' : '#0F172A', fontSize: 12, fontWeight: '700' }}>{y}</Text>
-                </TouchableOpacity>
-              ))}
+              {YEARS.map((y) => <TouchableOpacity key={y} onPress={() => setVYear(y)} style={[styles.miniPill, vYear === y && { backgroundColor: '#0F172A' }]}><Text style={{ color: vYear === y ? '#A3E635' : '#0F172A', fontSize: 12, fontWeight: '700' }}>{y}</Text></TouchableOpacity>)}
             </ScrollView>
-            <Text style={styles.lbl}>Plate Number</Text><TextInput style={styles.input} value={vPlate} onChangeText={setVPlate} placeholder="DHM-GA-..." />
-            <Text style={styles.lbl}>Driving License No</Text><TextInput style={styles.input} value={vLicense} onChangeText={setVLicense} />
-            <TouchableOpacity style={styles.navyBtn} onPress={async () => { await saveAll({ vehicle_model: `${vMake} ${vModel} (${vYear})` }); setScreen('DOCUMENTS'); }} disabled={loading}>
-              <Text style={styles.navyBtnTxt}>Save & Continue</Text>
-            </TouchableOpacity>
+            <Text style={styles.lbl}>Plate Number *</Text><TextInput style={styles.input} value={vPlate} onChangeText={setVPlate} />
+            <Text style={styles.lbl}>Driving License</Text><TextInput style={styles.input} value={vLicense} onChangeText={setVLicense} />
+            <TouchableOpacity style={styles.navyBtn} onPress={async () => { await saveAll({ vehicle_model: `${vMake} ${vModel} (${vYear})` }); setScreen('DOCUMENTS'); }} disabled={loading}><Text style={styles.navyBtnTxt}>Save & Continue</Text></TouchableOpacity>
           </ScrollView>
         )}
 
         {screen === 'DOCUMENTS' && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 14 }}>{dp.vehicle_type} Required Documents</Text>
-            <Text style={{ color: '#64748b', marginBottom: 16 }}>Admin-configured checklist</Text>
-            {requiredDocs.map((docName) => {
-              const done = !!docsJson[docName];
+            <Text style={{ fontSize: 26, fontWeight: '800', marginTop: 14, color: '#0F172A' }}>{dp.vehicle_type} Documents</Text>
+            <Text style={{ fontSize: 13, color: '#475569', marginTop: 4, marginBottom: 16 }}>Required documents configured by Admin:</Text>
+            {reqDocs.map((docName) => {
+              const done = !!docsMap[docName];
               return (
                 <TouchableOpacity key={docName} style={styles.docRow} onPress={() => { setDocTarget(docName); setScreen('DOC_CAPTURE'); }}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16, fontWeight: '700' }}>{docName}</Text><Text style={{ fontSize: 12, color: done ? '#059669' : '#00D2B8', fontWeight: '700' }}>{done ? 'Uploaded' : 'Tap to upload'}</Text></View>
-                  <Ionicons name={done ? 'checkmark-circle' : 'cloud-upload-outline'} size={22} color={done ? '#059669' : '#00D2B8'} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: '#0F172A' }}>{docName}</Text>
+                    <Text style={{ fontSize: 12, color: done ? '#059669' : '#00D2B8', fontWeight: '700', marginTop: 2 }}>{done ? 'Uploaded' : 'Tap to Upload'}</Text>
+                  </View>
+                  <Ionicons name={done ? 'checkmark-circle' : 'chevron-forward'} size={22} color={done ? '#059669' : '#94a3b8'} />
                 </TouchableOpacity>
               );
             })}
@@ -258,136 +247,138 @@ export default function DriverMenus({
 
         {screen === 'DOC_CAPTURE' && (
           <View style={{ flex: 1, padding: 20 }}>
-            <TouchableOpacity onPress={() => setScreen(docTarget === 'AVATAR' ? 'PROFILE' : 'DOCUMENTS')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 22, fontWeight: '800', marginTop: 14 }}>Upload: {docTarget}</Text>
+            <TouchableOpacity onPress={() => setScreen(docTarget === 'AVATAR' ? 'PROFILE' : docTarget === 'BANGLA_QR' ? 'WALLET' : 'DOCUMENTS')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
+            <Text style={{ fontSize: 22, fontWeight: '800', marginTop: 14, color: '#0F172A' }}>
+              Upload {docTarget === 'AVATAR' ? 'Profile Photo' : docTarget === 'BANGLA_QR' ? 'Bangla QR / bKash / Nagad QR' : docTarget}
+            </Text>
             <View style={styles.docPreviewBox}>
-              {(docTarget === 'AVATAR' ? pAvatar : docsJson[docTarget]) ? (
-                <Image source={{ uri: docTarget === 'AVATAR' ? pAvatar : docsJson[docTarget] }} style={{ width: '100%', height: 220, borderRadius: 12 }} resizeMode="contain" />
-              ) : <Ionicons name="camera-outline" size={84} color="#94a3b8" />}
+              {(docTarget === 'AVATAR' ? pAvatar : docTarget === 'BANGLA_QR' ? qrPhoto : docsMap[docTarget]) ? (
+                <Image source={{ uri: docTarget === 'AVATAR' ? pAvatar : docTarget === 'BANGLA_QR' ? qrPhoto : docsMap[docTarget] }} style={{ width: '100%', height: 220, borderRadius: 12 }} resizeMode="contain" />
+              ) : <Ionicons name={docTarget === 'BANGLA_QR' ? 'qr-code-outline' : 'camera-outline'} size={84} color="#94a3b8" />}
             </View>
-            <TouchableOpacity style={styles.grayBtn} onPress={() => captureDoc(false)}><Text style={{ fontWeight: '800' }}>Choose from Gallery</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.navyBtn} onPress={() => captureDoc(true)} disabled={loading}>
-              {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Take Photo (Camera)</Text>}
-            </TouchableOpacity>
+            <TouchableOpacity style={styles.grayBtn} onPress={() => captureDoc(false)} disabled={loading}><Text style={{ fontWeight: '800', fontSize: 15 }}>Upload from Gallery</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navyBtn} onPress={() => captureDoc(true)} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Take Photo (Camera)</Text>}</TouchableOpacity>
           </View>
         )}
 
-        {screen === 'WALLET' && (
+        {/* WALLET + DRIVER BANGLA QR UPLOAD + PAY DUE + CASH OUT */}
+        {(screen === 'WALLET' || screen === 'PAY_DUE') && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 }}>
               <TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color="#0F172A" /></TouchableOpacity>
-              <Text style={{ fontSize: 22, fontWeight: '800', color: '#0F172A' }}>Zoddir Wallet</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: '#0F172A' }}>{t.walletBal}</Text>
             </View>
+
             <View style={styles.walletBox}>
               <Text style={{ color: '#00D2B8', fontSize: 13, fontWeight: '700' }}>{t.walletBal}</Text>
               <Text style={{ fontSize: 34, fontWeight: '900', color: Number(wallet.balance) < 0 ? '#fb7185' : '#A3E635', marginVertical: 4 }}>{wallet.balance}৳</Text>
-              <Text style={{ fontSize: 12, color: '#cbd5e1' }}>{t.totalEarnings}: {wallet.total_earned}৳ • {t.totalWithdrawn}: {wallet.total_withdrawn}৳</Text>
+              <Text style={{ fontSize: 12, color: '#cbd5e1' }}>Today: {wallet.today_earned || 0}৳ • Total: {wallet.total_earned}৳</Text>
             </View>
-            {Number(wallet.balance) < 0 && (
-              <View style={styles.dueAlert}>
-                <Text style={{ fontWeight: '800', color: '#be123c', fontSize: 15 }}>{t.dueWarn}: ৳{Math.abs(Number(wallet.balance)).toFixed(2)}</Text>
-                <TouchableOpacity style={[styles.navyBtn, { backgroundColor: '#e11d48', marginBottom: 0, marginTop: 10 }]} onPress={() => setScreen('PAY_DUE')}>
-                  <Text style={[styles.navyBtnTxt, { color: '#fff' }]}>{t.payDueNow}</Text>
-                </TouchableOpacity>
+
+            {/* DRIVER BANGLA QR UPLOAD CARD */}
+            <View style={styles.qrUploadCard}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <PaymentLogo method="BANGLA_QR" size={40} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>My Bangla QR / bKash / Nagad QR</Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>
+                    {qrPhoto ? 'QR Uploaded! Riders will scan this at trip end.' : 'Upload your QR so riders can pay directly to you.'}
+                  </Text>
+                </View>
               </View>
+              {qrPhoto && <Image source={{ uri: qrPhoto }} style={{ width: 120, height: 120, alignSelf: 'center', marginTop: 10, borderRadius: 10 }} />}
+              <TouchableOpacity style={[styles.navyBtn, { marginTop: 10, marginBottom: 0 }]} onPress={() => { setDocTarget('BANGLA_QR'); setScreen('DOC_CAPTURE'); }}>
+                <Text style={styles.navyBtnTxt}>{qrPhoto ? 'Change My QR Image' : 'Upload My Bangla QR Image'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {Number(wallet.balance) < 0 ? (
+              <View style={styles.dueCard}>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: '#e11d48', marginBottom: 4 }}>{t.dueWarn}: ৳{Math.abs(Number(wallet.balance)).toFixed(2)}</Text>
+                <View style={{ flexDirection: 'row', gap: 6, marginVertical: 10 }}>
+                  {['BKASH', 'NAGAD', 'BANK'].map((m) => (
+                    <TouchableOpacity key={m} onPress={() => setDueMethod(m)} style={[styles.chip, dueMethod === m && { backgroundColor: '#0F172A' }]}>
+                      <PaymentLogo method={m} size={28} />
+                      <Text style={{ fontWeight: '800', fontSize: 11, marginTop: 4, color: dueMethod === m ? '#00D2B8' : '#0F172A' }}>{m}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.merchantBox}>
+                  {dueMethod === 'BKASH' && (<>
+                    <Text style={{ fontWeight: '800' }}>bKash Merchant: {pubSettings.bkash_merchant}</Text>
+                    {!!pubSettings.bkash_qr_url && <Image source={{ uri: pubSettings.bkash_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}
+                    {!!pubSettings.bkash_pay_link && <TouchableOpacity style={styles.linkBtn} onPress={() => Linking.openURL(pubSettings.bkash_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open bKash Payment Link</Text></TouchableOpacity>}
+                  </>)}
+                  {dueMethod === 'NAGAD' && (<>
+                    <Text style={{ fontWeight: '800' }}>Nagad Merchant: {pubSettings.nagad_merchant}</Text>
+                    {!!pubSettings.nagad_qr_url && <Image source={{ uri: pubSettings.nagad_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}
+                    {!!pubSettings.nagad_pay_link && <TouchableOpacity style={[styles.linkBtn, { backgroundColor: '#F37021' }]} onPress={() => Linking.openURL(pubSettings.nagad_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open Nagad Payment Link</Text></TouchableOpacity>}
+                  </>)}
+                  {dueMethod === 'BANK' && <Text style={{ fontWeight: '800' }}>{pubSettings.bank_details}</Text>}
+                </View>
+                <TextInput style={styles.input} placeholder="Amount (BDT)" keyboardType="numeric" value={dueAmount} onChangeText={setDueAmount} />
+                <TextInput style={styles.input} placeholder="TrxID / Reference" value={dueTrx} onChangeText={setDueTrx} />
+                <TouchableOpacity style={styles.navyBtn} onPress={submitDuePay} disabled={loading}><Text style={styles.navyBtnTxt}>Submit Payment Proof</Text></TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <Text style={{ fontSize: 16, fontWeight: '800', marginBottom: 8 }}>{t.cashOut}</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  {['BKASH', 'NAGAD'].map((m) => (
+                    <TouchableOpacity key={m} onPress={() => { setWMethod(m); setWNumber(m === 'BKASH' ? (pBkash || pPhone) : (pNagad || pPhone)); }} style={[styles.chip, wMethod === m && { backgroundColor: m === 'BKASH' ? '#E2136E' : '#F37021' }]}>
+                      <Text style={{ color: wMethod === m ? '#fff' : '#0F172A', fontWeight: '800' }}>{m}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TextInput style={styles.input} placeholder="Amount (Min 50)" keyboardType="numeric" value={wAmount} onChangeText={setWAmount} />
+                <TextInput style={styles.input} placeholder={`${wMethod} Number`} keyboardType="phone-pad" value={wNumber} onChangeText={setWNumber} />
+                <TouchableOpacity style={styles.navyBtn} onPress={submitWithdraw} disabled={loading}><Text style={styles.navyBtnTxt}>Withdraw Now</Text></TouchableOpacity>
+              </>
             )}
-            <Text style={{ fontSize: 16, fontWeight: '800', marginBottom: 8 }}>{t.cashOut}</Text>
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-              {['BKASH', 'NAGAD'].map((m) => (
-                <TouchableOpacity key={m} onPress={() => { setWMethod(m); setWNumber(m === 'BKASH' ? (pBkash || pPhone) : (pNagad || pPhone)); }}
-                  style={[styles.payPickCard, wMethod === m && { borderColor: m === 'BKASH' ? '#E2136E' : '#F37021', backgroundColor: '#f8fafc' }]}>
-                  <PaymentLogo method={m} size={34} /><Text style={{ fontWeight: '800' }}>{m}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TextInput style={styles.input} placeholder="Amount (Min 50 BDT)" keyboardType="numeric" value={wAmount} onChangeText={setWAmount} />
-            <TextInput style={styles.input} placeholder={`${wMethod} Number`} keyboardType="phone-pad" value={wNumber} onChangeText={setWNumber} />
-            <TouchableOpacity style={styles.navyBtn} onPress={submitWithdraw} disabled={loading}><Text style={styles.navyBtnTxt}>Request Withdraw</Text></TouchableOpacity>
-            {duePayments.map((d) => (
-              <View key={`d_${d.id}`} style={styles.docRow}><PaymentLogo method={d.method} size={32} /><View style={{ flex: 1, marginLeft: 10 }}><Text style={{ fontWeight: '700' }}>Due Paid ({d.trx_id})</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.status}</Text></View><Text style={{ fontWeight: '800', color: '#00D2B8' }}>+{d.amount}৳</Text></View>
-            ))}
-            {withdraws.map((w) => (
-              <View key={`w_${w.id}`} style={styles.docRow}><PaymentLogo method={w.method} size={32} /><View style={{ flex: 1, marginLeft: 10 }}><Text style={{ fontWeight: '700' }}>{w.account_number}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{w.status}</Text></View><Text style={{ fontWeight: '800', color: '#059669' }}>{w.amount}৳</Text></View>
-            ))}
+
+            <Text style={{ fontSize: 15, fontWeight: '800', marginTop: 14, marginBottom: 6 }}>Recent Activity</Text>
+            {duePayments.map((d) => <View key={`d_${d.id}`} style={styles.docRow}><Text style={{ flex: 1 }}>Due Pay {d.method} ({d.trx_id}) • {d.status}</Text><Text style={{ fontWeight: '800', color: '#059669' }}>৳{d.amount}</Text></View>)}
+            {withdraws.map((w) => <View key={`w_${w.id}`} style={styles.docRow}><Text style={{ flex: 1 }}>Withdraw {w.method} • {w.status}</Text><Text style={{ fontWeight: '800', color: '#0F172A' }}>৳{w.amount}</Text></View>)}
           </ScrollView>
         )}
 
-        {screen === 'PAY_DUE' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
-            <TouchableOpacity onPress={() => setScreen('WALLET')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 12, marginBottom: 4 }}>Pay Commission Due</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginVertical: 14 }}>
-              {['BKASH', 'NAGAD', 'BANK'].map((m) => (
-                <TouchableOpacity key={m} onPress={() => setDueMethod(m)} style={[styles.payPickCard, dueMethod === m && { borderColor: '#00D2B8', backgroundColor: '#f0fdfa' }]}>
-                  <PaymentLogo method={m} size={32} /><Text style={{ fontWeight: '800', fontSize: 12 }}>{m}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.merchantBox}>
-              <Text style={{ fontWeight: '800', fontSize: 15 }}>
-                {dueMethod === 'BKASH' ? `bKash Merchant: ${pubSettings.bkash_merchant || '01700000000'}`
-                  : dueMethod === 'NAGAD' ? `Nagad Merchant: ${pubSettings.nagad_merchant || '01800000000'}`
-                  : `Bank: ${pubSettings.bank_details || ''}`}
-              </Text>
-              {(dueMethod === 'BKASH' ? pubSettings.bkash_qr_url : pubSettings.nagad_qr_url) ? (
-                <Image source={{ uri: dueMethod === 'BKASH' ? pubSettings.bkash_qr_url : pubSettings.nagad_qr_url }} style={{ width: 180, height: 180, alignSelf: 'center', marginTop: 12, borderRadius: 12 }} />
-              ) : null}
-              {(dueMethod === 'BKASH' ? pubSettings.bkash_pay_link : pubSettings.nagad_pay_link) ? (
-                <TouchableOpacity style={[styles.navyBtn, { backgroundColor: dueMethod === 'BKASH' ? '#E2136E' : '#F37021', marginTop: 12, marginBottom: 0 }]}
-                  onPress={() => Linking.openURL(dueMethod === 'BKASH' ? pubSettings.bkash_pay_link : pubSettings.nagad_pay_link)}>
-                  <Text style={{ color: '#fff', fontWeight: '800' }}>Open {dueMethod} Payment Link</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-            <Text style={styles.lbl}>Amount</Text><TextInput style={styles.input} keyboardType="numeric" value={dueAmount} onChangeText={setDueAmount} />
-            <Text style={styles.lbl}>TrxID</Text><TextInput style={styles.input} placeholder="9HG54K21" value={dueTrx} onChangeText={setDueTrx} />
-            <TouchableOpacity style={styles.navyBtn} onPress={submitDuePay} disabled={loading}><Text style={styles.navyBtnTxt}>Submit Verification</Text></TouchableOpacity>
-          </ScrollView>
-        )}
-
-        {/* EARNINGS DETAIL: ALL TRIPS (KM + MIN CLARITY) & 30-DAY DAILY */}
+        {/* EARNINGS DETAIL (30 DAYS + KM & MIN HISTORY) */}
         {screen === 'EARNINGS_DETAIL' && (
           <View style={{ flex: 1 }}>
-            <View style={styles.topNav}>
-              <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-              <Text style={styles.navTitle}>{bn ? 'ট্রিপ ও ৩০ দিনের উপার্জন' : 'Trip & 30-Day Earnings'}</Text><View style={{ width: 24 }} />
-            </View>
+            <View style={styles.topNav}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.navTitle}>30-Day & Trip History</Text><View style={{ width: 24 }} /></View>
             <View style={styles.tabRow}>
-              <TouchableOpacity onPress={() => setEarnSubTab('TRIPS')} style={[styles.tabBtn, earnSubTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}>
-                <Text style={{ fontWeight: '800', color: earnSubTab === 'TRIPS' ? '#0F172A' : '#64748b' }}>{bn ? `সব ট্রিপ (${tripList.length})` : `Trip History (${tripList.length})`}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setEarnSubTab('DAILY')} style={[styles.tabBtn, earnSubTab === 'DAILY' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}>
-                <Text style={{ fontWeight: '800', color: earnSubTab === 'DAILY' ? '#0F172A' : '#64748b' }}>{bn ? `দৈনিক ৩০ দিন (${dailyList.length})` : `30-Day Daily (${dailyList.length})`}</Text>
-              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setEarnTab('DAILY')} style={[styles.tabBtn, earnTab === 'DAILY' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>Daily (30 Days)</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setEarnTab('TRIPS')} style={[styles.tabBtn, earnTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>All Trips ({earnDetail.trips.length})</Text></TouchableOpacity>
             </View>
-            <ScrollView style={{ flex: 1, padding: 18 }}>
-              {earnSubTab === 'DAILY' ? dailyList.map((d) => (
-                <View key={d.day} style={styles.tripCard}>
-                  <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15 }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} {bn ? 'টি ট্রিপ' : 'trips'} • Total Fare ৳{d.total_fare}</Text></View>
-                  <Text style={{ fontSize: 18, fontWeight: '900', color: '#059669' }}>+৳{d.total_earning}</Text>
-                </View>
-              )) : tripList.map((tr) => (
-                <View key={tr.id} style={styles.tripDetailCard}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <Text style={{ fontWeight: '900', fontSize: 13, color: '#0F172A' }}>
-                      #{tr.id} • {tr.ride_scope || 'LOCAL'} • {tr.payment_method}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: '#64748b' }}>{tr.completed_at ? new Date(tr.completed_at).toLocaleString() : ''}</Text>
+            <ScrollView style={{ flex: 1, padding: 16 }}>
+              {earnTab === 'DAILY' ? (
+                earnDetail.daily.map((d) => (
+                  <View key={d.day} style={styles.dailyCard}>
+                    <View><Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} Trips</Text></View>
+                    <View style={{ alignItems: 'flex-end' }}><Text style={{ fontWeight: '900', fontSize: 18, color: '#00D2B8' }}>৳{Number(d.total_earning).toFixed(2)}</Text><Text style={{ fontSize: 11, color: '#64748b' }}>Fare: ৳{d.total_fare}</Text></View>
                   </View>
-                  <Text style={{ fontSize: 12, color: '#334155', fontWeight: '600', marginBottom: 8 }}>{tr.pickup_address} → {tr.drop_address}</Text>
-
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                    <View style={styles.metricPill}><Ionicons name="speedometer-outline" size={14} color="#00D2B8" /><Text style={styles.metricTxt}>{tr.actual_distance_km} {bn ? 'কিমি' : 'km'}</Text></View>
-                    <View style={styles.metricPill}><Ionicons name="time-outline" size={14} color="#A3E635" /><Text style={styles.metricTxt}>{tr.actual_duration_min} {bn ? 'মিনিট' : 'min'}</Text></View>
-                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#059669' }}>+৳{tr.driver_earning}</Text>
-                      <Text style={{ fontSize: 10, color: '#64748b' }}>Fare ৳{tr.final_fare} • Comm -৳{tr.platform_commission}</Text>
+                ))
+              ) : (
+                earnDetail.trips.map((tr) => (
+                  <View key={tr.id} style={styles.tripHistCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>#{tr.id} • {tr.ride_scope || 'LOCAL'} ({tr.payment_method})</Text>
+                      <Text style={{ fontWeight: '900', fontSize: 16, color: '#059669' }}>+৳{tr.driver_earning}</Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>{new Date(tr.completed_at).toLocaleString()}</Text>
+                    <Text style={{ fontSize: 12, color: '#334155' }} numberOfLines={1}>From: {tr.pickup_address}</Text>
+                    <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginBottom: 8 }} numberOfLines={1}>To: {tr.drop_address}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      <View style={styles.histPill}><Ionicons name="speedometer-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_distance_km} km</Text></View>
+                      <View style={styles.histPill}><Ionicons name="time-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_duration_min} min</Text></View>
+                      <View style={styles.histPill}><Text style={styles.histPillTxt}>Fare: ৳{tr.final_fare}</Text></View>
+                      {Number(tr.waiting_charge) > 0 && <View style={[styles.histPill, { backgroundColor: '#ffedd5' }]}><Text style={styles.histPillTxt}>Wait: +৳{tr.waiting_charge}</Text></View>}
                     </View>
                   </View>
-                </View>
-              ))}
-              {(earnSubTab === 'DAILY' ? dailyList : tripList).length === 0 && (
-                <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>{bn ? 'এখনো কোনো সম্পন্ন ট্রিপ নেই' : 'No completed trips yet'}</Text>
+                ))
+              )}
+              {((earnTab === 'DAILY' && earnDetail.daily.length === 0) || (earnTab === 'TRIPS' && earnDetail.trips.length === 0)) && (
+                <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>No completed trips yet</Text>
               )}
             </ScrollView>
           </View>
@@ -395,84 +386,57 @@ export default function DriverMenus({
 
         {(screen === 'PROFILE' || screen === 'PUBLIC_PROFILE') && (
           <ScrollView style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, justifyContent: 'space-between' }}>
-              <TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color="#0F172A" /></TouchableOpacity>
-              <Text style={{ fontSize: 18, fontWeight: '800' }}>Zoddir Profile</Text>
-              <TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }}><Ionicons name="camera" size={22} color="#00D2B8" /></TouchableOpacity>
-            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, justifyContent: 'space-between' }}><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} /></TouchableOpacity><Text style={{ fontSize: 18, fontWeight: '800' }}>Profile</Text><TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }}><Ionicons name="camera" size={22} color="#00D2B8" /></TouchableOpacity></View>
             <View style={styles.pubBanner}>
               <TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }} style={{ alignItems: 'center' }}>
-                {pAvatar ? <Image source={{ uri: pAvatar }} style={{ width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: '#00D2B8' }} />
-                  : <View style={styles.bigAvatar}><Ionicons name="person" size={40} color="#00D2B8" /></View>}
+                {pAvatar ? <Image source={{ uri: pAvatar }} style={{ width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: '#00D2B8' }} /> : <View style={styles.bigAvatar}><Ionicons name="person" size={40} color="#00D2B8" /></View>}
                 <Text style={{ color: '#A3E635', fontSize: 12, fontWeight: '700', marginTop: 6 }}>Tap to change photo</Text>
               </TouchableOpacity>
               <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800', marginTop: 6 }}>{user?.name}</Text>
             </View>
             <View style={{ padding: 20, flexDirection: 'row', gap: 10 }}>
               <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{dp.rating || '5.00'} ★</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Rating</Text></View>
-              <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{txns.length}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Activity</Text></View>
+              <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{txns.length}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Trips</Text></View>
             </View>
-          </ScrollView>
-        )}
-
-        {screen === 'MANAGE_ACCOUNT' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
-            <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginVertical: 14 }}>Personal Info</Text>
-            <Text style={styles.lbl}>Name</Text><TextInput style={styles.input} value={pName} onChangeText={setPName} />
-            <Text style={styles.lbl}>Phone</Text><TextInput style={styles.input} value={pPhone} onChangeText={setPPhone} />
-            <Text style={styles.lbl}>bKash Number</Text><TextInput style={styles.input} value={pBkash} onChangeText={setPBkash} />
-            <Text style={styles.lbl}>Nagad Number</Text><TextInput style={styles.input} value={pNagad} onChangeText={setPNagad} />
-            <TouchableOpacity style={styles.navyBtn} onPress={() => saveAll()}><Text style={styles.navyBtnTxt}>Save</Text></TouchableOpacity>
           </ScrollView>
         )}
 
         {screen === 'SETTINGS' && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 26, fontWeight: '800', marginVertical: 14 }}>{t.settings}</Text>
-            <Text style={styles.lbl}>{t.language}</Text>
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-              <TouchableOpacity onPress={() => setLang('en')} style={[styles.chip, lang === 'en' && { backgroundColor: '#0F172A' }]}><Text style={{ color: lang === 'en' ? '#00D2B8' : '#0F172A', fontWeight: '800' }}>English</Text></TouchableOpacity>
-              <TouchableOpacity onPress={() => setLang('bn')} style={[styles.chip, lang === 'bn' && { backgroundColor: '#0F172A' }]}><Text style={{ color: lang === 'bn' ? '#00D2B8' : '#0F172A', fontWeight: '800' }}>বাংলা</Text></TouchableOpacity>
-            </View>
+            <Text style={{ fontSize: 28, fontWeight: '800', marginVertical: 14, color: '#0F172A' }}>{t.settings}</Text>
+            <TouchableOpacity style={styles.docRow} onPress={() => setLang(lang === 'bn' ? 'en' : 'bn')}>
+              <Ionicons name="globe-outline" size={22} color="#0F172A" />
+              <View style={{ flex: 1, marginLeft: 12 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>{t.language}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{lang === 'bn' ? 'বাংলা' : 'English'}</Text></View>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.docRow} onPress={() => setNightMode(!nightMode)}>
               <Ionicons name="moon-outline" size={22} color="#0F172A" />
               <View style={{ flex: 1, marginLeft: 12 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>{t.nightMode}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{nightMode ? 'ON' : 'OFF'}</Text></View>
             </TouchableOpacity>
             <View style={styles.docRow}>
               <Ionicons name="mic-outline" size={22} color="#0F172A" />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={{ fontWeight: '700', fontSize: 16 }}>{bn ? 'ট্রিপ চলাকালীন অডিও রেকর্ড' : 'Record Audio When Trip Starts'}</Text>
-                <Text style={{ fontSize: 12, color: '#64748b' }}>{recordOnTrip ? 'ON' : 'OFF'}</Text>
-              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>Trip Auto Audio Record</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Auto-record safety audio</Text></View>
               <Switch value={!!recordOnTrip} onValueChange={setRecordOnTrip} trackColor={{ true: '#00D2B8' }} />
             </View>
-            <TouchableOpacity style={styles.docRow} onPress={() => { onClose(); onOpenSafety(); }}>
-              <Ionicons name="shield-checkmark" size={22} color="#00D2B8" />
-              <View style={{ flex: 1, marginLeft: 12 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>Safety Hub (999 Call)</Text></View>
-              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-            </TouchableOpacity>
           </ScrollView>
         )}
 
         {screen === 'REFER' && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color="#0F172A" /></TouchableOpacity>
-            <Text style={{ fontSize: 26, fontWeight: '800', marginTop: 12 }}>Zoddir Driver Referrals</Text>
+            <Text style={{ fontSize: 26, fontWeight: '900', marginTop: 12, color: '#0F172A' }}>Refer {dp.vehicle_type} Drivers</Text>
             <View style={styles.walletBox}>
-              <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 14 }}>Your Referral Number: {user?.phone}</Text>
-              <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 22, marginTop: 6 }}>Earn ৳{refData?.program?.bonus || 500} per friend!</Text>
-              <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 4 }}>When your referred driver completes {refData?.program?.target_trips || 15} trips within {refData?.program?.days_limit || 30} days, you automatically receive the bonus!</Text>
+              <Text style={{ color: '#A3E635', fontSize: 22, fontWeight: '900' }}>Earn ৳{refCat.bonus} Bonus!</Text>
+              <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 6 }}>
+                Same vehicle category ({dp.vehicle_type}) friend completes {refCat.target_trips} trips within {refCat.days_limit} days!
+              </Text>
             </View>
-            <TouchableOpacity style={styles.navyBtn} onPress={() => Share.share({ message: `Join Zoddir Driver & earn! Use my Referral Phone: ${user?.phone}` })}>
-              <Text style={styles.navyBtnTxt}>Share Referral Number</Text>
-            </TouchableOpacity>
-            <Text style={{ fontSize: 16, fontWeight: '800', marginBottom: 8 }}>Referred Drivers ({refData?.referred_drivers?.length || 0})</Text>
-            {(refData?.referred_drivers || []).map((rd) => (
-              <View key={rd.id} style={styles.tripCard}>
-                <View style={{ flex: 1 }}><Text style={{ fontWeight: '800' }}>{rd.name} ({rd.phone})</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Trips: {rd.completed_trips} / {rd.referral_target_trips}</Text></View>
-                <Text style={{ fontWeight: '800', color: rd.referral_bonus_paid ? '#059669' : '#d97706' }}>{rd.referral_bonus_paid ? `Paid ৳${rd.referral_bonus_amount}` : 'In Progress'}</Text>
+            <TouchableOpacity style={styles.navyBtn} onPress={() => Share.share({ message: `Join Zoddir Driver (${dp.vehicle_type})! Referral Phone: ${user?.phone}` })}><Text style={styles.navyBtnTxt}>Share Referral Code</Text></TouchableOpacity>
+            <Text style={{ fontSize: 16, fontWeight: '800', marginTop: 10, marginBottom: 8 }}>Referred ({refInfo.referred_drivers.length})</Text>
+            {refInfo.referred_drivers.map((rd) => (
+              <View key={rd.id} style={styles.dailyCard}>
+                <View><Text style={{ fontWeight: '800' }}>{rd.name} ({rd.vehicle_key})</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{rd.completed_trips} / {rd.referral_target_trips} trips</Text></View>
+                <Text style={{ fontWeight: '900', color: rd.referral_bonus_paid ? '#059669' : '#d97706' }}>{rd.referral_bonus_paid ? `Paid` : 'In Progress'}</Text>
               </View>
             ))}
           </ScrollView>
@@ -488,7 +452,7 @@ const styles = StyleSheet.create({
   bigHeaderTxt: { fontSize: 28, fontWeight: '800', marginTop: 12, color: '#0F172A' },
   topNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   navTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
-  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 15, borderBottomWidth: 1, borderColor: '#f8fafc' },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderColor: '#f8fafc' },
   menuIconBox: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
   menuTxt: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
   menuSub: { fontSize: 12, color: '#64748b' },
@@ -498,22 +462,23 @@ const styles = StyleSheet.create({
   miniPill: { backgroundColor: '#f1f5f9', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, marginRight: 8 },
   lbl: { fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 4 },
   input: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 15 },
-  navyBtn: { backgroundColor: '#0F172A', padding: 15, borderRadius: 14, alignItems: 'center', marginTop: 8, marginBottom: 20 },
+  navyBtn: { backgroundColor: '#0F172A', padding: 15, borderRadius: 14, alignItems: 'center', marginTop: 8, marginBottom: 16 },
   navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 },
   grayBtn: { backgroundColor: '#f1f5f9', padding: 15, borderRadius: 12, alignItems: 'center', marginTop: 12 },
-  docRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  docRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   docPreviewBox: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 16, marginVertical: 20, padding: 12 },
   walletBox: { backgroundColor: '#0F172A', padding: 20, borderRadius: 18, marginBottom: 16, borderWidth: 1.5, borderColor: '#00D2B8' },
-  dueAlert: { backgroundColor: '#fff1f2', padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#fecdd3', marginBottom: 16 },
-  payPickCard: { flex: 1, alignItems: 'center', gap: 6, padding: 12, borderRadius: 14, borderWidth: 2, borderColor: '#e2e8f0' },
-  merchantBox: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 16 },
-  tripCard: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: '#f8fafc', borderRadius: 14, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' },
-  tripDetailCard: { padding: 14, backgroundColor: '#f8fafc', borderRadius: 16, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0' },
-  metricPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
-  metricTxt: { color: '#fff', fontWeight: '800', fontSize: 12 },
+  qrUploadCard: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 18, borderWidth: 1.5, borderColor: '#00D2B8', marginBottom: 16 },
+  dueCard: { backgroundColor: '#fff1f2', padding: 16, borderRadius: 18, borderWidth: 1, borderColor: '#fecdd3', marginBottom: 20 },
+  merchantBox: { backgroundColor: '#fff', padding: 14, borderRadius: 14, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' },
+  linkBtn: { backgroundColor: '#E2136E', padding: 12, borderRadius: 10, alignItems: 'center', marginTop: 8 },
   pubBanner: { backgroundColor: '#0F172A', paddingVertical: 28, alignItems: 'center' },
   bigAvatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: '#0F172A', borderWidth: 2, borderColor: '#00D2B8', alignItems: 'center', justifyContent: 'center' },
   statCard: { flex: 1, backgroundColor: '#f8fafc', padding: 16, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
   tabRow: { flexDirection: 'row', borderBottomWidth: 1, borderColor: '#e2e8f0' },
-  tabBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' }
+  tabBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+  dailyCard: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 8 },
+  tripHistCard: { backgroundColor: '#f8fafc', padding: 14, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 10 },
+  histPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#e2e8f0', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  histPillTxt: { fontSize: 12, fontWeight: '800', color: '#0F172A' }
 });

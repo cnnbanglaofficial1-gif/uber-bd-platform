@@ -128,6 +128,12 @@ export default function App() {
   const [multiVehicles, setMultiVehicles] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  const [toast, setToast] = useState(null);
+  const showToast = (title, msg, iconName = 'checkmark-circle') => {
+    setToast({ title, msg, iconName });
+    setTimeout(() => setToast(null), 4000);
+  };
+
   const [forgotOpen, setForgotOpen] = useState(false);
   const [fEmail, setFEmail] = useState('');
   const [fCode, setFCode] = useState('');
@@ -155,6 +161,7 @@ export default function App() {
   const [routeCoords, setRouteCoords] = useState([]);
   const [tripSec, setTripSec] = useState(0);
   const [waitSec, setWaitSec] = useState(0);
+  const [pendingPayRide, setPendingPayRide] = useState(null);
   const [tripReceipt, setTripReceipt] = useState(null);
 
   const [surgeZones, setSurgeZones] = useState([]);
@@ -279,7 +286,6 @@ export default function App() {
     return () => { clearInterval(iv); stopRingtone(); };
   }, [currentOffer?.id]);
 
-  // লাইভ ট্রিপ টাইমার
   useEffect(() => {
     if (activeRide?.status === 'STARTED' && activeRide.started_at) {
       const iv = setInterval(() => setTripSec(Math.max(0, Math.floor((Date.now() - new Date(activeRide.started_at).getTime()) / 1000))), 1000);
@@ -287,7 +293,6 @@ export default function App() {
     } else setTripSec(0);
   }, [activeRide?.status, activeRide?.started_at]);
 
-  // লাইভ ওয়েটিং চার্জ টাইমার (ARRIVED অবস্থায়)
   useEffect(() => {
     if (activeRide?.status === 'ARRIVED' && activeRide.driver_arrived_at) {
       const iv = setInterval(() => setWaitSec(Math.max(0, Math.floor((Date.now() - new Date(activeRide.driver_arrived_at).getTime()) / 1000))), 1000);
@@ -295,7 +300,6 @@ export default function App() {
     } else setWaitSec(0);
   }, [activeRide?.status, activeRide?.driver_arrived_at]);
 
-  // OSRM রুট লাইন (পিকআপ -> সব স্টপ -> শেষ গন্তব্য)
   useEffect(() => {
     if (!activeRide) return setRouteCoords([]);
     const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
@@ -310,13 +314,8 @@ export default function App() {
   }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json]);
 
   const loadSurge = () => {
-    axios.get(`${API}/api/surge/active`).then((r) => {
-      setSurgeZones(r.data.zones || []);
-      setPeakHour(r.data.peak_hour || null);
-    }).catch(() => {});
-    axios.get(`${API}/api/settings/public`).then((r) => {
-      setPubSettings(r.data || {});
-    }).catch(() => {});
+    axios.get(`${API}/api/surge/active`).then((r) => { setSurgeZones(r.data.zones || []); setPeakHour(r.data.peak_hour || null); }).catch(() => {});
+    axios.get(`${API}/api/settings/public`).then((r) => { setPubSettings(r.data || {}); }).catch(() => {});
   };
 
   const triggerRidePopup = async (ride) => {
@@ -326,12 +325,10 @@ export default function App() {
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: `🚕 New ${getServiceLabel(ride.vehicle_type)} • ৳${ride.estimated_fare}`,
-          body: `${ride.pickup_address} → ${ride.drop_address}`,
-          data: { rideId: ride.id },
-          categoryIdentifier: 'NEW_RIDE',
-          sound: 'default',
-          priority: Notifications.AndroidNotificationPriority.MAX
+          title: `New ${getServiceLabel(ride.vehicle_type)} • BDT ${ride.estimated_fare}`,
+          body: `${ride.pickup_address} -> ${ride.drop_address}`,
+          data: { rideId: ride.id }, categoryIdentifier: 'NEW_RIDE',
+          sound: 'default', priority: Notifications.AndroidNotificationPriority.MAX
         },
         trigger: null
       });
@@ -354,9 +351,7 @@ export default function App() {
     try {
       const res = await axios.get(`${API}/api/driver/wallet`, { headers: { Authorization: `Bearer ${token}` } });
       setWallet(res.data.wallet || { balance: 0, total_earned: 0, today_earned: 0, total_withdrawn: 0 });
-      setTxns(res.data.transactions || []);
-      setWithdraws(res.data.withdraws || []);
-      setDuePayments(res.data.duePayments || []);
+      setTxns(res.data.transactions || []); setWithdraws(res.data.withdraws || []); setDuePayments(res.data.duePayments || []);
     } catch {}
   };
 
@@ -376,18 +371,17 @@ export default function App() {
     socket.on('new_ride_request', (ride) => { setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]); triggerRidePopup(ride); });
     socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
 
-    // যাত্রী রানিং ট্রিপে স্টপ বা গন্তব্য পরিবর্তন করলে লাইভ নোটিফিকেশন ও অটো রুট আপডেট
     socket.on('ride_route_updated', (data) => {
-      setActiveRide(data.ride);
+      setActiveRide((prev) => ({ ...(prev || {}), ...data.ride }));
       if (data.route_coords) setRouteCoords(data.route_coords);
       Vibration.vibrate([0, 400, 200, 400]);
-      Alert.alert(
-        'Route Updated! 🛣️',
-        `Rider changed destination/stops!\nNew Estimated Fare: ৳${data.new_fare}\nDrop: ${data.ride.drop_address}`
-      );
+      showToast('Route Updated by Rider', `New Fare: BDT ${data.new_fare}`, 'map');
     });
 
-    socket.on('ride_cancelled', () => { stopRingtone(); setActiveRide(null); setPinModal(false); Alert.alert('Cancelled', 'Rider cancelled the trip'); });
+    socket.on('ride_cancelled', () => {
+      stopRingtone(); setActiveRide(null); setPinModal(false);
+      showToast('Trip Cancelled', 'Rider cancelled the trip.', 'close-circle');
+    });
 
     const updateGpsNow = async () => {
       try {
@@ -395,14 +389,12 @@ export default function App() {
         if (status === 'granted') {
           const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           const coords = { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 10 };
-          driverLocRef.current = coords;
-          setDriverLoc(coords);
+          driverLocRef.current = coords; setDriverLoc(coords);
           if (isOnline || activeRide) {
             socket.emit('driver_location_update', {
               driverId: user.id, vehicleType: user.driverProfile?.vehicle_type || 'BIKE',
               lat: coords.lat, lng: coords.lng, accuracy: coords.accuracy,
-              activeRideId: activeRide?.id || null,
-              riderId: activeRide?.rider_id || null,
+              activeRideId: activeRide?.id || null, riderId: activeRide?.rider_id || null,
               isStarted: activeRide?.status === 'STARTED'
             });
           }
@@ -441,8 +433,7 @@ export default function App() {
         : { phone, dial_code: country.code, password, role: 'DRIVER', vehicle_type: chosenVehicle || undefined };
       const res = await axios.post(`${API}${ep}`, payload);
       if (res.data.choose_vehicle) { setMultiVehicles(res.data.vehicles); setLoading(false); return; }
-      setMultiVehicles([]);
-      setToken(res.data.token); setUser(res.data.user);
+      setMultiVehicles([]); setToken(res.data.token); setUser(res.data.user);
       setIsOnline(!!res.data.user?.driverProfile?.is_online);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Auth failed'); }
     setLoading(false);
@@ -487,19 +478,17 @@ export default function App() {
   };
 
   const declineRide = async (id) => {
-    stopRingtone();
-    setSkippedIds((prev) => [...prev, id]);
-    setAvailableRides((prev) => prev.filter((r) => r.id !== id));
+    stopRingtone(); setSkippedIds((prev) => [...prev, id]); setAvailableRides((prev) => prev.filter((r) => r.id !== id));
     try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${token}` } }); } catch {}
   };
 
-  // আমি পৌঁছেছি (I'VE ARRIVED) বাটন অ্যাকশন
+  // প্রফেশনাল ইন-অ্যাপ টোস্ট (কোনো লোকাল পপ-আপ নয়)
   const markArrived = async () => {
     setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${activeRide.id}/arrived`, {}, { headers: { Authorization: `Bearer ${token}` } });
-      setActiveRide({ ...activeRide, ...res.data.ride });
-      Alert.alert('Arrived ✅', 'Rider has been notified! Waiting fee timer has started.');
+      setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride }));
+      showToast('Arrived at Pickup', 'Rider notified. Waiting fee timer started.', 'location');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -509,7 +498,7 @@ export default function App() {
     setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${activeRide.id}/start`, { pin: riderPinInput }, { headers: { Authorization: `Bearer ${token}` } });
-      setActiveRide({ ...activeRide, ...res.data.ride });
+      setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride }));
       setPinModal(false); setRiderPinInput('');
     } catch (err) { Alert.alert('Wrong PIN', err.response?.data?.error || 'Invalid PIN'); }
     setLoading(false);
@@ -519,8 +508,25 @@ export default function App() {
     setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${activeRide.id}/complete`, {}, { headers: { Authorization: `Bearer ${token}` } });
-      setTripReceipt({ ...res.data.ride, new_balance: res.data.wallet_balance });
+      const completed = { ...res.data.ride, new_balance: res.data.wallet_balance };
       setActiveRide(null); loadWallet(); loadQuests();
+      if (completed.payment_method !== 'CASH' && completed.payment_status === 'PENDING') {
+        setPendingPayRide(completed);
+      } else {
+        setTripReceipt(completed);
+      }
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+
+  const confirmDigitalPaymentReceived = async () => {
+    if (!pendingPayRide) return;
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/rides/${pendingPayRide.id}/confirm-payment`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      const doneRide = { ...pendingPayRide, payment_status: 'PAID' };
+      setPendingPayRide(null);
+      setTripReceipt(doneRide);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -540,10 +546,7 @@ export default function App() {
     return (
       <View style={styles.authWrap}>
         <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
-        <View style={styles.authBanner}>
-          <ZoddirLogo size={84} />
-          <Text style={{ fontSize: 12, color: '#A3E635', marginTop: 4, fontWeight: '700' }}>{t.brandSub}</Text>
-        </View>
+        <View style={styles.authBanner}><ZoddirLogo size={84} /><Text style={{ fontSize: 12, color: '#A3E635', marginTop: 4, fontWeight: '700' }}>{t.brandSub}</Text></View>
         <ScrollView style={{ padding: 22 }}>
           {isRegister && (
             <>
@@ -552,9 +555,7 @@ export default function App() {
               <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 }}>{t.selectVehType}</Text>
               <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
                 {['BIKE', 'CNG', 'CAR', 'XL'].map((v) => (
-                  <TouchableOpacity key={v} onPress={() => setRegVehicle(v)} style={[styles.vChip, regVehicle === v && { backgroundColor: '#0F172A' }]}>
-                    <Text style={{ color: regVehicle === v ? '#00D2B8' : '#0F172A', fontWeight: '800', fontSize: 12 }}>{v}</Text>
-                  </TouchableOpacity>
+                  <TouchableOpacity key={v} onPress={() => setRegVehicle(v)} style={[styles.vChip, regVehicle === v && { backgroundColor: '#0F172A' }]}><Text style={{ color: regVehicle === v ? '#00D2B8' : '#0F172A', fontWeight: '800', fontSize: 12 }}>{v}</Text></TouchableOpacity>
                 ))}
               </View>
               <TextInput style={styles.input} placeholder={t.platePh} value={regPlate} onChangeText={setRegPlate} />
@@ -562,73 +563,28 @@ export default function App() {
             </>
           )}
           <View style={styles.phoneRow}>
-            <TouchableOpacity style={styles.flagBox} onPress={() => setCountryModal(true)}>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{country.flag} {country.code} ▾</Text>
-            </TouchableOpacity>
+            <TouchableOpacity style={styles.flagBox} onPress={() => setCountryModal(true)}><Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{country.flag} {country.code} ▾</Text></TouchableOpacity>
             <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholder={t.mobilePh} keyboardType="phone-pad" value={phone} onChangeText={(tx) => { setPhone(tx); setMultiVehicles([]); }} />
           </View>
           <TextInput style={[styles.input, { marginTop: 12 }]} placeholder={t.passPh} secureTextEntry value={password} onChangeText={setPassword} />
 
-          {!isRegister && (
-            <TouchableOpacity onPress={() => setForgotOpen(true)} style={{ alignSelf: 'flex-end', marginBottom: 8 }}>
-              <Text style={{ color: '#00D2B8', fontWeight: '700', fontSize: 13 }}>{t.forgotPass}</Text>
-            </TouchableOpacity>
-          )}
-
+          {!isRegister && <TouchableOpacity onPress={() => setForgotOpen(true)} style={{ alignSelf: 'flex-end', marginBottom: 8 }}><Text style={{ color: '#00D2B8', fontWeight: '700', fontSize: 13 }}>{t.forgotPass}</Text></TouchableOpacity>}
           {multiVehicles.length > 0 && (
             <View style={{ marginBottom: 12 }}>
               <Text style={{ fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>Select Vehicle ID:</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {multiVehicles.map((mv) => (
-                  <TouchableOpacity key={mv} style={[styles.vChip, { backgroundColor: '#00D2B8' }]} onPress={() => handleAuth(mv)}>
-                    <Text style={{ fontWeight: '900', color: '#0F172A' }}>{mv}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>{multiVehicles.map((mv) => <TouchableOpacity key={mv} style={[styles.vChip, { backgroundColor: '#00D2B8' }]} onPress={() => handleAuth(mv)}><Text style={{ fontWeight: '900', color: '#0F172A' }}>{mv}</Text></TouchableOpacity>)}</View>
             </View>
           )}
-
-          <TouchableOpacity style={styles.navyBtn} onPress={() => handleAuth()} disabled={loading}>
-            {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{isRegister ? t.regBtn : t.loginBtn}</Text>}
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => { setIsRegister(!isRegister); setMultiVehicles([]); }} style={{ marginTop: 16, alignItems: 'center' }}>
-            <Text style={{ color: '#00D2B8', fontWeight: '800' }}>{isRegister ? t.haveAcc : t.newAcc}</Text>
-          </TouchableOpacity>
+          <TouchableOpacity style={styles.navyBtn} onPress={() => handleAuth()} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{isRegister ? t.regBtn : t.loginBtn}</Text>}</TouchableOpacity>
+          <TouchableOpacity onPress={() => { setIsRegister(!isRegister); setMultiVehicles([]); }} style={{ marginTop: 16, alignItems: 'center' }}><Text style={{ color: '#00D2B8', fontWeight: '800' }}>{isRegister ? t.haveAcc : t.newAcc}</Text></TouchableOpacity>
         </ScrollView>
 
         <Modal visible={countryModal} transparent animationType="slide">
-          <View style={styles.modalBg}>
-            <View style={styles.receiptCard}>
-              <Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 10 }}>{t.selectCountry}</Text>
-              <ScrollView style={{ maxHeight: 300 }}>
-                {COUNTRIES.map((c) => (
-                  <TouchableOpacity key={c.code} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' }} onPress={() => { setCountry(c); setCountryModal(false); }}>
-                    <Text style={{ fontSize: 16, fontWeight: '700' }}>{c.flag}  {c.name} ({c.code})</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-              <TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => setCountryModal(false)}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity>
-            </View>
-          </View>
+          <View style={styles.modalBg}><View style={styles.receiptCard}><Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 10 }}>{t.selectCountry}</Text><ScrollView style={{ maxHeight: 300 }}>{COUNTRIES.map((c) => <TouchableOpacity key={c.code} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' }} onPress={() => { setCountry(c); setCountryModal(false); }}><Text style={{ fontSize: 16, fontWeight: '700' }}>{c.flag}  {c.name} ({c.code})</Text></TouchableOpacity>)}</ScrollView><TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => setCountryModal(false)}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity></View></View>
         </Modal>
 
         <Modal visible={forgotOpen} transparent animationType="slide">
-          <View style={styles.modalBg}>
-            <View style={styles.receiptCard}>
-              <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text>
-              <TextInput style={styles.input} placeholder={bn ? 'ইমেইল ঠিকানা' : 'Email Address'} keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />
-              {!fSent ? (
-                <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity>
-              ) : (
-                <>
-                  <TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} />
-                  <TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} />
-                  <TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity>
-                </>
-              )}
-              <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity>
-            </View>
-          </View>
+          <View style={styles.modalBg}><View style={styles.receiptCard}><Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text><TextInput style={styles.input} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />{!fSent ? <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity> : (<><TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} /><TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} /><TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity></>)}<TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity></View></View>
         </Modal>
       </View>
     );
@@ -678,10 +634,19 @@ export default function App() {
                 driverLoc={driverLoc}
                 pickup={activeRide ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : null}
                 drop={activeRide ? { lat: activeRide.drop_lat, lng: activeRide.drop_lng } : null}
-                stops={activeStops}
-                routeCoords={routeCoords} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
-                onSurgeTap={(z) => Alert.alert(`⚡ ${z.name} Surge`, `0 - ${z.radius_1_km} km: ${z.mult_1}x\n${z.radius_1_km} - ${z.radius_2_km} km: ${z.mult_2}x\nActive Time: ${z.start_time} - ${z.end_time}`)}
+                stops={activeStops} routeCoords={routeCoords} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
+                onSurgeTap={(z) => showToast(`${z.name} Surge`, `Inner: ${z.mult_1}x | Outer: ${z.mult_2}x`, 'flash')}
               />
+
+              {toast && (
+                <View style={[styles.customToast, { top: TOP_PAD + 54 }]}>
+                  <View style={styles.toastIconCircle}><Ionicons name={toast.iconName} size={20} color="#0F172A" /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>{toast.title}</Text>
+                    <Text style={{ color: '#cbd5e1', fontSize: 11 }}>{toast.msg}</Text>
+                  </View>
+                </View>
+              )}
 
               <View style={[styles.mapFloating, { top: TOP_PAD }]}>
                 <TouchableOpacity style={styles.roundIcon} onPress={() => setMenuScreen('PROFILE')}>
@@ -693,18 +658,15 @@ export default function App() {
                   {Number(wallet.balance) < 0 && <View style={styles.dueDot} />}
                 </TouchableOpacity>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => setSsModal('SAFETY')}>
-                    <Ionicons name="shield-checkmark" size={20} color={isTripRecording ? '#fb7185' : '#00D2B8'} />
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.roundIcon} onPress={() => setRecenterCount((c) => c + 1)}>
-                    <Ionicons name="locate" size={22} color="#0F172A" />
-                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => setSsModal('SAFETY')}><Ionicons name="shield-checkmark" size={20} color={isTripRecording ? '#fb7185' : '#00D2B8'} /></TouchableOpacity>
+                  <TouchableOpacity style={styles.roundIcon} onPress={() => setRecenterCount((c) => c + 1)}><Ionicons name="locate" size={22} color="#0F172A" /></TouchableOpacity>
                 </View>
               </View>
 
               {peakHour && !activeRide && (
                 <View style={[styles.peakFloating, { top: TOP_PAD + 52 }]}>
-                  <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>🔥 {peakHour.title}: {peakHour.multiplier}x ({peakHour.start_time}-{peakHour.end_time})</Text>
+                  <Ionicons name="flame" size={14} color="#0F172A" />
+                  <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>{peakHour.title}: {peakHour.multiplier}x ({peakHour.start_time}-{peakHour.end_time})</Text>
                 </View>
               )}
 
@@ -712,34 +674,25 @@ export default function App() {
                 {activeRide ? (
                   <View style={{ gap: 10 }}>
                     <View style={styles.stepRow}>
-                      {[
-                        { s: 'ACCEPTED', lbl: '1. Pickup' },
-                        { s: 'ARRIVED', lbl: '2. Arrived' },
-                        { s: 'STARTED', lbl: '3. On Trip' }
-                      ].map((st) => {
+                      {[{ s: 'ACCEPTED', lbl: '1. Pickup' }, { s: 'ARRIVED', lbl: '2. Arrived' }, { s: 'STARTED', lbl: '3. On Trip' }].map((st) => {
                         const cur = activeRide.status === st.s;
                         return <View key={st.s} style={[styles.stepPill, cur && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 11, fontWeight: '800', color: cur ? '#00D2B8' : '#64748b' }}>{st.lbl}</Text></View>;
                       })}
                     </View>
 
-                    {/* LIVE WAITING TIMER BAR */}
                     {activeRide.status === 'ARRIVED' && (
                       <View style={styles.waitTimerBar}>
                         <View>
-                          <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 12 }}>
-                            {waitSec <= graceSec ? `Free Waiting (${Math.floor((graceSec - waitSec) / 60)}m left)` : `⏱️ Waiting Fee: +৳${curWaitingFee}`}
-                          </Text>
+                          <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 12 }}>{waitSec <= graceSec ? `Free Waiting (${Math.floor((graceSec - waitSec) / 60)}m left)` : `Waiting Fee: +৳${curWaitingFee}`}</Text>
                           <Text style={{ color: '#cbd5e1', fontSize: 10 }}>Rate: ৳{waitRate}/min after {pubSettings.waiting_grace_min || 3} min</Text>
                         </View>
-                        <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>
-                          {String(Math.floor(waitSec / 60)).padStart(2, '0')}:{String(waitSec % 60).padStart(2, '0')}
-                        </Text>
+                        <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{String(Math.floor(waitSec / 60)).padStart(2, '0')}:{String(waitSec % 60).padStart(2, '0')}</Text>
                       </View>
                     )}
 
                     {activeRide.status === 'STARTED' && (
                       <View style={styles.liveTimerBar}>
-                        <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>{isTripRecording ? '🔴 REC • ' : ''}{getServiceLabel(activeRide.vehicle_type)}</Text>
+                        <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>{isTripRecording ? 'REC • ' : ''}{getServiceLabel(activeRide.vehicle_type)}</Text>
                         <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 16 }}>{timerTxt}</Text>
                       </View>
                     )}
@@ -747,16 +700,13 @@ export default function App() {
                     <View style={styles.riderStrip}>
                       <ScrollView style={{ flex: 1, maxHeight: 135 }} showsVerticalScrollIndicator={false}>
                         <Text style={{ fontWeight: '800', fontSize: 16, color: '#0F172A' }}>{activeRide.rider_name || 'Rider'} • {getServiceLabel(activeRide.vehicle_type)}</Text>
-                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700', marginTop: 2 }}>🟢 Pickup: {activeRide.pickup_address}</Text>
+                        <View style={styles.routeIconRow}><View style={styles.dotTeal} /><Text style={{ fontSize: 12, color: '#059669', fontWeight: '700', flex: 1 }} numberOfLines={1}>Pickup: {activeRide.pickup_address}</Text></View>
                         {activeStops.map((st, idx) => (
-                          <Text key={idx} style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>[{idx + 1}] Stop {idx + 1}: {st.address}</Text>
+                          <View key={idx} style={styles.routeIconRow}><View style={styles.stopBadgeSmall}><Text style={{ color: '#A3E635', fontSize: 9, fontWeight: '900' }}>{idx + 1}</Text></View><Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', flex: 1 }} numberOfLines={1}>{st.address}</Text></View>
                         ))}
-                        <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>🏁 Final Drop: {activeRide.drop_address}</Text>
-                        {activeRide.surge_multiplier > 1 && <Text style={{ fontSize: 11, color: '#ea580c', fontWeight: '800', marginTop: 2 }}>⚡ Surge {activeRide.surge_multiplier}x Applied</Text>}
-                        {activeRide.ride_type === 'PARCEL' && activeRide.meta_json?.recipient_name && (
-                          <Text style={{ fontSize: 11, color: '#0F172A', fontWeight: '700', marginTop: 2 }}>Parcel To: {activeRide.meta_json.recipient_name} ({activeRide.meta_json.recipient_phone})</Text>
-                        )}
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                        <View style={styles.routeIconRow}><View style={styles.sqNavy} /><Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', flex: 1 }} numberOfLines={1}>Drop: {activeRide.drop_address}</Text></View>
+                        {activeRide.surge_multiplier > 1 && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 }}><Ionicons name="flash" size={12} color="#ea580c" /><Text style={{ fontSize: 11, color: '#ea580c', fontWeight: '800' }}>Surge {activeRide.surge_multiplier}x Applied</Text></View>}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
                           <PaymentLogo method={activeRide.payment_method} size={22} />
                           <Text style={{ fontSize: 14, fontWeight: '900', color: '#059669' }}>৳{Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare}</Text>
                         </View>
@@ -767,31 +717,19 @@ export default function App() {
                       </View>
                     </View>
 
-                    {/* I'VE ARRIVED BUTTON */}
                     {activeRide.status === 'ACCEPTED' && (
                       <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}>
-                          <Ionicons name="location" size={18} color="#A3E635" />
-                          <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}>
-                          <Ionicons name="key" size={18} color="#0F172A" />
-                          <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text>
-                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity>
+                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
                       </View>
                     )}
 
                     {activeRide.status === 'ARRIVED' && (
-                      <TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}>
-                        <Ionicons name="key" size={20} color="#0F172A" />
-                        <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text>
-                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
                     )}
 
                     {activeRide.status === 'STARTED' && (
-                      <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}>
-                        <Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text>
-                      </TouchableOpacity>
+                      <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}><Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text></TouchableOpacity>
                     )}
                   </View>
                 ) : !isOnline ? (
@@ -814,7 +752,7 @@ export default function App() {
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <View style={{ backgroundColor: '#A3E635', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 17 }}>৳ {currentOffer.estimated_fare}</Text></View>
                             <View style={{ backgroundColor: '#2563eb', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11 }}>{getServiceLabel(currentOffer.vehicle_type)}</Text></View>
-                            {currentOffer.surge_multiplier > 1 && <View style={{ backgroundColor: '#fb923c', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>⚡ {currentOffer.surge_multiplier}x</Text></View>}
+                            {currentOffer.surge_multiplier > 1 && <View style={{ backgroundColor: '#fb923c', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>{currentOffer.surge_multiplier}x</Text></View>}
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <PaymentLogo method={currentOffer.payment_method} size={24} />
@@ -823,20 +761,16 @@ export default function App() {
                         </View>
                         <View style={{ height: 4, backgroundColor: '#1e293b', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}><View style={{ height: 4, backgroundColor: '#A3E635', width: `${offerSec * 10}%` }} /></View>
                         <ScrollView style={{ maxHeight: 90, marginBottom: 10 }}>
-                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>🟢 From: {currentOffer.pickup_address}</Text>
+                          <View style={styles.routeIconRow}><View style={styles.dotTeal} /><Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>{currentOffer.pickup_address}</Text></View>
                           {offerStops.map((st, idx) => (
-                            <Text key={idx} style={{ color: '#A3E635', fontSize: 12, marginTop: 2 }}>[{idx + 1}] Stop {idx + 1}: {st.address}</Text>
+                            <View key={idx} style={styles.routeIconRow}><View style={[styles.stopBadgeSmall, { backgroundColor: '#00D2B8' }]}><Text style={{ color: '#0F172A', fontSize: 9, fontWeight: '900' }}>{idx + 1}</Text></View><Text style={{ color: '#A3E635', fontSize: 12, flex: 1 }} numberOfLines={1}>{st.address}</Text></View>
                           ))}
-                          <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 2 }}>🏁 Drop: {currentOffer.drop_address}</Text>
+                          <View style={styles.routeIconRow}><View style={[styles.sqNavy, { backgroundColor: '#fff' }]} /><Text style={{ color: '#cbd5e1', fontSize: 13, flex: 1 }} numberOfLines={1}>{currentOffer.drop_address}</Text></View>
                         </ScrollView>
 
                         <View style={{ flexDirection: 'row', gap: 10 }}>
-                          <TouchableOpacity onPress={() => declineRide(currentOffer.id)} style={{ flex: 1, backgroundColor: '#334155', borderWidth: 1.5, borderColor: '#64748b', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
-                            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>{t.decline}</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => acceptRide(currentOffer.id)} style={{ flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 4 }}>
-                            <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>{t.acceptRide} ({offerSec}s)</Text>
-                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => declineRide(currentOffer.id)} style={{ flex: 1, backgroundColor: '#334155', borderWidth: 1.5, borderColor: '#64748b', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>{t.decline}</Text></TouchableOpacity>
+                          <TouchableOpacity onPress={() => acceptRide(currentOffer.id)} style={{ flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 4 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>{t.acceptRide} ({offerSec}s)</Text></TouchableOpacity>
                         </View>
                       </View>
                     )}
@@ -886,16 +820,14 @@ export default function App() {
         <ScrollView style={{ flex: 1, padding: 18, paddingTop: TOP_PAD }}>
           <Text style={[styles.h1, { color: themeTxt }]}>{t.inbox}</Text>
           <TouchableOpacity style={styles.inboxRow} onPress={() => setSsModal('SUPPORT')}>
-            <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15, color: '#00D2B8' }}>💬 Contact Zoddir Support</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Chat, send voice, files or call Admin</Text></View>
+            <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15, color: '#00D2B8' }}>Contact Zoddir Support</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Chat, send voice, files or call Admin</Text></View>
             <Ionicons name="chevron-forward" size={20} color="#00D2B8" />
           </TouchableOpacity>
           <TouchableOpacity style={styles.inboxRow} onPress={() => setMenuScreen('DOCUMENTS')}>
             <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 15 }}>{isVerified ? 'Account Verified' : t.docsPending}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{isVerified ? 'Ready for Zoddir rides' : t.uploadDocsHint}</Text></View>
             <Ionicons name={isVerified ? 'checkmark-circle' : 'alert-circle'} size={22} color={isVerified ? '#00D2B8' : '#f59e0b'} />
           </TouchableOpacity>
-          {txns.slice(0, 8).map((tx) => (
-            <View key={tx.id} style={styles.inboxRow}><View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 14 }}>{tx.description}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{tx.amount}৳ • Bal: {tx.balance_after}৳</Text></View></View>
-          ))}
+          {txns.slice(0, 8).map((tx) => <View key={tx.id} style={styles.inboxRow}><View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 14 }}>{tx.description}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{tx.amount}৳ • Bal: {tx.balance_after}৳</Text></View></View>)}
         </ScrollView>
       )}
 
@@ -909,7 +841,7 @@ export default function App() {
             { lbl: t.referEarn, fn: () => setMenuScreen('REFER') },
             { lbl: 'Safety Hub (999 & Audio)', fn: () => setSsModal('SAFETY') },
             { lbl: 'Contact Support', fn: () => setSsModal('SUPPORT') },
-            { lbl: 'Wallet & Payouts', fn: () => setMenuScreen('WALLET') },
+            { lbl: 'Wallet & Bangla QR Setup', fn: () => setMenuScreen('WALLET') },
             { lbl: t.account, fn: () => setMenuScreen('ACCOUNT') },
             { lbl: t.settings, fn: () => setMenuScreen('SETTINGS') }
           ].map((m) => (
@@ -936,20 +868,39 @@ export default function App() {
         })}
       </View>
 
+      {/* PIN MODAL */}
       <Modal visible={pinModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
             <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', textAlign: 'center' }}>{t.enterPinTitle}</Text>
             <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 4, marginBottom: 14 }}>{t.enterPinSub}</Text>
             <TextInput style={[styles.input, { textAlign: 'center', fontSize: 26, fontWeight: '900', letterSpacing: 10 }]} placeholder="••••" maxLength={4} keyboardType="number-pad" value={riderPinInput} onChangeText={setRiderPinInput} />
-            <TouchableOpacity style={styles.navyBtn} onPress={verifyPinAndStart} disabled={loading}>
-              {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.verifyStartBtn}</Text>}
-            </TouchableOpacity>
+            <TouchableOpacity style={styles.navyBtn} onPress={verifyPinAndStart} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.verifyStartBtn}</Text>}</TouchableOpacity>
             <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setPinModal(false)}><Text style={{ fontWeight: '700' }}>Cancel</Text></TouchableOpacity>
           </View>
         </View>
       </Modal>
 
+      {/* BANGLA QR PAYMENT CONFIRMATION MODAL FOR DRIVER */}
+      <Modal visible={!!pendingPayRide} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={styles.receiptCard}>
+            <View style={{ alignItems: 'center', gap: 8 }}>
+              <PaymentLogo method={pendingPayRide?.payment_method} size={52} />
+              <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', textAlign: 'center' }}>Confirm Digital Payment</Text>
+              <Text style={{ fontSize: 34, fontWeight: '900', color: '#00D2B8' }}>BDT {pendingPayRide?.final_fare}</Text>
+              <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center' }}>
+                Rider is scanning QR to pay ৳{pendingPayRide?.final_fare} via {pendingPayRide?.payment_method}. Tap below once received!
+              </Text>
+            </View>
+            <TouchableOpacity style={[styles.tealGoBtn, { marginTop: 18 }]} onPress={confirmDigitalPaymentReceived} disabled={loading}>
+              {loading ? <ActivityIndicator color="#0F172A" /> : <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>Confirm Payment Received</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* TRIP RECEIPT MODAL */}
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -980,11 +931,7 @@ export default function App() {
         recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip}
         onOpenSafety={() => setSsModal('SAFETY')} onOpenSupport={() => setSsModal('SUPPORT')}
       />
-      <SupportAndSafetyModal
-        visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)}
-        token={token} API={API} lang={lang}
-        recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri}
-      />
+      <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
     </View>
   );
 }
@@ -1005,7 +952,7 @@ const styles = StyleSheet.create({
   mapFloating: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 },
   earnBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, borderWidth: 1.5, borderColor: '#00D2B8', elevation: 6 },
   dueDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fb7185' },
-  peakFloating: { position: 'absolute', alignSelf: 'center', backgroundColor: '#A3E635', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, elevation: 6, zIndex: 10 },
+  peakFloating: { position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'center', backgroundColor: '#A3E635', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, elevation: 6, zIndex: 10 },
   homeSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, borderTopLeftRadius: 26, borderTopRightRadius: 26, elevation: 20 },
   tealGoBtn: { flexDirection: 'row', gap: 8, backgroundColor: '#00D2B8', paddingVertical: 15, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
   offlineBtn: { backgroundColor: '#ffe4e6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
@@ -1019,6 +966,10 @@ const styles = StyleSheet.create({
   liveTimerBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
   waitTimerBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: '#A3E635' },
   riderStrip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0' },
+  routeIconRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  dotTeal: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#00D2B8' },
+  sqNavy: { width: 9, height: 9, backgroundColor: '#0F172A' },
+  stopBadgeSmall: { width: 16, height: 16, borderRadius: 4, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
   h1: { fontSize: 30, fontWeight: '800', marginBottom: 10 },
   oppCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', padding: 18, borderRadius: 18, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
   earnStats: { marginTop: 10, borderTopWidth: 1, borderColor: '#f1f5f9' },
@@ -1032,5 +983,7 @@ const styles = StyleSheet.create({
   modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.7)', justifyContent: 'center', padding: 20 },
   receiptCard: { backgroundColor: '#fff', borderRadius: 24, padding: 20 },
   receiptBadge: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' },
-  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderColor: '#f1f5f9' }
+  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  customToast: { position: 'absolute', left: 18, right: 18, zIndex: 99, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#0F172A', padding: 12, borderRadius: 18, elevation: 12, borderWidth: 1.5, borderColor: '#00D2B8' },
+  toastIconCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' }
 });
