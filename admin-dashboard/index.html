@@ -34,7 +34,10 @@
     <div class="flex flex-wrap justify-between items-center gap-3 bg-slate-900 p-4 rounded-2xl border border-slate-800">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-[#0F172A] border border-[#00D2B8] flex items-center justify-center font-black text-xl text-[#00D2B8]">Z</div>
-        <div><h1 class="text-lg font-extrabold">Zoddir Control Center</h1><p class="text-[11px] text-[#A3E635]">● Live Operations & Polygon Geofence</p></div>
+        <div>
+          <h1 class="text-lg font-extrabold">Zoddir Control Center</h1>
+          <p class="text-[11px] text-[#A3E635]">● Live Operations & Polygon Geofence</p>
+        </div>
       </div>
       <div class="flex gap-2">
         <button onclick="loadDashboard()" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold">🔄 রিফ্রেশ</button>
@@ -57,12 +60,27 @@
       <button onclick="showTab('SURGE')" id="t_SURGE" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚡ Surge ও Peak</button>
       <button onclick="showTab('SUPPORT')" id="t_SUPPORT" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💬 Support চ্যাট</button>
       <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📅 Monthly</button>
-      <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚙️ ভাড়া ও প্রমো</button>
+      <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚙️ ভাড়া, প্রমো ও Quest</button>
       <button onclick="showTab('WITHDRAWS')" id="t_WITHDRAWS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💸 উইথড্র CSV</button>
       <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📄 সেটিংস ও বাংলা QR</button>
     </div>
 
-    <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs"></div>
+    <!-- RIDES TAB -->
+    <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <h2 class="font-extrabold text-[#00D2B8] text-sm">🗺️ লাইভ ও সাম্প্রতিক রাইডস</h2>
+        <div class="flex flex-wrap gap-2">
+          <select id="rideStatusFilter" onchange="renderRides()" class="p-2 rounded-xl bg-slate-800 border border-slate-700 font-bold">
+            <option value="">সব স্ট্যাটাস</option>
+            <option value="ACTIVE">চলমান (Searching/Accepted/Arrived/Started)</option>
+            <option value="COMPLETED">সম্পন্ন (Completed)</option>
+            <option value="CANCELLED">বাতিল (Cancelled)</option>
+          </select>
+          <input id="rideSearch" oninput="renderRides()" placeholder="রাইড ID, যাত্রী বা ড্রাইভার..." class="p-2 rounded-xl bg-slate-800 border border-slate-700 w-52" />
+        </div>
+      </div>
+      <div id="ridesList" class="space-y-2"></div>
+    </div>
 
     <!-- DRIVERS TAB -->
     <div id="sec_DRIVERS" class="tabSec hidden bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
@@ -79,13 +97,13 @@
     <!-- RIDERS TAB -->
     <div id="sec_RIDERS" class="tabSec hidden bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
       <div class="flex flex-wrap justify-between items-center gap-2">
-        <h2 class="font-extrabold text-[#00D2B8] text-sm">👥 যাত্রী তালিকা</h2>
+        <h2 class="font-extrabold text-[#00D2B8] text-sm">👥 যাত্রী তালিকা ও অ্যাকাউন্ট এডিট</h2>
         <div class="flex gap-2">
           <input id="rdSearch" oninput="renderRiders()" placeholder="নাম বা ফোন..." class="p-2 rounded-xl bg-slate-800 border border-slate-700 w-48" />
           <button onclick="exportRidersCSV()" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3.5 py-2 rounded-xl">📥 Riders CSV</button>
         </div>
       </div>
-      <div id="ridersList" class="grid md:grid-cols-2 gap-2"></div>
+      <div id="ridersList" class="grid md:grid-cols-2 gap-2.5"></div>
     </div>
 
     <!-- DISTRICTS & INTERACTIVE POLYGON GEOFENCE MAP -->
@@ -186,24 +204,71 @@
 
     <!-- RATES, PROMOS & QUESTS -->
     <div id="sec_RATES" class="tabSec hidden space-y-4">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800"><h2 class="font-extrabold text-[#00D2B8] mb-3">🚕 Local ভাড়া ও কমিশন</h2><div id="localRatesList" class="grid md:grid-cols-5 gap-3"></div></div>
-      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800"><h2 class="font-extrabold text-[#A3E635] mb-3">🛣️ Intercity ভাড়া ও কমিশন</h2><div id="icRatesList" class="grid md:grid-cols-4 gap-3"></div></div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+        <h2 class="font-extrabold text-[#00D2B8] mb-3">🚕 Local ভাড়া ও কমিশন</h2>
+        <div id="localRatesList" class="grid md:grid-cols-5 gap-3"></div>
+      </div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+        <h2 class="font-extrabold text-[#A3E635] mb-3">🛣️ Intercity ভাড়া ও কমিশন</h2>
+        <div id="icRatesList" class="grid md:grid-cols-4 gap-3"></div>
+      </div>
+
       <div class="grid md:grid-cols-2 gap-4">
+        <!-- PROMO CODES -->
         <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
-          <h2 class="font-extrabold text-[#00D2B8]">🎟️ জেলা ভিত্তিক প্রমো কোড (১ ইউজার ১ বার)</h2>
+          <h2 class="font-extrabold text-[#00D2B8] text-sm">🎟️ জেলা ভিত্তিক প্রমো কোড (১ ইউজার ১ বার)</h2>
           <select id="pDistrict" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold text-white"></select>
-          <input id="pCode" placeholder="কোড (ZODDIR50)" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
-          <div class="flex gap-2"><select id="pType" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm"><option value="FIXED">Fixed (৳)</option><option value="PERCENT">Percent (%)</option></select><input id="pVal" type="number" placeholder="ছাড়" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
+          <input id="pCode" placeholder="কোড (ZODDIR50)" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm uppercase" />
+          <div class="grid grid-cols-2 gap-2">
+            <select id="pType" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm">
+              <option value="FIXED">Fixed (৳)</option>
+              <option value="PERCENT">Percent (%)</option>
+            </select>
+            <input id="pVal" type="number" placeholder="ছাড়ের পরিমাণ" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+            <input id="pMaxDisc" type="number" placeholder="সর্বোচ্চ ছাড় ৳ (Max 100)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+            <input id="pLimit" type="number" placeholder="মোট ব্যবহার সীমা (1000)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+          </div>
           <button onclick="createPromo()" class="w-full bg-[#00D2B8] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">প্রমো চালু করুন</button>
-          <div id="promosList" class="space-y-1.5 text-xs"></div>
+          <div id="promosList" class="space-y-1.5 text-xs pt-1"></div>
         </div>
+
+        <!-- CUSTOM DRIVER QUESTS (WITH MIN FARE, DURATION & AUTO-REPEAT) -->
         <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
-          <h2 class="font-extrabold text-[#A3E635]">🏆 জেলা ভিত্তিক ড্রাইভার বোনাস (Quest)</h2>
+          <h2 class="font-extrabold text-[#A3E635] text-sm">🏆 কাস্টম ড্রাইভার বোনাস (Quest)</h2>
           <select id="qDistrict" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold text-white"></select>
-          <input id="qTitle" placeholder="টাইটেল" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
-          <div class="flex gap-2"><input id="qTrips" type="number" placeholder="ট্রিপ" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /><input id="qBonus" type="number" placeholder="বোনাস" class="flex-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" /></div>
+          <input id="qTitle" placeholder="টাইটেল (যেমন: দৈনিক ১০ ট্রিপ বোনাস)" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] text-slate-400">টার্গেট ট্রিপ সংখ্যা</label>
+              <input id="qTrips" type="number" placeholder="যেমন: 10" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400">বোনাস টাকা (৳)</label>
+              <input id="qBonus" type="number" placeholder="যেমন: 300" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-[#A3E635] font-bold" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400">সর্বনিম্ন ট্রিপ ভাড়া (৳)</label>
+              <input id="qMinFare" type="number" value="0" placeholder="যেমন: 100" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400">মেয়াদ (কত দিন চলবে)</label>
+              <input id="qDays" type="number" value="1" min="1" placeholder="যেমন: 1 বা 7" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400">শুরুর তারিখ ও সময় (ঐচ্ছিক)</label>
+              <input id="qStart" type="datetime-local" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400">শেষের তারিখ ও সময় (ঐচ্ছিক)</label>
+              <input id="qEnd" type="datetime-local" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200" />
+            </div>
+          </div>
+          <label class="flex items-center gap-2 bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="qAutoRepeat" class="w-4 h-4 accent-[#A3E635]" />
+            <span class="font-bold text-[#A3E635]">🔄 Auto-Repeat চালু করুন (মেয়াদ শেষ হলে অটোমেটিক নতুন সাইকেলে রিনিউ হবে)</span>
+          </label>
           <button onclick="createQuest()" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">অফার চালু করুন</button>
-          <div id="questsList" class="space-y-1.5 text-xs"></div>
+          <div id="questsList" class="space-y-2 text-xs pt-1"></div>
         </div>
       </div>
     </div>
@@ -275,11 +340,12 @@
 
       <div>
         <h2 class="font-extrabold text-[#A3E635] text-base mb-2">📄 গাড়ি অনুযায়ী ডকুমেন্ট লিস্ট</h2>
-        <div class="grid md:grid-cols-2 gap-3">
+        <div class="grid md:grid-cols-3 gap-3">
           <div><label class="text-slate-400">BIKE</label><input id="doc_BIKE" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
           <div><label class="text-slate-400">CNG</label><input id="doc_CNG" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
           <div><label class="text-slate-400">CAR</label><input id="doc_CAR" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
           <div><label class="text-slate-400">XL</label><input id="doc_XL" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
+          <div><label class="text-slate-400">TRUCK</label><input id="doc_TRUCK" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
         </div>
       </div>
 
@@ -301,6 +367,7 @@
     </div>
   </div>
 
+  <!-- IMAGE PREVIEW MODAL -->
   <div id="imgModal" class="hidden fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50" onclick="this.classList.add('hidden')">
     <div class="max-w-lg w-full bg-slate-900 p-3 rounded-2xl border border-slate-700 text-center">
       <p id="imgTitle" class="text-sm font-bold mb-2 text-[#00D2B8]"></p>
@@ -308,10 +375,90 @@
     </div>
   </div>
 
+  <!-- EDIT RIDER MODAL (PHONE, NAME & PASSWORD) -->
+  <div id="editRiderModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="max-w-md w-full bg-slate-900 p-5 rounded-3xl border border-slate-700 space-y-3 text-xs shadow-2xl">
+      <div class="flex justify-between items-center">
+        <h3 class="text-base font-extrabold text-[#00D2B8]">✏️ যাত্রীর তথ্য ও পাসওয়ার্ড এডিট</h3>
+        <button onclick="closeEditRider()" class="text-slate-400 hover:text-white text-lg font-bold">✕</button>
+      </div>
+      <input type="hidden" id="er_id" />
+      <div>
+        <label class="text-slate-400">যাত্রীর নাম</label>
+        <input id="er_name" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white" />
+      </div>
+      <div>
+        <label class="text-slate-400">মোবাইল নম্বর</label>
+        <input id="er_phone" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-[#A3E635] font-bold" />
+      </div>
+      <div>
+        <label class="text-slate-400">নতুন পাসওয়ার্ড (পরিবর্তন না করলে খালি রাখুন, কমপক্ষে ৪ অক্ষর)</label>
+        <input id="er_pass" type="text" placeholder="নতুন পাসওয়ার্ড লিখুন..." class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="saveEditedRider()" class="flex-1 bg-[#00D2B8] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">💾 সেভ করুন</button>
+        <button onclick="closeEditRider()" class="bg-slate-800 text-slate-300 font-bold px-4 py-2.5 rounded-xl text-sm">বাতিল</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDIT QUEST MODAL -->
+  <div id="editQuestModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="max-w-lg w-full bg-slate-900 p-5 rounded-3xl border border-slate-700 space-y-3 text-xs shadow-2xl">
+      <div class="flex justify-between items-center">
+        <h3 class="text-base font-extrabold text-[#A3E635]">✏️ ড্রাইভার Quest এডিট করুন</h3>
+        <button onclick="closeEditQuest()" class="text-slate-400 hover:text-white text-lg font-bold">✕</button>
+      </div>
+      <input type="hidden" id="eq_id" />
+      <div>
+        <label class="text-slate-400">জেলা</label>
+        <select id="eq_district" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold text-white"></select>
+      </div>
+      <div>
+        <label class="text-slate-400">টাইটেল</label>
+        <input id="eq_title" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-slate-400">টার্গেট ট্রিপ</label>
+          <input id="eq_trips" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+        </div>
+        <div>
+          <label class="text-slate-400">বোনাস ৳</label>
+          <input id="eq_bonus" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-[#A3E635] font-bold" />
+        </div>
+        <div>
+          <label class="text-slate-400">সর্বনিম্ন ট্রিপ ভাড়া ৳</label>
+          <input id="eq_min_fare" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+        </div>
+        <div>
+          <label class="text-slate-400">মেয়াদ (দিন)</label>
+          <input id="eq_days" type="number" min="1" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm" />
+        </div>
+        <div>
+          <label class="text-slate-400">শুরুর সময় (ঐচ্ছিক)</label>
+          <input id="eq_start" type="datetime-local" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700 text-xs" />
+        </div>
+        <div>
+          <label class="text-slate-400">শেষের সময় (ঐচ্ছিক)</label>
+          <input id="eq_end" type="datetime-local" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700 text-xs" />
+        </div>
+      </div>
+      <label class="flex items-center gap-2 bg-slate-800 p-2.5 rounded-xl border border-slate-700 cursor-pointer">
+        <input type="checkbox" id="eq_auto_repeat" class="w-4 h-4 accent-[#A3E635]" />
+        <span class="font-bold text-[#A3E635]">🔄 Auto-Repeat চালু রাখুন</span>
+      </label>
+      <div class="flex gap-2 pt-2">
+        <button onclick="saveEditedQuest()" class="flex-1 bg-[#A3E635] text-[#0F172A] font-extrabold py-2.5 rounded-xl text-sm">💾 আপডেট সেভ করুন</button>
+        <button onclick="closeEditQuest()" class="bg-slate-800 text-slate-300 font-bold px-4 py-2.5 rounded-xl text-sm">বাতিল</button>
+      </div>
+    </div>
+  </div>
+
 <script>
   const API = 'https://uber-bd-platform.onrender.com';
   let token = localStorage.getItem('admin_token') || '';
-  let allDistricts = [], allDrivers = [], allRiders = [], allWithdraws = [], allDuePayments = [];
+  let allDistricts = [], allDrivers = [], allRiders = [], allRides = [], allQuests = [], allWithdraws = [], allDuePayments = [];
   let bdMap = null, mapLayer = null, polyEditId = null, polyPoints = [], polyLayer = null;
   if (token) loadDashboard();
 
@@ -334,9 +481,39 @@
     link.download = filename; link.click();
   }
   function exportDriversCSV() { const rows = [['ID','Name','Phone','Vehicle','Model','Plate','Balance','Status','Verified']]; allDrivers.forEach(dr => rows.push([dr.user_id,dr.name,dr.phone,dr.vehicle_type,dr.vehicle_model||'',dr.plate_number||'',dr.wallet_balance||'0',dr.is_active?'ACTIVE':'SUSPENDED',dr.verification_status||'PENDING'])); downloadCSV(`Zoddir_Drivers.csv`, rows); }
-  function exportRidersCSV() { const rows = [['ID','Name','Phone','Total Rides','Status','Date']]; allRiders.forEach(rd => rows.push([rd.id,rd.name,rd.phone,rd.total_rides||0,rd.is_active?'ACTIVE':'SUSPENDED',rd.created_at||''])); downloadCSV(`Zoddir_Riders.csv`, rows); }
+  function exportRidersCSV() { const rows = [['ID','Name','Phone','Email','Total Rides','Status','Date']]; allRiders.forEach(rd => rows.push([rd.id,rd.name,rd.phone,rd.email||'',rd.total_rides||0,rd.is_active?'ACTIVE':'SUSPENDED',rd.created_at||''])); downloadCSV(`Zoddir_Riders.csv`, rows); }
   function exportDueCSV() { const f=val('due_from'), t=val('due_to'); const rows = [['ID','Driver','Phone','Amount','Method','TrxID','Status','Date']]; allDuePayments.filter(d=>(!f||d.created_at>=f)&&(!t||d.created_at<=t+'T23:59:59')).forEach(d=>rows.push([d.id,d.name,d.phone,d.amount,d.method,d.trx_id,d.status,d.created_at])); downloadCSV(`Zoddir_Due.csv`, rows); }
   function exportWithdrawCSV() { const f=val('wd_from'), t=val('wd_to'); const rows = [['ID','Driver','Phone','Amount','Method','Account','Status','TrxID','Date']]; allWithdraws.filter(w=>(!f||w.created_at>=f)&&(!t||w.created_at<=t+'T23:59:59')).forEach(w=>rows.push([w.id,w.name,w.phone,w.amount,w.method,w.account_number,w.status,w.trx_id||'',w.created_at])); downloadCSV(`Zoddir_Withdraws.csv`, rows); }
+
+  function renderRides() {
+    const sf = document.getElementById('rideStatusFilter')?.value || '';
+    const q = (document.getElementById('rideSearch')?.value || '').trim().toLowerCase();
+    const list = allRides.filter(r => {
+      if (sf === 'ACTIVE' && !['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)) return false;
+      if (sf === 'COMPLETED' && r.status !== 'COMPLETED') return false;
+      if (sf === 'CANCELLED' && r.status !== 'CANCELLED') return false;
+      if (!q) return true;
+      return String(r.id).includes(q) || (r.rider_name||'').toLowerCase().includes(q) || (r.driver_name||'').toLowerCase().includes(q) || (r.pickup_address||'').toLowerCase().includes(q) || (r.drop_address||'').toLowerCase().includes(q);
+    });
+    document.getElementById('ridesList').innerHTML = list.map(r => `
+      <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-extrabold text-sm text-white">#${r.id} [${r.ride_scope||'LOCAL'} • ${r.vehicle_type}]</span>
+            <span class="px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8] font-bold">${r.status}</span>
+            ${Number(r.surge_multiplier)>1 ? `<span class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 font-bold">⚡ ${r.surge_multiplier}x</span>` : ''}
+            ${Number(r.waiting_charge)>0 ? `<span class="px-2 py-0.5 rounded bg-orange-950 text-orange-400 font-bold">Wait: +৳${r.waiting_charge} (${r.waiting_minutes||0}m)</span>` : ''}
+          </div>
+          <div class="text-slate-300">যাত্রী: <b>${r.rider_name||'-'}</b> • ড্রাইভার: <b>${r.driver_name||'-'}</b></div>
+          <div class="text-slate-400">${r.pickup_address} → ${r.drop_address}</div>
+        </div>
+        <div class="text-right">
+          <div class="font-extrabold text-[#A3E635] text-base">৳${Number(r.final_fare)>0?r.final_fare:r.estimated_fare} (${r.payment_method})</div>
+          <div class="text-slate-400">${r.actual_distance_km||0} km • ${r.actual_duration_min||0} min • ${r.payment_status}</div>
+          ${['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)?`<button onclick="forceCancel(${r.id})" class="mt-1.5 bg-rose-600 text-white px-3 py-1 rounded-lg font-bold">Force Cancel</button>`:''}
+        </div>
+      </div>`).join('') || '<p class="text-slate-500">কোনো রাইড পাওয়া যায়নি</p>';
+  }
 
   function renderDrivers() {
     const q = (document.getElementById('drSearch')?.value || '').trim().toLowerCase();
@@ -350,8 +527,53 @@
 
   function renderRiders() {
     const q = (document.getElementById('rdSearch')?.value || '').trim().toLowerCase();
-    const list = allRiders.filter(rd => !q || rd.name.toLowerCase().includes(q) || rd.phone.includes(q));
-    document.getElementById('ridersList').innerHTML = list.map(rd => `<div class="bg-slate-800/80 p-3 rounded-xl flex justify-between items-center text-xs border border-slate-700"><div><span class="font-extrabold text-white">${rd.name}</span> (${rd.phone})<div class="text-slate-400">রাইড: ${rd.total_rides||0} • <b class="${rd.is_active?'text-[#A3E635]':'text-rose-400'}">${rd.is_active?'Active':'Suspended'}</b></div></div><div class="flex gap-2"><button onclick="toggleUserActive(${rd.id}, ${!rd.is_active})" class="${rd.is_active?'bg-rose-600 text-white':'bg-[#00D2B8] text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${rd.is_active?'Suspend':'Active'}</button><button onclick="deleteUserPermanently(${rd.id}, '${rd.name}')" class="bg-red-950 text-red-400 border border-red-800 font-extrabold px-2.5 py-1.5 rounded-lg">🗑️</button></div></div>`).join('') || '<p class="text-slate-500">যাত্রী নেই</p>';
+    const list = allRiders.filter(rd => !q || rd.name.toLowerCase().includes(q) || rd.phone.includes(q) || (rd.email||'').toLowerCase().includes(q));
+    document.getElementById('ridersList').innerHTML = list.map(rd => `
+      <div class="bg-slate-800/80 p-3.5 rounded-xl flex flex-wrap justify-between items-center gap-2 text-xs border border-slate-700">
+        <div>
+          <div class="font-extrabold text-white text-sm">${rd.name} <span class="text-[#00D2B8]">(${rd.phone})</span></div>
+          <div class="text-slate-400 mt-0.5">${rd.email ? rd.email + ' • ' : ''}রাইড: ${rd.total_rides||0} • <b class="${rd.is_active?'text-[#A3E635]':'text-rose-400'}">${rd.is_active?'Active':'Suspended'}</b></div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button onclick="openEditRider(${rd.id})" class="bg-sky-500/20 text-sky-300 border border-sky-500/40 font-extrabold px-3 py-1.5 rounded-lg">✏️ Edit</button>
+          <button onclick="toggleUserActive(${rd.id}, ${!rd.is_active})" class="${rd.is_active?'bg-rose-600 text-white':'bg-[#00D2B8] text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${rd.is_active?'Suspend':'Active'}</button>
+          <button onclick="deleteUserPermanently(${rd.id}, '${rd.name.replace(/'/g, "\\'")}')" class="bg-red-950 text-red-400 border border-red-800 font-extrabold px-2.5 py-1.5 rounded-lg">🗑️</button>
+        </div>
+      </div>`).join('') || '<p class="text-slate-500">যাত্রী নেই</p>';
+  }
+
+  function openEditRider(id) {
+    const rd = allRiders.find(r => r.id === id);
+    if (!rd) return;
+    document.getElementById('er_id').value = rd.id;
+    document.getElementById('er_name').value = rd.name || '';
+    document.getElementById('er_phone').value = rd.phone || '';
+    document.getElementById('er_pass').value = '';
+    document.getElementById('editRiderModal').classList.remove('hidden');
+  }
+  function closeEditRider() {
+    document.getElementById('editRiderModal').classList.add('hidden');
+  }
+  async function saveEditedRider() {
+    const id = val('er_id');
+    const name = val('er_name');
+    const phone = val('er_phone');
+    const new_password = val('er_pass');
+    if (!name || !phone) return alert('নাম ও মোবাইল নম্বর দিন!');
+    if (new_password && new_password.length < 4) return alert('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!');
+    const payload = { name, phone };
+    if (new_password) payload.new_password = new_password;
+
+    const res = await fetch(`${API}/api/admin/riders/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    const d = await res.json();
+    if (!res.ok) return alert(d.error || 'আপডেট ব্যর্থ হয়েছে!');
+    closeEditRider();
+    await loadDashboard();
+    alert('যাত্রীর তথ্য সফলভাবে আপডেট হয়েছে! ✅');
   }
 
   async function deleteUserPermanently(id, name) { if (!confirm(`"${name}"-কে পার্মানেন্ট ডিলিট করবেন?`)) return; await fetch(`${API}/api/admin/users/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
@@ -456,6 +678,7 @@
     const distOpts = `<option value="ALL">সব জেলা (ALL Bangladesh)</option>` + allDistricts.map(d => `<option value="${d.name_en}">${d.name_en} (${d.name_bn})</option>`).join('');
     if (document.getElementById('pDistrict')) document.getElementById('pDistrict').innerHTML = distOpts;
     if (document.getElementById('qDistrict')) document.getElementById('qDistrict').innerHTML = distOpts;
+    if (document.getElementById('eq_district')) document.getElementById('eq_district').innerHTML = distOpts;
 
     document.getElementById('districtsList').innerHTML = list.map(d => {
       const hasPoly = Array.isArray(d.polygon_json) && d.polygon_json.length >= 3;
@@ -525,6 +748,84 @@
   function sendAdminFile(id, input) { const f = input.files[0]; if (!f) return; const r = new FileReader(); r.onload = async () => { await fetch(`${API}/api/admin/support/${id}/reply`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ msg_type: 'IMAGE', content: f.name, file_data: r.result, file_name: f.name }) }); loadSupport(); }; r.readAsDataURL(f); }
   async function solveTicket(id) { await fetch(`${API}/api/admin/support/${id}/solve`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadSupport(); }
 
+  function toLocalInputVal(iso) {
+    if (!iso) return '';
+    const dt = new Date(iso);
+    if (isNaN(dt.getTime())) return '';
+    const offset = dt.getTimezoneOffset() * 60000;
+    return new Date(dt.getTime() - offset).toISOString().slice(0, 16);
+  }
+
+  function renderQuests() {
+    document.getElementById('questsList').innerHTML = allQuests.map(q => {
+      const endTxt = q.end_time ? new Date(q.end_time).toLocaleString('bn-BD', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      return `
+      <div class="bg-slate-800 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <b class="text-white text-sm">${q.title}</b>
+            <span class="px-2 py-0.5 rounded bg-[#A3E635]/20 text-[#A3E635] font-extrabold">৳${q.bonus_amount}</span>
+            <span class="px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8] font-bold">📍 ${q.district_name||'ALL'}</span>
+            ${q.auto_repeat ? `<span class="px-2 py-0.5 rounded bg-purple-900/70 text-purple-300 font-bold">🔄 Auto-Repeat (Cycle #${q.cycle_number||1})</span>` : ''}
+          </div>
+          <div class="text-slate-400">
+            টার্গেট: <b class="text-slate-200">${q.target_trips} ট্রিপ</b> • সর্বনিম্ন ভাড়া: <b class="text-slate-200">৳${q.min_trip_fare||0}</b> • মেয়াদ: <b class="text-slate-200">${q.duration_days||1} দিন</b> ${endTxt ? `(শেষ: ${endTxt})` : ''}
+          </div>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="openEditQuest(${q.id})" class="bg-sky-500/20 text-sky-300 border border-sky-500/40 px-2.5 py-1 rounded-lg font-bold">✏️ Edit</button>
+          <button onclick="toggleQuest(${q.id})" class="px-2.5 py-1 rounded-lg font-bold ${q.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${q.is_active?'ON':'OFF'}</button>
+          <button onclick="delQuest(${q.id})" class="bg-rose-600 px-2.5 py-1 rounded-lg font-bold text-white">🗑️</button>
+        </div>
+      </div>`;
+    }).join('') || '<p class="text-slate-500">কোনো Quest নেই</p>';
+  }
+
+  function openEditQuest(id) {
+    const q = allQuests.find(x => x.id === id);
+    if (!q) return;
+    document.getElementById('eq_id').value = q.id;
+    document.getElementById('eq_district').value = q.district_name || 'ALL';
+    document.getElementById('eq_title').value = q.title || '';
+    document.getElementById('eq_trips').value = q.target_trips || 1;
+    document.getElementById('eq_bonus').value = q.bonus_amount || 0;
+    document.getElementById('eq_min_fare').value = q.min_trip_fare || 0;
+    document.getElementById('eq_days').value = q.duration_days || 1;
+    document.getElementById('eq_start').value = toLocalInputVal(q.start_time);
+    document.getElementById('eq_end').value = toLocalInputVal(q.end_time);
+    document.getElementById('eq_auto_repeat').checked = Boolean(q.auto_repeat);
+    document.getElementById('editQuestModal').classList.remove('hidden');
+  }
+  function closeEditQuest() {
+    document.getElementById('editQuestModal').classList.add('hidden');
+  }
+  async function saveEditedQuest() {
+    const id = val('eq_id');
+    const title = val('eq_title');
+    const target_trips = Number(val('eq_trips'));
+    const bonus_amount = Number(val('eq_bonus'));
+    const min_trip_fare = Number(val('eq_min_fare') || 0);
+    const duration_days = Math.max(1, Number(val('eq_days') || 1));
+    const auto_repeat = document.getElementById('eq_auto_repeat').checked;
+    const district_name = document.getElementById('eq_district').value;
+    const stRaw = val('eq_start'), etRaw = val('eq_end');
+
+    if (!title || !target_trips || !bonus_amount) return alert('টাইটেল, ট্রিপ সংখ্যা ও বোনাস দিন!');
+    const payload = { title, target_trips, bonus_amount, min_trip_fare, duration_days, auto_repeat, district_name };
+    if (stRaw) payload.start_time = new Date(stRaw).toISOString();
+    if (etRaw) payload.end_time = new Date(etRaw).toISOString();
+
+    const res = await fetch(`${API}/api/admin/quests/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return alert('Quest আপডেট ব্যর্থ হয়েছে!');
+    closeEditQuest();
+    await loadDashboard();
+    alert('Quest আপডেট হয়েছে! ✅');
+  }
+
   async function loadDashboard() {
     document.getElementById('authBox').classList.add('hidden');
     document.getElementById('dashBox').classList.remove('hidden');
@@ -532,9 +833,10 @@
     if (res.status === 401 || res.status === 403) return logout();
     const d = await res.json();
     allDistricts = d.districts || []; allDrivers = d.drivers || []; allRiders = d.riders || [];
+    allRides = d.rides || []; allQuests = d.quests || [];
     allWithdraws = d.withdraws || []; allDuePayments = d.duePayments || [];
 
-    renderDistricts(); renderDrivers(); renderRiders();
+    renderDistricts(); renderDrivers(); renderRiders(); renderRides(); renderQuests();
 
     document.getElementById('sRides').innerText = d.stats.total_rides;
     document.getElementById('sActive').innerText = d.stats.active_rides || 0;
@@ -562,7 +864,7 @@
     document.getElementById('ref_xl_b').value=xlCfg.bonus; document.getElementById('ref_xl_t').value=xlCfg.target_trips; document.getElementById('ref_xl_d').value=xlCfg.days_limit;
 
     const rDocs = s.required_docs || {};
-    ['BIKE', 'CNG', 'CAR', 'XL'].forEach(t => { document.getElementById(`doc_${t}`).value = (rDocs[t] || []).join(', '); });
+    ['BIKE', 'CNG', 'CAR', 'XL', 'TRUCK'].forEach(t => { document.getElementById(`doc_${t}`).value = (rDocs[t] || []).join(', '); });
     document.getElementById('set_view_rad').value = s.driver_view_radius_km || '5';
     document.getElementById('set_disp_rad').value = s.dispatch_radius_km || '5';
     document.getElementById('set_bkash_m').value = s.bkash_merchant || ''; document.getElementById('set_bkash_l').value = s.bkash_pay_link || ''; document.getElementById('set_bkash_q').value = s.bkash_qr_url || '';
@@ -572,15 +874,13 @@
     document.getElementById('peakList').innerHTML = (d.peakHours || []).map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><span><b>${p.title}</b> • ${p.start_time}-${p.end_time} • <b class="text-[#A3E635]">${p.multiplier}x</b></span><div class="flex gap-2"><button onclick="togglePeak(${p.id})" class="px-2.5 py-1 rounded font-bold ${p.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPeak(${p.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
     document.getElementById('surgeList').innerHTML = (d.surgeZones || []).map(z => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${z.name}</b> • ${z.radius_1_km}km (${z.mult_1}x) | ${z.radius_2_km}km (${z.mult_2}x)</div><div class="flex gap-2"><button onclick="toggleSurge(${z.id})" class="px-2.5 py-1 rounded font-bold ${z.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${z.is_active?'ON':'OFF'}</button><button onclick="delSurge(${z.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
 
-    document.getElementById('sec_RIDES').innerHTML = (d.rides || []).map(r => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2"><div class="space-y-1"><div class="flex items-center gap-1.5"><span class="font-extrabold text-sm text-white">#${r.id} [${r.ride_scope||'LOCAL'} • ${r.vehicle_type}]</span><span class="px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8] font-bold">${r.status}</span>${r.waiting_charge>0?`<span class="px-2 py-0.5 rounded bg-orange-950 text-orange-400 font-bold">Wait: +৳${r.waiting_charge}</span>`:''}</div><div class="text-slate-300">যাত্রী: <b>${r.rider_name||'-'}</b> • ড্রাইভার: <b>${r.driver_name||'-'}</b></div><div class="text-slate-400">${r.pickup_address} → ${r.drop_address}</div></div><div class="text-right"><div class="font-extrabold text-[#A3E635] text-base">৳${Number(r.final_fare)>0?r.final_fare:r.estimated_fare} (${r.payment_method})</div><div class="text-slate-400">${r.actual_distance_km||0} km • ${r.payment_status}</div>${['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)?`<button onclick="forceCancel(${r.id})" class="mt-1.5 bg-rose-600 text-white px-3 py-1 rounded-lg font-bold">Force Cancel</button>`:''}</div></div>`).join('') || 'নেই';
     document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 space-y-1.5"><div class="flex justify-between"><span class="font-extrabold text-sm text-[#00D2B8]">${m.vehicle_type} • ${m.brand_model}</span><span class="px-2 py-0.5 rounded font-bold bg-slate-700 text-[#A3E635]">${m.status}</span></div><div>কাস্টমার: <b>${m.user_name||'-'}</b> • 📞 ${m.phone} • ৳${m.offered_budget}</div><div class="flex gap-2 pt-1"><button onclick="setMonthlyStatus(${m.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Confirm</button><button onclick="setMonthlyStatus(${m.id},'CANCELLED')" class="bg-rose-600 text-white font-bold px-3 py-1 rounded-lg">❌ Cancel</button></div></div>`).join('') || 'নেই';
 
     const rateBox = (r) => `<div class="bg-slate-800 p-3 rounded-xl space-y-2 text-xs"><div class="font-extrabold text-[#00D2B8] text-sm">${r.vehicle_type}</div><div>Base: <input id="b_${r.vehicle_type}" value="${r.base_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>KM: <input id="k_${r.vehicle_type}" value="${r.per_km_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Min: <input id="m_${r.vehicle_type}" value="${r.per_min_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>MinF: <input id="mf_${r.vehicle_type}" value="${r.min_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Comm%: <input id="c_${r.vehicle_type}" value="${r.commission_percent}" class="w-16 bg-slate-900 p-1 rounded" /></div><button onclick="updateRate('${r.vehicle_type}')" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-1.5 rounded-lg">আপডেট</button></div>`;
     document.getElementById('localRatesList').innerHTML = d.rates.filter(r => !r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
     document.getElementById('icRatesList').innerHTML = d.rates.filter(r => r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
 
-    document.getElementById('promosList').innerHTML = d.promos.map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b>${p.code}</b> (${p.discount_value}) • <span class="text-[#00D2B8] font-bold">📍 ${p.district_name||'ALL'}</span></div><div class="flex gap-2"><button onclick="togglePromo(${p.id})" class="px-2 py-0.5 rounded font-bold ${p.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPromo(${p.id})" class="bg-rose-600 px-2 py-0.5 rounded font-bold text-white">🗑️</button></div></div>`).join('') || 'নেই';
-    document.getElementById('questsList').innerHTML = d.quests.map(q => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b>${q.title}</b> (৳${q.bonus_amount}) • <span class="text-[#A3E635] font-bold">📍 ${q.district_name||'ALL'}</span></div><div class="flex gap-2"><button onclick="toggleQuest(${q.id})" class="px-2 py-0.5 rounded font-bold ${q.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${q.is_active?'ON':'OFF'}</button><button onclick="delQuest(${q.id})" class="bg-rose-600 px-2 py-0.5 rounded font-bold text-white">🗑️</button></div></div>`).join('') || 'নেই';
+    document.getElementById('promosList').innerHTML = d.promos.map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b>${p.code}</b> (${p.discount_type === 'PERCENT' ? p.discount_value + '%' : '৳' + p.discount_value}, Max: ৳${p.max_discount||100}, Used: ${p.used_count||0}/${p.usage_limit||1000}) • <span class="text-[#00D2B8] font-bold">📍 ${p.district_name||'ALL'}</span></div><div class="flex gap-2"><button onclick="togglePromo(${p.id})" class="px-2 py-0.5 rounded font-bold ${p.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPromo(${p.id})" class="bg-rose-600 px-2 py-0.5 rounded font-bold text-white">🗑️</button></div></div>`).join('') || 'নেই';
     document.getElementById('dueList').innerHTML = allDuePayments.map(dp => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${dp.name}</b> • <b class="text-[#00D2B8]">৳${dp.amount}</b> via ${dp.method} (${dp.trx_id})</div>${dp.status==='PENDING'?`<button onclick="approveDue(${dp.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Approve</button>`:dp.status}</div>`).join('') || 'নেই';
     document.getElementById('withdrawList').innerHTML = allWithdraws.map(w => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${w.name}</b> — <b class="text-[#A3E635]">৳${w.amount}</b> via ${w.method} (${w.account_number})</div><div>${w.status==='PENDING'?`<button onclick="approveWithdraw(${w.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg mr-1">✅</button><button onclick="rejectWithdraw(${w.id})" class="bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">❌</button>`:w.status}</div></div>`).join('') || 'নেই';
   }
@@ -594,7 +894,13 @@
   async function toggleClass(id, field) { await fetch(`${API}/api/admin/drivers/${id}/toggle-class`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ field }) }); loadDashboard(); }
 
   async function saveSettings() {
-    const required_docs_json = { BIKE: val('doc_BIKE').split(',').map(s=>s.trim()).filter(Boolean), CNG: val('doc_CNG').split(',').map(s=>s.trim()).filter(Boolean), CAR: val('doc_CAR').split(',').map(s=>s.trim()).filter(Boolean), XL: val('doc_XL').split(',').map(s=>s.trim()).filter(Boolean) };
+    const required_docs_json = {
+      BIKE: val('doc_BIKE').split(',').map(s=>s.trim()).filter(Boolean),
+      CNG: val('doc_CNG').split(',').map(s=>s.trim()).filter(Boolean),
+      CAR: val('doc_CAR').split(',').map(s=>s.trim()).filter(Boolean),
+      XL: val('doc_XL').split(',').map(s=>s.trim()).filter(Boolean),
+      TRUCK: val('doc_TRUCK').split(',').map(s=>s.trim()).filter(Boolean)
+    };
     const referrals_config_json = {
       BIKE: { bonus: Number(val('ref_b_b')), target_trips: Number(val('ref_b_t')), days_limit: Number(val('ref_b_d')) },
       CNG: { bonus: Number(val('ref_c_b')), target_trips: Number(val('ref_c_t')), days_limit: Number(val('ref_c_d')) },
@@ -622,12 +928,67 @@
   async function toggleUserActive(id, is_active) { await fetch(`${API}/api/admin/users/${id}/toggle-active`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ is_active }) }); loadDashboard(); }
   async function forceCancel(id) { await fetch(`${API}/api/admin/rides/${id}/force-cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function updateRate(t) { await fetch(`${API}/api/admin/rates/${t}`, { method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ base_fare: val(`b_${t}`), per_km_rate: val(`k_${t}`), per_min_rate: val(`m_${t}`), min_fare: val(`mf_${t}`), commission_percent: val(`c_${t}`) }) }); alert('আপডেট!'); }
-  async function createPromo() { await fetch(`${API}/api/admin/promos`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ code: val('pCode'), discount_type: val('pType'), discount_value: val('pVal'), district_name: document.getElementById('pDistrict').value }) }); loadDashboard(); }
+
+  async function createPromo() {
+    const code = val('pCode'), discount_value = val('pVal');
+    if (!code || !discount_value) return alert('প্রমো কোড ও ছাড়ের পরিমাণ দিন!');
+    await fetch(`${API}/api/admin/promos`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+      body: JSON.stringify({
+        code,
+        discount_type: val('pType'),
+        discount_value,
+        max_discount: Number(val('pMaxDisc') || 100),
+        usage_limit: Number(val('pLimit') || 1000),
+        district_name: document.getElementById('pDistrict').value
+      })
+    });
+    document.getElementById('pCode').value = '';
+    document.getElementById('pVal').value = '';
+    loadDashboard();
+  }
   async function delPromo(id) { await fetch(`${API}/api/admin/promos/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function togglePromo(id) { await fetch(`${API}/api/admin/promos/${id}/toggle`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
-  async function createQuest() { await fetch(`${API}/api/admin/quests`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ title: val('qTitle'), target_trips: val('qTrips'), bonus_amount: val('qBonus'), district_name: document.getElementById('qDistrict').value, start_time: new Date(), end_time: new Date(Date.now() + 7 * 86400000) }) }); loadDashboard(); }
+
+  async function createQuest() {
+    const title = val('qTitle');
+    const target_trips = Number(val('qTrips'));
+    const bonus_amount = Number(val('qBonus'));
+    const min_trip_fare = Number(val('qMinFare') || 0);
+    const duration_days = Math.max(1, Number(val('qDays') || 1));
+    const auto_repeat = document.getElementById('qAutoRepeat').checked;
+    const district_name = document.getElementById('qDistrict').value;
+    const stRaw = val('qStart'), etRaw = val('qEnd');
+
+    if (!title || !target_trips || !bonus_amount) return alert('টাইটেল, টার্গেট ট্রিপ ও বোনাস টাকা দিন!');
+
+    const start_time = stRaw ? new Date(stRaw).toISOString() : new Date().toISOString();
+    const end_time = etRaw ? new Date(etRaw).toISOString() : new Date(Date.now() + duration_days * 86400000).toISOString();
+
+    await fetch(`${API}/api/admin/quests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+      body: JSON.stringify({
+        title,
+        target_trips,
+        bonus_amount,
+        min_trip_fare,
+        duration_days,
+        auto_repeat,
+        start_time,
+        end_time,
+        district_name
+      })
+    });
+    document.getElementById('qTitle').value = '';
+    document.getElementById('qTrips').value = '';
+    document.getElementById('qBonus').value = '';
+    loadDashboard();
+  }
   async function delQuest(id) { await fetch(`${API}/api/admin/quests/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function toggleQuest(id) { await fetch(`${API}/api/admin/quests/${id}/toggle`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
+
   async function approveWithdraw(id) { const trx_id = prompt('TrxID:'); if (!trx_id) return; await fetch(`${API}/api/admin/withdraws/${id}/approve`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ trx_id }) }); loadDashboard(); }
   async function rejectWithdraw(id) { if (!confirm('রিফান্ড?')) return; await fetch(`${API}/api/admin/withdraws/${id}/reject`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
 </script>

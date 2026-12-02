@@ -14,6 +14,7 @@ import LeafletMap from './LeafletMap';
 import AccountModal from './AccountModal';
 import ServicesModal from './ServicesModal';
 import SupportAndSafetyModal from './SupportAndSafetyModal';
+import SplashScreen from './SplashScreen';
 import ZoddirLogo from './ZoddirLogo';
 import { PaymentLogo } from './BrandIcons';
 import { STRINGS } from './i18n';
@@ -58,6 +59,7 @@ function ProgressBar() {
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [lang, setLang] = useState('en');
   const t = STRINGS[lang];
   const bn = lang === 'bn';
@@ -990,6 +992,7 @@ export default function App() {
 
   const fb = completedReceipt?.meta_json?.fare_breakdown || {};
 
+  if (showSplash) return <SplashScreen onFinish={() => setShowSplash(false)} isDriver={false} />;
   return (
     <View style={[styles.fullWhite, { paddingTop: TOP_PAD }]}>
       <StatusBar barStyle="dark-content" />

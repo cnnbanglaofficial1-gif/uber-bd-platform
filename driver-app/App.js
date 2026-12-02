@@ -14,6 +14,7 @@ import { io } from 'socket.io-client';
 import DriverMap from './DriverMap';
 import DriverMenus from './DriverMenus';
 import SupportAndSafetyModal from './SupportAndSafetyModal';
+import SplashScreen from './SplashScreen';
 import ZoddirLogo from './ZoddirLogo';
 import { PaymentLogo } from './BrandIcons';
 import { STRINGS } from './i18n';
@@ -85,6 +86,7 @@ function OnlineScanner({ title, sub }) {
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [lang, setLang] = useState('en');
   const t = STRINGS[lang];
   const bn = lang === 'bn';
@@ -200,7 +202,7 @@ export default function App() {
       const rId = resp?.notification?.request?.content?.data?.rideId;
       if (resp?.actionIdentifier === 'ACCEPT_NOW' && rId && token) acceptRide(rId);
     });
-    return () => { sub.remove(); stopRingtone(); };
+  return () => { sub.remove(); stopRingtone(); };
   }, [token]);
 
   useEffect(() => {
@@ -582,6 +584,7 @@ export default function App() {
   const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
   const fb = tripReceipt?.meta_json?.fare_breakdown || {};
 
+  if (showSplash) return <SplashScreen onFinish={() => setShowSplash(false)} isDriver={true} />;
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
       <StatusBar barStyle={nightMode ? 'light-content' : 'dark-content'} />
