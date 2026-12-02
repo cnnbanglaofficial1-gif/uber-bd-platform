@@ -5,6 +5,8 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
+import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import axios from 'axios';
 import { io } from 'socket.io-client';
@@ -233,7 +235,7 @@ export default function App() {
     } else setSearchElapsed(0);
   }, [activeRide?.status, activeRide?.created_at]);
 
-  // ড্রাইভার Bangla QR কনফার্ম করল কিনা পোলিং (যদি পপ-আপ PENDING থাকে)
+  // পেমেন্ট ড্রাইভার কনফার্ম করল কিনা চেক
   useEffect(() => {
     if (!completedReceipt || completedReceipt.payment_status === 'PAID' || !token) return;
     const iv = setInterval(async () => {
@@ -486,7 +488,7 @@ export default function App() {
   };
 
   const confirmAndRequestRide = async () => {
-    if (activeRide) { setStage('ACTIVE'); return Alert.alert('Active Ride', 'You already have an active ride.'); }
+    if (activeRide) { setStage('ACTIVE'); return Alert.alert('Active Ride', 'You already have an active ride in progress.'); }
     const finalPickup = centerTemp || pickup;
     const chosen = estimates.find((e) => e.vehicle_type === selectedVehicle);
     const validStops = stops.filter((s) => s.lat && s.lng);
@@ -533,6 +535,43 @@ export default function App() {
       } catch {}
     }
     setCompletedReceipt(null); resetToHome();
+  };
+
+  // BANGLA QR IMAGE SOURCE & DOWNLOAD HANDLER
+  const qrSrc = completedReceipt?.driver_qr || pubSettings.bangla_qr_url || (completedReceipt?.payment_method === 'BKASH' ? pubSettings.bkash_qr_url : pubSettings.nagad_qr_url);
+  const payLink = completedReceipt?.payment_method === 'BKASH' ? pubSettings.bkash_pay_link : pubSettings.nagad_pay_link;
+
+  const handleDownloadOrShareQr = async () => {
+    if (!qrSrc) return;
+    try {
+      if (qrSrc.startsWith('http')) {
+        const resp = await fetch(qrSrc);
+        const blob = await resp.blob();
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          try {
+            const b64 = reader.result.split(',')[1];
+            const file = new File(Paths.cache, `zoddir_bangla_qr_${Date.now()}.jpg`);
+            file.create({ overwrite: true });
+            file.write(b64);
+            if (await Sharing.isAvailableAsync()) {
+              await Sharing.shareAsync(file.uri, { dialogTitle: 'Save Bangla QR' });
+            } else {
+              Alert.alert('Downloaded', 'Bangla QR image saved to cache.');
+            }
+          } catch { Linking.openURL(qrSrc); }
+        };
+        reader.readAsDataURL(blob);
+      } else if (qrSrc.startsWith('data:')) {
+        const b64 = qrSrc.split(',')[1];
+        const file = new File(Paths.cache, `zoddir_bangla_qr_${Date.now()}.jpg`);
+        file.create({ overwrite: true });
+        file.write(b64);
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(file.uri, { dialogTitle: 'Save Bangla QR' });
+        }
+      }
+    } catch { if (qrSrc.startsWith('http')) Linking.openURL(qrSrc); }
   };
 
   if (!user) {
@@ -670,22 +709,6 @@ export default function App() {
               <Text style={{ fontSize: 12, color: '#00D2B8', fontWeight: '800' }}>{calcKm(pickup.lat, pickup.lng, item.lat, item.lng)} km</Text>
             </TouchableOpacity>
           ))}
-          {!searchingPlaces && searchResults.length === 0 && (
-            <>
-              <Text style={{ fontWeight: '700', color: '#64748b', fontSize: 12, marginVertical: 8 }}>{t.quickSelect}</Text>
-              {[
-                { t: 'Mirpur 10 Metro Station', lat: 23.8069, lng: 90.3687 },
-                { t: 'Hazrat Shahjalal Airport', lat: 23.8433, lng: 90.3978 },
-                { t: 'Narayanganj Chashara (Intercity)', lat: 23.6238, lng: 90.5000 },
-                { t: 'Gazipur Chowrasta (Intercity)', lat: 23.9905, lng: 90.3820 }
-              ].map((q) => (
-                <TouchableOpacity key={q.t} style={styles.placeRow} onPress={() => applySelectedLocation({ lat: q.lat, lng: q.lng }, q.t)}>
-                  <View style={styles.placeIcon}><Ionicons name="time" size={18} color="#0F172A" /></View>
-                  <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 15 }}>{q.t}</Text><Text style={{ color: '#64748b', fontSize: 12 }}>{calcKm(pickup.lat, pickup.lng, q.lat, q.lng)} km</Text></View>
-                </TouchableOpacity>
-              ))}
-            </>
-          )}
         </ScrollView>
       </View>
     );
@@ -735,7 +758,7 @@ export default function App() {
 
         <View style={[styles.mapTopBar, { top: TOP_PAD }]}>
           <TouchableOpacity style={styles.roundBtn} onPress={() => {
-            if (activeRide) return showToast('Active Ride', 'Please complete or cancel the current trip first.', 'alert-circle', '#A3E635');
+            if (activeRide) return showToast('Active Ride', 'Please complete or cancel current trip first.', 'alert-circle', '#A3E635');
             if (stage === 'CONFIRM_PICKUP') setStage('CHOOSE');
             else if (stage === 'CHOOSE') { if (rideType === 'RENTAL') setStage('MAIN'); else setStage('PLAN'); }
             else setStage('MAIN');
@@ -855,7 +878,6 @@ export default function App() {
                   </View>
                 )}
 
-                {/* প্রফেশনাল ভেক্টর আইকনসহ TRIP DETAILS (কোনো লোকাল ইমোজি নেই) */}
                 <View style={styles.tripDetailBox}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>Trip details</Text>
@@ -960,21 +982,13 @@ export default function App() {
           </View>
         </Modal>
 
-        <AccountModal
-          visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)}
-          user={user} token={token} API={API} onUpdateUser={setUser} onLogout={() => { setUser(null); setToken(''); }}
-          paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod}
-          promoCode={promoCode} setPromoCode={(c) => { setPromoCode(c); if (drop) openChooseRide(pickup, drop, dropAddress); }}
-          driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings}
-        />
+        <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={setUser} onLogout={() => { setUser(null); setToken(''); }} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={(c) => { setPromoCode(c); if (drop) openChooseRide(pickup, drop, dropAddress); }} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
         <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
       </View>
     );
   }
 
-  // BANGLA QR URI PICKER
-  const qrSrc = completedReceipt?.driver_qr || pubSettings.bangla_qr_url || (completedReceipt?.payment_method === 'BKASH' ? pubSettings.bkash_qr_url : pubSettings.nagad_qr_url);
-  const payLink = completedReceipt?.payment_method === 'BKASH' ? pubSettings.bkash_pay_link : pubSettings.nagad_pay_link;
+  const fb = completedReceipt?.meta_json?.fare_breakdown || {};
 
   return (
     <View style={[styles.fullWhite, { paddingTop: TOP_PAD }]}>
@@ -1105,91 +1119,131 @@ export default function App() {
         })}
       </View>
 
-      {/* COMPLETED RECEIPT: BANGLA QR CHECKOUT -> THEN 5-STAR REVIEW */}
+      {/* COMPLETED RECEIPT: BANGLA QR WITH TAP/LONG-PRESS DOWNLOAD + ITEMIZED FARE BREAKDOWN */}
       <Modal visible={!!completedReceipt} transparent animationType="slide">
         <View style={styles.modalBg}>
-          <View style={[styles.cancelCard, { borderRadius: 24, margin: 14 }]}>
-            {completedReceipt?.payment_method !== 'CASH' && completedReceipt?.payment_status === 'PENDING' ? (
-              <View style={{ alignItems: 'center', gap: 10 }}>
-                <PaymentLogo method={completedReceipt.payment_method} size={52} />
-                <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A' }}>Scan & Pay via {completedReceipt.payment_method === 'BANGLA_QR' ? 'Bangla QR' : completedReceipt.payment_method}</Text>
-                <Text style={{ fontSize: 32, fontWeight: '900', color: '#00D2B8' }}>BDT {completedReceipt.final_fare}</Text>
+          <View style={[styles.cancelCard, { borderRadius: 24, margin: 14, maxHeight: '90%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {completedReceipt?.payment_method !== 'CASH' && completedReceipt?.payment_status === 'PENDING' ? (
+                <View style={{ alignItems: 'center', gap: 8 }}>
+                  <PaymentLogo method={completedReceipt.payment_method} size={50} />
+                  <Text style={{ fontSize: 19, fontWeight: '900', color: '#0F172A' }}>Scan & Pay via {completedReceipt.payment_method === 'BANGLA_QR' ? 'Bangla QR' : completedReceipt.payment_method}</Text>
+                  <Text style={{ fontSize: 32, fontWeight: '900', color: '#00D2B8' }}>BDT {completedReceipt.final_fare}</Text>
 
-                {qrSrc ? (
-                  <View style={styles.qrFrame}>
-                    <Image source={{ uri: qrSrc }} style={{ width: 190, height: 190 }} resizeMode="contain" />
-                  </View>
-                ) : (
-                  <View style={styles.qrFallbackBox}>
-                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>Send ৳{completedReceipt.final_fare} to:</Text>
-                    <Text style={{ fontSize: 18, fontWeight: '900', color: '#00D2B8', marginTop: 4 }}>
-                      {completedReceipt.payment_method === 'NAGAD' ? pubSettings.nagad_merchant : pubSettings.bkash_merchant}
+                  {/* QR FRAME WITH ONPRESS & ONLONGPRESS TO DOWNLOAD/SAVE */}
+                  {qrSrc ? (
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={handleDownloadOrShareQr}
+                      onLongPress={handleDownloadOrShareQr}
+                      style={styles.qrFrame}
+                    >
+                      <Image source={{ uri: qrSrc }} style={{ width: 195, height: 195 }} resizeMode="contain" />
+                      <Text style={{ fontSize: 10, color: '#64748b', marginTop: 4, fontWeight: '700' }}>
+                        {bn ? '👆 ট্যাপ বা চেপে ধরে রাখলে সেভ/শেয়ার হবে' : '👆 Tap or Long-press to save image'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.qrFallbackBox}>
+                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>Send ৳{completedReceipt.final_fare} to:</Text>
+                      <Text style={{ fontSize: 18, fontWeight: '900', color: '#00D2B8', marginTop: 4 }}>
+                        {completedReceipt.payment_method === 'NAGAD' ? pubSettings.nagad_merchant : pubSettings.bkash_merchant}
+                      </Text>
+                    </View>
+                  )}
+
+                  {!!qrSrc && (
+                    <TouchableOpacity style={[styles.grayPillBtn, { width: '100%' }]} onPress={handleDownloadOrShareQr}>
+                      <Ionicons name="download" size={17} color="#0F172A" />
+                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>{bn ? 'QR ছবি গ্যালারিতে সেভ করুন' : 'Save QR to Photos / Gallery'}</Text>
+                    </TouchableOpacity>
+                  )}
+                  {!!payLink && (
+                    <TouchableOpacity style={[styles.navyBtn, { width: '100%', marginTop: 2 }]} onPress={() => Linking.openURL(payLink)}>
+                      <Text style={styles.navyBtnTxt}>Open Payment Link</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <View style={styles.waitConfirmPill}>
+                    <ActivityIndicator size="small" color="#0F172A" />
+                    <Text style={{ fontWeight: '800', fontSize: 12, color: '#0F172A' }}>
+                      {bn ? 'পেমেন্টের পর ড্রাইভারের কনফার্মেশনের অপেক্ষায়...' : 'Pay & wait for Driver to confirm...'}
                     </Text>
                   </View>
-                )}
-
-                {!!qrSrc && qrSrc.startsWith('http') && (
-                  <TouchableOpacity style={[styles.grayPillBtn, { width: '100%' }]} onPress={() => Linking.openURL(qrSrc)}>
-                    <Ionicons name="download-outline" size={18} color="#0F172A" />
-                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>{bn ? 'QR ডাউনলোড / ওপেন করুন' : 'Open / Download QR'}</Text>
-                  </TouchableOpacity>
-                )}
-                {!!payLink && (
-                  <TouchableOpacity style={[styles.navyBtn, { width: '100%' }]} onPress={() => Linking.openURL(payLink)}>
-                    <Text style={styles.navyBtnTxt}>Open Payment Link</Text>
-                  </TouchableOpacity>
-                )}
-
-                <View style={styles.waitConfirmPill}>
-                  <ActivityIndicator size="small" color="#0F172A" />
-                  <Text style={{ fontWeight: '800', fontSize: 12, color: '#0F172A' }}>
-                    {bn ? 'পেমেন্টের পর ড্রাইভারের কনফার্মেশনের অপেক্ষায়...' : 'Pay & wait for Driver to confirm...'}
-                  </Text>
                 </View>
-              </View>
-            ) : (
-              <>
-                <TouchableOpacity style={{ alignSelf: 'flex-end', padding: 4 }} onPress={() => { setCompletedReceipt(null); resetToHome(); }}>
-                  <Ionicons name="close-circle" size={30} color="#64748b" />
-                </TouchableOpacity>
-                <View style={{ alignItems: 'center', gap: 4 }}>
-                  <Ionicons name="checkmark-circle" size={46} color="#00D2B8" />
-                  <Text style={{ fontSize: 20, fontWeight: '800' }}>{t.tripCompleted} • BDT {completedReceipt?.final_fare}</Text>
-                  <Text style={{ color: '#059669', fontWeight: '700', fontSize: 12 }}>
-                    {completedReceipt?.payment_method === 'CASH' ? t.payCashDriver : `Paid via ${completedReceipt?.payment_method}`}
-                  </Text>
-                  <Text style={{ fontSize: 15, fontWeight: '800', marginTop: 10 }}>{bn ? 'ড্রাইভারকে রেটিং দিন' : 'Rate your Zoddir Driver'}</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginVertical: 8 }}>
+              ) : (
+                <>
+                  <TouchableOpacity style={{ alignSelf: 'flex-end', padding: 4 }} onPress={() => { setCompletedReceipt(null); resetToHome(); }}>
+                    <Ionicons name="close-circle" size={28} color="#64748b" />
+                  </TouchableOpacity>
+                  <View style={{ alignItems: 'center', gap: 2 }}>
+                    <Ionicons name="checkmark-circle" size={44} color="#00D2B8" />
+                    <Text style={{ fontSize: 20, fontWeight: '800' }}>{t.tripCompleted}</Text>
+                    <Text style={{ fontSize: 32, fontWeight: '900', color: '#0F172A' }}>BDT {completedReceipt?.final_fare}</Text>
+                    <Text style={{ color: '#059669', fontWeight: '700', fontSize: 12 }}>
+                      {completedReceipt?.payment_method === 'CASH' ? t.payCashDriver : `Paid via ${completedReceipt?.payment_method}`}
+                    </Text>
+                  </View>
+
+                  {/* ITEMIZED FARE BREAKDOWN (DURATION CHARGE INCLUDED) */}
+                  <View style={styles.breakdownCard}>
+                    <Text style={{ fontWeight: '800', fontSize: 13, color: '#0F172A', marginBottom: 6 }}>Fare Breakdown</Text>
+                    <View style={styles.receiptRow}><Text style={styles.recLbl}>Base Fare</Text><Text style={styles.recVal}>৳{fb.base_fare || 0}</Text></View>
+                    <View style={styles.receiptRow}><Text style={styles.recLbl}>Distance ({completedReceipt?.actual_distance_km || 0} km)</Text><Text style={styles.recVal}>৳{fb.distance_charge || 0}</Text></View>
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.recLbl}>Trip Duration ({completedReceipt?.actual_duration_min || 0} min @ ৳{fb.per_min_rate || 0}/m)</Text>
+                      <Text style={[styles.recVal, { color: '#00D2B8' }]}>+৳{fb.duration_charge || 0}</Text>
+                    </View>
+                    {Number(completedReceipt?.waiting_charge) > 0 && (
+                      <View style={styles.receiptRow}>
+                        <Text style={styles.recLbl}>Waiting Fee ({completedReceipt.waiting_minutes}m)</Text>
+                        <Text style={[styles.recVal, { color: '#ea580c' }]}>+৳{completedReceipt.waiting_charge}</Text>
+                      </View>
+                    )}
+                    {Number(fb.surge_multiplier) > 1 && (
+                      <View style={styles.receiptRow}><Text style={styles.recLbl}>Surge Multiplier</Text><Text style={[styles.recVal, { color: '#ea580c' }]}>{fb.surge_multiplier}x</Text></View>
+                    )}
+                    {Number(completedReceipt?.promo_discount) > 0 && (
+                      <View style={styles.receiptRow}><Text style={styles.recLbl}>Promo Discount</Text><Text style={[styles.recVal, { color: '#059669' }]}>-৳{completedReceipt.promo_discount}</Text></View>
+                    )}
+                    <View style={[styles.receiptRow, { borderTopWidth: 1, borderColor: '#e2e8f0', marginTop: 4, paddingTop: 6 }]}>
+                      <Text style={{ fontWeight: '900', fontSize: 14 }}>Total</Text>
+                      <Text style={{ fontWeight: '900', fontSize: 15, color: '#0F172A' }}>BDT {completedReceipt?.final_fare}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={{ fontSize: 15, fontWeight: '800', marginTop: 8, textAlign: 'center' }}>{bn ? 'ড্রাইভারকে রেটিং দিন' : 'Rate your Zoddir Driver'}</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginVertical: 6, justifyContent: 'center' }}>
                     {[1, 2, 3, 4, 5].map((star) => (
                       <TouchableOpacity key={star} onPress={() => setRevRating(star)}>
-                        <Ionicons name={revRating >= star ? 'star' : 'star-outline'} size={36} color={revRating >= star ? '#f59e0b' : '#cbd5e1'} />
+                        <Ionicons name={revRating >= star ? 'star' : 'star-outline'} size={34} color={revRating >= star ? '#f59e0b' : '#cbd5e1'} />
                       </TouchableOpacity>
                     ))}
                   </View>
-                </View>
 
-                {revRating > 0 && (
-                  <>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginVertical: 8 }}>
-                      {(revRating >= 4 ? ['Best Service', 'Good Behaviour', 'Clean Car', 'Safe Driving'] : ['Bad Driving', 'Late', 'Rude']).map((tag) => {
-                        const sel = revTags.includes(tag);
-                        return (
-                          <TouchableOpacity key={tag} onPress={() => setRevTags(sel ? revTags.filter((x) => x !== tag) : [...revTags, tag])}
-                            style={[styles.tagChip, sel && { backgroundColor: '#0F172A' }]}>
-                            <Text style={{ fontSize: 12, fontWeight: '700', color: sel ? '#A3E635' : '#0F172A' }}>{tag}</Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                    <TextInput style={styles.authInput} placeholder={bn ? 'আপনার মতামত লিখুন...' : 'Write a custom review message...'} value={revComment} onChangeText={setRevComment} />
-                  </>
-                )}
+                  {revRating > 0 && (
+                    <>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginVertical: 6 }}>
+                        {(revRating >= 4 ? ['Best Service', 'Good Behaviour', 'Clean Car', 'Safe Driving'] : ['Bad Driving', 'Late', 'Rude']).map((tag) => {
+                          const sel = revTags.includes(tag);
+                          return (
+                            <TouchableOpacity key={tag} onPress={() => setRevTags(sel ? revTags.filter((x) => x !== tag) : [...revTags, tag])}
+                              style={[styles.tagChip, sel && { backgroundColor: '#0F172A' }]}>
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: sel ? '#A3E635' : '#0F172A' }}>{tag}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                      <TextInput style={styles.authInput} placeholder={bn ? 'আপনার মতামত লিখুন...' : 'Write a custom review message...'} value={revComment} onChangeText={setRevComment} />
+                    </>
+                  )}
 
-                <TouchableOpacity style={styles.navyBtn} onPress={submitReview}>
-                  <Text style={styles.navyBtnTxt}>{revRating > 0 ? (bn ? 'রিভিউ জমা দিন' : 'Submit Review') : t.done}</Text>
-                </TouchableOpacity>
-              </>
-            )}
+                  <TouchableOpacity style={styles.navyBtn} onPress={submitReview}>
+                    <Text style={styles.navyBtnTxt}>{revRating > 0 ? (bn ? 'রিভিউ জমা দিন' : 'Submit Review') : t.done}</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1215,11 +1269,11 @@ export default function App() {
 const styles = StyleSheet.create({
   fullWhite: { flex: 1, backgroundColor: '#fff' },
   welcomeBanner: { height: 220, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
-  authInput: { backgroundColor: '#f1f5f9', padding: 14, borderRadius: 12, marginBottom: 12, fontSize: 15 },
+  authInput: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 10, fontSize: 14 },
   phoneRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   flagBox: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12 },
-  navyBtn: { backgroundColor: '#0F172A', paddingVertical: 15, borderRadius: 14, alignItems: 'center', marginTop: 8 },
-  navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 16 },
+  navyBtn: { backgroundColor: '#0F172A', paddingVertical: 14, borderRadius: 14, alignItems: 'center', marginTop: 8 },
+  navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 },
   homeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   tealDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#00D2B8' },
   modeSwitchRow: { flexDirection: 'row', gap: 18, borderBottomWidth: 1, borderColor: '#f1f5f9', marginBottom: 14 },
@@ -1290,7 +1344,11 @@ const styles = StyleSheet.create({
   removeStopBtn: { backgroundColor: '#fee2e2', paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   customToast: { position: 'absolute', left: 18, right: 18, zIndex: 99, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#0F172A', padding: 12, borderRadius: 18, elevation: 12, borderWidth: 1.5, borderColor: '#00D2B8' },
   toastIconCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' },
-  qrFrame: { padding: 12, backgroundColor: '#fff', borderRadius: 18, borderWidth: 2, borderColor: '#00D2B8', elevation: 4 },
+  qrFrame: { padding: 12, backgroundColor: '#fff', borderRadius: 18, borderWidth: 2, borderColor: '#00D2B8', elevation: 4, alignItems: 'center' },
   qrFallbackBox: { backgroundColor: '#f1f5f9', padding: 16, borderRadius: 14, alignItems: 'center', width: '100%' },
-  waitConfirmPill: { flexDirection: 'row', gap: 8, backgroundColor: '#A3E635', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, alignItems: 'center', justifyContent: 'center', width: '100%', marginTop: 6 }
+  waitConfirmPill: { flexDirection: 'row', gap: 8, backgroundColor: '#A3E635', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, alignItems: 'center', justifyContent: 'center', width: '100%', marginTop: 6 },
+  breakdownCard: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginVertical: 8 },
+  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+  recLbl: { fontSize: 12, color: '#475569' },
+  recVal: { fontSize: 12, fontWeight: '800', color: '#0F172A' }
 });

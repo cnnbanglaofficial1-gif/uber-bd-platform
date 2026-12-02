@@ -126,7 +126,6 @@ export default function App() {
   const [savedTripAudioUri, setSavedTripAudioUri] = useState(null);
   const tripRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
-  // ১00% নির্ভরযোগ্য useAudioPlayer রিংটোন (সরাসরি Render WAV এন্ডপয়েন্ট থেকে)
   const ringPlayer = useAudioPlayer({ uri: `${API}/api/ringtone.wav` });
 
   const [isOnline, setIsOnline] = useState(false);
@@ -176,10 +175,7 @@ export default function App() {
   };
 
   const stopRingtone = () => {
-    try {
-      ringPlayer.loop = false;
-      ringPlayer.pause();
-    } catch {}
+    try { ringPlayer.loop = false; ringPlayer.pause(); } catch {}
     try { Vibration.cancel(); } catch {}
   };
 
@@ -248,7 +244,6 @@ export default function App() {
     syncTripAudio();
   }, [activeRide?.status, recordOnTrip]);
 
-  // রাইড অফার আসলে ১০ সেকেন্ড টাইমার + রিংটোন + ভাইব্রেশন
   useEffect(() => {
     if (!currentOffer) { stopRingtone(); setOfferSec(10); return; }
     setOfferSec(10);
@@ -562,7 +557,14 @@ export default function App() {
         </Modal>
 
         <Modal visible={forgotOpen} transparent animationType="slide">
-          <View style={styles.modalBg}><View style={styles.receiptCard}><Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text><TextInput style={styles.input} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />{!fSent ? <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity> : (<><TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} /><TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} /><TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity></>)}<TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity></View></View>
+          <View style={styles.modalBg}>
+            <View style={styles.receiptCard}>
+              <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text>
+              <TextInput style={styles.input} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />
+              {!fSent ? <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity> : (<><TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} /><TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} /><TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity></>)}
+              <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity>
+            </View>
+          </View>
         </Modal>
       </View>
     );
@@ -578,6 +580,7 @@ export default function App() {
   const waitRate = Number(pubSettings.waiting_per_min_rate || 3.0);
   const extraWaitMin = waitSec > graceSec ? Math.floor((waitSec - graceSec) / 60) : 0;
   const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
+  const fb = tripReceipt?.meta_json?.fare_breakdown || {};
 
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
@@ -707,7 +710,9 @@ export default function App() {
                     )}
 
                     {activeRide.status === 'STARTED' && (
-                      <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}><Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text></TouchableOpacity>
+                      <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}>
+                        <Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text>
+                      </TouchableOpacity>
                     )}
                   </View>
                 ) : !isOnline ? (
@@ -730,7 +735,7 @@ export default function App() {
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <View style={{ backgroundColor: '#A3E635', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 17 }}>৳ {currentOffer.estimated_fare}</Text></View>
                             <View style={{ backgroundColor: '#2563eb', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11 }}>{getServiceLabel(currentOffer.vehicle_type)}</Text></View>
-                            {currentOffer.surge_multiplier > 1 && <View style={{ backgroundColor: '#fb923c', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>{currentOffer.surge_multiplier}x</Text></View>}
+                            {currentOffer.surge_multiplier > 1 && <View style={{ backgroundColor: '#fb923c', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>⚡ {currentOffer.surge_multiplier}x</Text></View>}
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <PaymentLogo method={currentOffer.payment_method} size={24} />
@@ -846,6 +851,7 @@ export default function App() {
         })}
       </View>
 
+      {/* PIN MODAL */}
       <Modal visible={pinModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -858,6 +864,7 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* BANGLA QR PAYMENT CONFIRMATION MODAL FOR DRIVER */}
       <Modal visible={!!pendingPayRide} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -874,23 +881,44 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* TRIP RECEIPT MODAL WITH ITEMIZED DURATION CHARGE & FARE BREAKDOWN */}
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}>
-          <View style={styles.receiptCard}>
-            <View style={{ alignItems: 'center', marginBottom: 12 }}>
-              <View style={styles.receiptBadge}><Ionicons name="checkmark-done" size={32} color="#0F172A" /></View>
-              <Text style={{ fontSize: 22, fontWeight: '900', color: '#0F172A', marginTop: 8 }}>{t.tripDone}</Text>
-              <Text style={{ fontSize: 32, fontWeight: '900', color: '#00D2B8', marginTop: 4 }}>+৳{tripReceipt?.driver_earning}</Text>
-              <Text style={{ fontSize: 12, color: '#64748b' }}>{t.netEarning} ({tripReceipt?.payment_method})</Text>
-            </View>
-            <View style={styles.receiptRow}><Text>Distance</Text><Text style={{ fontWeight: '800' }}>{tripReceipt?.actual_distance_km} km</Text></View>
-            <View style={styles.receiptRow}><Text>Duration</Text><Text style={{ fontWeight: '800' }}>{tripReceipt?.actual_duration_min} min</Text></View>
-            {Number(tripReceipt?.waiting_charge) > 0 && (
-              <View style={styles.receiptRow}><Text>Waiting Fee ({tripReceipt.waiting_minutes}m)</Text><Text style={{ fontWeight: '800', color: '#059669' }}>+৳{tripReceipt.waiting_charge}</Text></View>
-            )}
-            <View style={styles.receiptRow}><Text>Total Fare</Text><Text style={{ fontWeight: '800' }}>৳{tripReceipt?.final_fare}</Text></View>
-            <View style={styles.receiptRow}><Text>Commission</Text><Text style={{ fontWeight: '800', color: '#e11d48' }}>-৳{tripReceipt?.platform_commission}</Text></View>
-            <TouchableOpacity style={[styles.navyBtn, { marginTop: 14 }]} onPress={() => setTripReceipt(null)}><Text style={styles.navyBtnTxt}>{t.ok}</Text></TouchableOpacity>
+          <View style={[styles.receiptCard, { maxHeight: '90%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={{ alignItems: 'center', marginBottom: 10 }}>
+                <View style={styles.receiptBadge}><Ionicons name="checkmark-done" size={32} color="#0F172A" /></View>
+                <Text style={{ fontSize: 22, fontWeight: '900', color: '#0F172A', marginTop: 6 }}>{t.tripDone}</Text>
+                <Text style={{ fontSize: 32, fontWeight: '900', color: '#00D2B8', marginTop: 2 }}>+৳{tripReceipt?.driver_earning}</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>{t.netEarning} ({tripReceipt?.payment_method})</Text>
+              </View>
+
+              {/* ITEMIZED BREAKDOWN */}
+              <View style={styles.breakdownCard}>
+                <Text style={{ fontWeight: '800', fontSize: 13, color: '#0F172A', marginBottom: 6 }}>Trip Breakdown</Text>
+                <View style={styles.receiptRow}><Text style={styles.recLbl}>Base Fare</Text><Text style={styles.recVal}>৳{fb.base_fare || 0}</Text></View>
+                <View style={styles.receiptRow}><Text style={styles.recLbl}>Distance ({tripReceipt?.actual_distance_km || 0} km)</Text><Text style={styles.recVal}>৳{fb.distance_charge || 0}</Text></View>
+                <View style={styles.receiptRow}>
+                  <Text style={styles.recLbl}>Trip Duration ({tripReceipt?.actual_duration_min || 0} min @ ৳{fb.per_min_rate || 0}/m)</Text>
+                  <Text style={[styles.recVal, { color: '#00D2B8' }]}>+৳{fb.duration_charge || 0}</Text>
+                </View>
+                {Number(tripReceipt?.waiting_charge) > 0 && (
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.recLbl}>Waiting Fee ({tripReceipt.waiting_minutes}m)</Text>
+                    <Text style={[styles.recVal, { color: '#ea580c' }]}>+৳{tripReceipt.waiting_charge}</Text>
+                  </View>
+                )}
+                {Number(fb.surge_multiplier) > 1 && (
+                  <View style={styles.receiptRow}><Text style={styles.recLbl}>Surge Multiplier</Text><Text style={[styles.recVal, { color: '#ea580c' }]}>{fb.surge_multiplier}x</Text></View>
+                )}
+                <View style={[styles.receiptRow, { borderTopWidth: 1, borderColor: '#e2e8f0', marginTop: 4, paddingTop: 4 }]}>
+                  <Text style={{ fontWeight: '800', color: '#0F172A' }}>Total Fare</Text><Text style={{ fontWeight: '900', color: '#0F172A' }}>৳{tripReceipt?.final_fare}</Text>
+                </View>
+                <View style={styles.receiptRow}><Text style={styles.recLbl}>Zoddir Commission</Text><Text style={[styles.recVal, { color: '#e11d48' }]}>-৳{tripReceipt?.platform_commission}</Text></View>
+              </View>
+
+              <TouchableOpacity style={[styles.navyBtn, { marginTop: 10, marginBottom: 4 }]} onPress={() => setTripReceipt(null)}><Text style={styles.navyBtnTxt}>{t.ok}</Text></TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -954,9 +982,12 @@ const styles = StyleSheet.create({
   navItem: { flex: 1, alignItems: 'center' },
   navBadge: { position: 'absolute', top: -4, right: -8, backgroundColor: '#A3E635', width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.7)', justifyContent: 'center', padding: 20 },
-  receiptCard: { backgroundColor: '#fff', borderRadius: 24, padding: 20 },
-  receiptBadge: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' },
-  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  receiptCard: { backgroundColor: '#fff', borderRadius: 24, padding: 18 },
+  receiptBadge: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' },
+  breakdownCard: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginVertical: 6 },
+  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+  recLbl: { fontSize: 12, color: '#475569' },
+  recVal: { fontSize: 12, fontWeight: '800', color: '#0F172A' },
   customToast: { position: 'absolute', left: 18, right: 18, zIndex: 99, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#0F172A', padding: 12, borderRadius: 18, elevation: 12, borderWidth: 1.5, borderColor: '#00D2B8' },
   toastIconCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' }
 });
