@@ -1,8 +1,7 @@
 export const STRINGS = {
   en: {
     welcome: 'Welcome to Zoddir',
-    tagline: 'Fast, safe & smart rides in Bangladesh',
-    fullName: 'Full Name',
+    tagline: 'Move your way. Anytime, anywhere.',    fullName: 'Full Name',
     emailPh: 'Email Address (for password recovery)',
     mobilePh: 'Mobile Number (017...)',
     passPh: 'Password',
