@@ -13,31 +13,21 @@ const withFloatingBubble = (config) => {
     const manifest = cfg.modResults.manifest;
     addPermission(manifest, 'android.permission.SYSTEM_ALERT_WINDOW');
     addPermission(manifest, 'android.permission.FOREGROUND_SERVICE');
-    addPermission(manifest, 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE');
+    addPermission(manifest, 'android.permission.FOREGROUND_SERVICE_LOCATION');
     addPermission(manifest, 'android.permission.WAKE_LOCK');
 
     const app = manifest.application && manifest.application[0];
     if (app) {
       if (!app.service) app.service = [];
-      const svcExists = app.service.some((s) => s.$ && s.$['android:name'] === '.FloatingBubbleService');
-      if (!svcExists) {
-        app.service.push({
-          $: {
-            'android:name': '.FloatingBubbleService',
-            'android:enabled': 'true',
-            'android:exported': 'false',
-            'android:foregroundServiceType': 'specialUse'
-          },
-          property: [
-            {
-              $: {
-                'android:name': 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE',
-                'android:value': 'floating_driver_overlay'
-              }
-            }
-          ]
-        });
-      }
+      app.service = app.service.filter((s) => !(s.$ && s.$['android:name'] === '.FloatingBubbleService'));
+      app.service.push({
+        $: {
+          'android:name': '.FloatingBubbleService',
+          'android:enabled': 'true',
+          'android:exported': 'false',
+          'android:foregroundServiceType': 'location'
+        }
+      });
     }
     return cfg;
   });
@@ -309,9 +299,13 @@ class FloatingBubbleService : Service() {
       .setOngoing(true)
       .build()
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-    } else {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+      } else {
+        startForeground(NOTIF_ID, notif)
+      }
+    } catch (_: Exception) {
       startForeground(NOTIF_ID, notif)
     }
   }
