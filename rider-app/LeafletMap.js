@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 export default function LeafletMap({
-  pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [],
+  pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [], routeFitKey = '',
   recenterCount = 0, confirmMode = false, etaText = '',
   onMapPress, onCenterChange
 }) {
@@ -60,7 +60,8 @@ export default function LeafletMap({
 
           if (data.recenterCount && data.recenterCount !== lastRecenter && data.pickup) {
             lastRecenter = data.recenterCount;
-            map.flyTo({ center: [data.pickup.lng, data.pickup.lat], zoom: 16 });
+            const target = data.driverLoc ? [data.driverLoc.lng, data.driverLoc.lat] : [data.pickup.lng, data.pickup.lat];
+            map.flyTo({ center: target, zoom: 16 });
             return;
           }
 
@@ -104,13 +105,13 @@ export default function LeafletMap({
             const coords = (!data.confirmMode && data.routeCoords && data.routeCoords.length > 1) ? data.routeCoords.map(c => [c[1], c[0]]) : [];
             src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
             if (etaMarker) { etaMarker.remove(); etaMarker = null; }
-            const rKey = coords.length > 1 ? (coords[0][0].toFixed(4) + '_' + coords[coords.length - 1][0].toFixed(4) + '_' + coords.length) : '';
+            const rKey = data.routeFitKey || (coords.length > 1 ? (coords[coords.length - 1][0].toFixed(4) + '_' + coords[coords.length - 1][1].toFixed(4) + '_' + coords.length) : '');
             if (coords.length > 1) {
               if (data.etaText) {
                 const eEl = document.createElement('div'); eEl.className = 'eta-tag'; eEl.innerText = data.etaText;
                 etaMarker = new maplibregl.Marker({ element: eEl, offset: [0, -20] }).setLngLat(coords[Math.floor(coords.length * 0.3)]).addTo(map);
               }
-              if (rKey !== lastRouteKey) {
+              if (rKey && rKey !== lastRouteKey) {
                 lastRouteKey = rKey;
                 const bounds = new maplibregl.LngLatBounds();
                 coords.forEach(c => bounds.extend(c));
@@ -126,9 +127,9 @@ export default function LeafletMap({
   `, []);
 
   useEffect(() => {
-    const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText });
+    const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText });
     webRef.current?.injectJavaScript(`if(window.updateMap) window.updateMap(${payload}); true;`);
-  }, [pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, recenterCount, confirmMode, etaText]);
+  }, [pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText]);
 
   return (
     <View style={styles.container}>

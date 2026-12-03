@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 export default function DriverMap({
-  driverLoc, pickup, drop, stops = [], routeCoords = [], surgeZones = [],
+  driverLoc, pickup, drop, stops = [], routeCoords = [], routeFitKey = '', surgeZones = [],
   isOnline = false, recenterCount = 0, dark = false, onSurgeTap
 }) {
   const webRef = useRef(null);
@@ -115,12 +115,12 @@ export default function DriverMap({
           if (src) {
             const coords = (data.routeCoords && data.routeCoords.length > 1) ? data.routeCoords.map(c => [c[1], c[0]]) : [];
             src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
-            const rKey = coords.length > 1 ? (coords[0][0].toFixed(4) + '_' + coords[coords.length - 1][0].toFixed(4) + '_' + coords.length) : '';
-            if (rKey && rKey !== lastRouteKey) {
+            const rKey = data.routeFitKey || (coords.length > 1 ? (coords[coords.length - 1][0].toFixed(4) + '_' + coords[coords.length - 1][1].toFixed(4)) : '');
+            if (coords.length > 1 && rKey && rKey !== lastRouteKey) {
               lastRouteKey = rKey;
               const b = new maplibregl.LngLatBounds(); coords.forEach(c => b.extend(c));
-              map.fitBounds(b, { padding: { top: 95, bottom: 300, left: 45, right: 45 }, maxZoom: 15.8 });
-            } else if (!rKey) { lastRouteKey = ''; }
+              map.fitBounds(b, { padding: { top: 95, bottom: 320, left: 45, right: 45 }, maxZoom: 15.8 });
+            } else if (!coords.length) { lastRouteKey = ''; }
           }
         }
         window.updateDriverMap = function(data) { if (!mapLoaded) { pending = data; return; } applyUpdate(data); };
@@ -130,9 +130,9 @@ export default function DriverMap({
   `, [dark]);
 
   useEffect(() => {
-    const payload = JSON.stringify({ driverLoc, pickup, drop, stops, routeCoords, surgeZones, isOnline, recenterCount });
+    const payload = JSON.stringify({ driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount });
     webRef.current?.injectJavaScript(`if(window.updateDriverMap) window.updateDriverMap(${payload}); true;`);
-  }, [driverLoc, pickup, drop, stops, routeCoords, surgeZones, isOnline, recenterCount]);
+  }, [driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount]);
 
   return (
     <View style={styles.container}>

@@ -93,13 +93,13 @@ export default function DriverMenus({
       await axios.put(`${API}/api/driver/profile`, {
         name: pName, phone: pPhone,
         avatar_url: extra.avatar_url !== undefined ? extra.avatar_url : pAvatar,
-        bkash_number: pBkash, nagad_number: pNagad,
+        bkash_number: pBkash.trim(), nagad_number: pNagad.trim(),
         vehicle_type: vType, vehicle_model: extra.vehicle_model || vModel, plate_number: vPlate, license_number: vLicense,
         docs_json: extra.docs_json || undefined,
         qr_photo: extra.qr_photo !== undefined ? extra.qr_photo : undefined
       }, { headers: { Authorization: `Bearer ${token}` } });
       await onRefreshUser();
-      Alert.alert('Saved', bn ? 'তথ্য সংরক্ষণ হয়েছে!' : 'Profile & QR updated!');
+      Alert.alert('Saved', bn ? 'তথ্য ও পেমেন্ট নম্বর সংরক্ষণ হয়েছে!' : 'Profile, payment numbers & QR updated!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Save failed'); }
     setLoading(false);
   };
@@ -164,7 +164,7 @@ export default function DriverMenus({
             {[
               { lbl: t.vehicles, sub: `${dp.vehicle_model || dp.vehicle_type} • ${dp.plate_number || ''}`, icon: 'car-cog', to: 'VEHICLES' },
               { lbl: t.documents, sub: `${reqDocs.length} required`, icon: 'file-document-check', to: 'DOCUMENTS' },
-              { lbl: 'Wallet, Bangla QR & Cash Out', sub: `Bal: ৳${wallet.balance}`, icon: 'qrcode-scan', to: 'WALLET' },
+              { lbl: bn ? 'ওয়ালেট, bKash/Nagad ও বাংলা QR' : 'Wallet, bKash/Nagad & Bangla QR', sub: `Bal: ৳${wallet.balance}`, icon: 'qrcode-scan', to: 'WALLET' },
               { lbl: 'Safety Hub (999 & Audio)', sub: 'Emergency & Recording', icon: 'shield-check', fn: () => { onClose(); onOpenSafety(); } },
               { lbl: 'Contact Support', sub: 'Chat, Voice & Call', icon: 'headset', fn: () => { onClose(); onOpenSupport(); } },
               { lbl: t.settings, sub: `${lang === 'en' ? 'English' : 'বাংলা'}`, icon: 'cog', to: 'SETTINGS' }
@@ -261,7 +261,7 @@ export default function DriverMenus({
           </View>
         )}
 
-        {/* WALLET + DRIVER BANGLA QR UPLOAD + PAY DUE + CASH OUT */}
+        {/* WALLET + PERSONAL BKASH / NAGAD NUMBERS + BANGLA QR UPLOAD + PAY DUE + CASH OUT */}
         {(screen === 'WALLET' || screen === 'PAY_DUE') && (
           <ScrollView style={{ flex: 1, padding: 20 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 }}>
@@ -275,14 +275,37 @@ export default function DriverMenus({
               <Text style={{ fontSize: 12, color: '#cbd5e1' }}>Today: {wallet.today_earned || 0}৳ • Total: {wallet.total_earned}৳</Text>
             </View>
 
+            {/* PERSONAL BKASH & NAGAD SETUP FOR RIDER PAYMENTS */}
+            <View style={styles.qrUploadCard}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <PaymentLogo method="BKASH" size={30} />
+                <PaymentLogo method="NAGAD" size={30} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>
+                    {bn ? 'আমার ব্যক্তিগত bKash ও Nagad নম্বর' : 'Personal bKash & Nagad Numbers'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>
+                    {bn ? 'যাত্রী bKash বা Nagad সিলেক্ট করলে ট্রিপ শেষে আপনার এই নম্বর পপ-আপে দেখবে ও কপি করে পেমেন্ট করবে।' : 'Shown to riders at trip end when they pay via bKash / Nagad.'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত bKash নম্বর' : 'Personal bKash Number'}</Text>
+              <TextInput style={[styles.input, { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0' }]} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pBkash} onChangeText={setPBkash} />
+              <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত Nagad নম্বর' : 'Personal Nagad Number'}</Text>
+              <TextInput style={[styles.input, { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0' }]} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pNagad} onChangeText={setPNagad} />
+              <TouchableOpacity style={[styles.navyBtn, { marginTop: 2, marginBottom: 0 }]} onPress={() => saveAll()} disabled={loading}>
+                {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'bKash ও Nagad নম্বর সেভ করুন' : 'Save bKash & Nagad Numbers'}</Text>}
+              </TouchableOpacity>
+            </View>
+
             {/* DRIVER BANGLA QR UPLOAD CARD */}
             <View style={styles.qrUploadCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <PaymentLogo method="BANGLA_QR" size={40} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>My Bangla QR / bKash / Nagad QR</Text>
+                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>My Bangla QR</Text>
                   <Text style={{ fontSize: 11, color: '#64748b' }}>
-                    {qrPhoto ? 'QR Uploaded! Riders will scan this at trip end.' : 'Upload your QR so riders can pay directly to you.'}
+                    {qrPhoto ? 'QR Uploaded! Riders will scan or download this at trip end.' : 'Upload your Bangla QR so riders can scan & pay directly.'}
                   </Text>
                 </View>
               </View>
@@ -342,7 +365,7 @@ export default function DriverMenus({
           </ScrollView>
         )}
 
-        {/* EARNINGS DETAIL (30 DAYS + KM & MIN HISTORY) */}
+        {/* EARNINGS DETAIL */}
         {screen === 'EARNINGS_DETAIL' && (
           <View style={{ flex: 1 }}>
             <View style={styles.topNav}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.navTitle}>30-Day & Trip History</Text><View style={{ width: 24 }} /></View>
@@ -397,6 +420,15 @@ export default function DriverMenus({
             <View style={{ padding: 20, flexDirection: 'row', gap: 10 }}>
               <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{dp.rating || '5.00'} ★</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Rating</Text></View>
               <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{txns.length}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Trips</Text></View>
+            </View>
+            <View style={{ paddingHorizontal: 20 }}>
+              <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত bKash নম্বর' : 'Personal bKash Number'}</Text>
+              <TextInput style={styles.input} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pBkash} onChangeText={setPBkash} />
+              <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত Nagad নম্বর' : 'Personal Nagad Number'}</Text>
+              <TextInput style={styles.input} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pNagad} onChangeText={setPNagad} />
+              <TouchableOpacity style={styles.navyBtn} onPress={() => saveAll()} disabled={loading}>
+                {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'পেমেন্ট নম্বর সেভ করুন' : 'Save Payment Numbers'}</Text>}
+              </TouchableOpacity>
             </View>
           </ScrollView>
         )}

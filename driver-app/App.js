@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet, Text, View, TextInput, TouchableOpacity, Platform, Modal,
-  ScrollView, Alert, ActivityIndicator, StatusBar, Image, Vibration, Linking, Animated
+  ScrollView, Alert, ActivityIndicator, StatusBar, Image, Vibration, Linking, Animated, PanResponder
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
@@ -20,6 +21,7 @@ import { PaymentLogo } from './BrandIcons';
 import { STRINGS } from './i18n';
 
 const API = 'https://uber-bd-platform.onrender.com';
+const AUTH_KEY = 'zoddir_driver_auth_v1';
 const TOP_PAD = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 48;
 const BG_LOC_TASK = 'ZODDIR_DRIVER_BG_LOC';
 
@@ -39,6 +41,12 @@ const COUNTRIES = [
   { name: 'United Kingdom', code: '+44', flag: '🇬🇧' },
   { name: 'United States', code: '+1', flag: '🇺🇸' }
 ];
+
+function calcKm(lat1, lon1, lat2, lon2) {
+  const R = 6371, dLat = ((lat2 - lat1) * Math.PI) / 180, dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 function getServiceLabel(vType) {
   if (vType === 'XL_IC') return 'XL Intercity';
@@ -85,8 +93,60 @@ function OnlineScanner({ title, sub }) {
   );
 }
 
+function SlideToComplete({ label, disabled, onComplete }) {
+  const panX = useRef(new Animated.Value(0)).current;
+  const maxSlideRef = useRef(200);
+  const onCompleteRef = useRef(onComplete);
+  const disabledRef = useRef(disabled);
+  onCompleteRef.current = onComplete;
+  disabledRef.current = disabled;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => !disabledRef.current,
+      onMoveShouldSetPanResponder: (_, g) => !disabledRef.current && Math.abs(g.dx) > 4,
+      onPanResponderMove: (_, g) => {
+        const clamped = Math.max(0, Math.min(maxSlideRef.current, g.dx));
+        panX.setValue(clamped);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dx >= maxSlideRef.current * 0.72 && !disabledRef.current) {
+          Animated.timing(panX, { toValue: maxSlideRef.current, duration: 140, useNativeDriver: true }).start(() => {
+            panX.setValue(0);
+            onCompleteRef.current && onCompleteRef.current();
+          });
+        } else {
+          Animated.spring(panX, { toValue: 0, useNativeDriver: true }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(panX, { toValue: 0, useNativeDriver: true }).start();
+      }
+    })
+  ).current;
+
+  return (
+    <View
+      style={styles.sliderTrack}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        maxSlideRef.current = Math.max(120, w - 62);
+      }}
+    >
+      <Text style={styles.sliderLabel}>{disabled ? 'Completing...' : label}</Text>
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[styles.sliderThumb, { transform: [{ translateX: panX }] }]}
+      >
+        {disabled ? <ActivityIndicator color="#fff" /> : <Ionicons name="chevron-forward-circle" size={28} color="#fff" />}
+      </Animated.View>
+    </View>
+  );
+}
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
+  const [authLoaded, setAuthLoaded] = useState(false);
   const [lang, setLang] = useState('en');
   const t = STRINGS[lang];
   const bn = lang === 'bn';
@@ -138,11 +198,16 @@ export default function App() {
   const [skippedIds, setSkippedIds] = useState([]);
   const [offerSec, setOfferSec] = useState(10);
   const [activeRide, setActiveRide] = useState(null);
+  const activeRideRef = useRef(null);
+  const isOnlineRef = useRef(false);
+  const tokenRef = useRef('');
   const [routeCoords, setRouteCoords] = useState([]);
+  const lastRouteFetchRef = useRef({ key: '', lat: 0, lng: 0, time: 0 });
   const [tripSec, setTripSec] = useState(0);
   const [waitSec, setWaitSec] = useState(0);
   const [pendingPayRide, setPendingPayRide] = useState(null);
   const [tripReceipt, setTripReceipt] = useState(null);
+  const [driverCancelModal, setDriverCancelModal] = useState(false);
 
   const [surgeZones, setSurgeZones] = useState([]);
   const [peakHour, setPeakHour] = useState(null);
@@ -158,12 +223,43 @@ export default function App() {
   const [quests, setQuests] = useState([]);
 
   const notifiedIds = useRef(new Set());
-  const visibleOffers = availableRides.filter((r) => !skippedIds.includes(r.id));
+  const visibleOffers = activeRide ? [] : availableRides.filter((r) => !skippedIds.includes(r.id));
   const currentOffer = visibleOffers[0] || null;
   const activeStops = Array.isArray(activeRide?.meta_json?.stops) ? activeRide.meta_json.stops : [];
   const offerStops = Array.isArray(currentOffer?.meta_json?.stops) ? currentOffer.meta_json.stops : [];
 
+  useEffect(() => { activeRideRef.current = activeRide; }, [activeRide]);
+  useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
+  useEffect(() => { tokenRef.current = token; }, [token]);
+
+  const saveSession = async (tkn, usr) => {
+    try { await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token: tkn, user: usr })); } catch {}
+  };
+  const clearSession = async () => {
+    try { await AsyncStorage.removeItem(AUTH_KEY); } catch {}
+    setUser(null); setToken(''); setActiveRide(null); setPendingPayRide(null); setIsOnline(false);
+  };
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(AUTH_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.token && parsed?.user) {
+            setToken(parsed.token);
+            setUser(parsed.user);
+            setIsOnline(!!parsed.user?.driverProfile?.is_online);
+            refreshProfile(parsed.token, parsed.user);
+          }
+        }
+      } catch {}
+      setAuthLoaded(true);
+    })();
+  }, []);
+
   const startRingtone = async () => {
+    if (activeRideRef.current) return;
     try {
       await setAudioModeAsync({ playsInSilentMode: true, shouldRouteThroughEarpiece: false });
       ringPlayer.loop = true;
@@ -180,6 +276,15 @@ export default function App() {
     try { ringPlayer.loop = false; ringPlayer.pause(); } catch {}
     try { Vibration.cancel(); } catch {}
   };
+
+  useEffect(() => {
+    if (activeRide) {
+      stopRingtone();
+      setAvailableRides([]);
+      setSkippedIds([]);
+      Notifications.dismissAllNotificationsAsync().catch(() => {});
+    }
+  }, [activeRide?.id]);
 
   useEffect(() => {
     (async () => {
@@ -200,10 +305,12 @@ export default function App() {
     const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
       setTab('HOME');
       const rId = resp?.notification?.request?.content?.data?.rideId;
-      if (resp?.actionIdentifier === 'ACCEPT_NOW' && rId && token) acceptRide(rId);
+      if (resp?.actionIdentifier === 'ACCEPT_NOW' && rId && tokenRef.current && !activeRideRef.current) {
+        acceptRide(rId);
+      }
     });
-  return () => { sub.remove(); stopRingtone(); };
-  }, [token]);
+    return () => { sub.remove(); stopRingtone(); };
+  }, []);
 
   useEffect(() => {
     const syncBgService = async () => {
@@ -247,7 +354,7 @@ export default function App() {
   }, [activeRide?.status, recordOnTrip]);
 
   useEffect(() => {
-    if (!currentOffer) { stopRingtone(); setOfferSec(10); return; }
+    if (!currentOffer || activeRide) { stopRingtone(); setOfferSec(10); return; }
     setOfferSec(10);
     startRingtone();
     const iv = setInterval(() => {
@@ -257,7 +364,7 @@ export default function App() {
       });
     }, 1000);
     return () => { clearInterval(iv); stopRingtone(); };
-  }, [currentOffer?.id]);
+  }, [currentOffer?.id, !!activeRide]);
 
   useEffect(() => {
     if (activeRide?.status === 'STARTED' && activeRide.started_at) {
@@ -273,18 +380,29 @@ export default function App() {
     } else setWaitSec(0);
   }, [activeRide?.status, activeRide?.driver_arrived_at]);
 
+  // লাইভ মুভিং গাড়ির পজিশন থেকে ফিক্সড গন্তব্য পর্যন্ত ডাইনামিক কালো রুট লাইন
   useEffect(() => {
-    if (!activeRide) return setRouteCoords([]);
+    if (!activeRide) {
+      lastRouteFetchRef.current = { key: '', lat: 0, lng: 0, time: 0 };
+      return setRouteCoords([]);
+    }
     const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
+    const routeKey = `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${stList.length}`;
+    const prev = lastRouteFetchRef.current;
+    const now = Date.now();
+    const movedKm = calcKm(prev.lat, prev.lng, driverLoc.lat, driverLoc.lng);
+    if (prev.key === routeKey && (now - prev.time < 5000 || movedKm < 0.025)) return;
+
+    lastRouteFetchRef.current = { key: routeKey, lat: driverLoc.lat, lng: driverLoc.lng, time: now };
     const waypoints = ['ACCEPTED', 'ARRIVED'].includes(activeRide.status)
-      ? [[driverLocRef.current.lng, driverLocRef.current.lat], [activeRide.pickup_lng, activeRide.pickup_lat]]
-      : [[activeRide.pickup_lng, activeRide.pickup_lat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
+      ? [[driverLoc.lng, driverLoc.lat], [activeRide.pickup_lng, activeRide.pickup_lat]]
+      : [[driverLoc.lng, driverLoc.lat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
 
     const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
+    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`, { timeout: 4500 })
       .then((r) => { if (r.data.routes?.length) setRouteCoords(r.data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng])); })
       .catch(() => setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng])));
-  }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json]);
+  }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json, driverLoc.lat, driverLoc.lng]);
 
   const loadSurge = () => {
     axios.get(`${API}/api/surge/active`).then((r) => { setSurgeZones(r.data.zones || []); setPeakHour(r.data.peak_hour || null); }).catch(() => {});
@@ -292,7 +410,7 @@ export default function App() {
   };
 
   const triggerRidePopup = async (ride) => {
-    if (notifiedIds.current.has(ride.id)) return;
+    if (activeRideRef.current || notifiedIds.current.has(ride.id)) return;
     notifiedIds.current.add(ride.id);
     try {
       await Notifications.scheduleNotificationAsync({
@@ -307,41 +425,54 @@ export default function App() {
     } catch {}
   };
 
-  const refreshProfile = async () => {
-    if (!token) return;
+  const refreshProfile = async (overrideToken = null) => {
+    const tkn = overrideToken || tokenRef.current;
+    if (!tkn) return;
     try {
-      const res = await axios.get(`${API}/api/driver/profile`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.get(`${API}/api/driver/profile`, { headers: { Authorization: `Bearer ${tkn}` } });
       setUser(res.data.user);
       setIsOnline(!!res.data.user?.driverProfile?.is_online);
+      saveSession(tkn, res.data.user);
     } catch (err) {
-      if (err.response?.status === 403) { Alert.alert('Suspended', err.response.data.error); setUser(null); setToken(''); }
+      if (err.response?.status === 403 || err.response?.status === 401) {
+        Alert.alert('Session Ended', err.response?.data?.error || 'Please sign in again');
+        clearSession();
+      }
     }
   };
 
   const loadWallet = async () => {
-    if (!token) return;
+    const tkn = tokenRef.current;
+    if (!tkn) return;
     try {
-      const res = await axios.get(`${API}/api/driver/wallet`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.get(`${API}/api/driver/wallet`, { headers: { Authorization: `Bearer ${tkn}` } });
       setWallet(res.data.wallet || { balance: 0, total_earned: 0, today_earned: 0, total_withdrawn: 0 });
       setTxns(res.data.transactions || []); setWithdraws(res.data.withdraws || []); setDuePayments(res.data.duePayments || []);
     } catch {}
   };
 
   const loadQuests = async () => {
-    if (!token) return;
+    const tkn = tokenRef.current;
+    if (!tkn) return;
     try {
-      const res = await axios.get(`${API}/api/driver/quests`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.get(`${API}/api/driver/quests`, { headers: { Authorization: `Bearer ${tkn}` } });
       setQuests(res.data.quests || []);
     } catch {}
   };
 
   useEffect(() => {
-    if (!user || !token) return;
+    if (!user?.id || !token) return;
     loadWallet(); loadQuests(); loadSurge();
     const socket = io(API, { transports: ['websocket'] });
     socket.on('connect', () => socket.emit('join_room', { role: 'DRIVER', userId: user.id }));
-    socket.on('new_ride_request', (ride) => { setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]); triggerRidePopup(ride); });
-    socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
+    socket.on('new_ride_request', (ride) => {
+      if (activeRideRef.current) return;
+      setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]);
+      triggerRidePopup(ride);
+    });
+    socket.on('ride_offer_cancelled', ({ id }) => {
+      setAvailableRides((prev) => prev.filter((r) => r.id !== id));
+    });
 
     socket.on('ride_route_updated', (data) => {
       setActiveRide((prev) => ({ ...(prev || {}), ...data.ride }));
@@ -351,8 +482,8 @@ export default function App() {
     });
 
     socket.on('ride_cancelled', () => {
-      stopRingtone(); setActiveRide(null); setPinModal(false);
-      showToast('Trip Cancelled', 'Rider cancelled the trip.', 'close-circle');
+      stopRingtone(); setActiveRide(null); setPinModal(false); setDriverCancelModal(false);
+      showToast('Trip Cancelled', 'The trip was cancelled.', 'close-circle');
     });
 
     const updateGpsNow = async () => {
@@ -362,12 +493,13 @@ export default function App() {
           const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           const coords = { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 10 };
           driverLocRef.current = coords; setDriverLoc(coords);
-          if (isOnline || activeRide) {
+          const curRide = activeRideRef.current;
+          if (isOnlineRef.current || curRide) {
             socket.emit('driver_location_update', {
               driverId: user.id, vehicleType: user.driverProfile?.vehicle_type || 'BIKE',
               lat: coords.lat, lng: coords.lng, accuracy: coords.accuracy,
-              activeRideId: activeRide?.id || null, riderId: activeRide?.rider_id || null,
-              isStarted: activeRide?.status === 'STARTED'
+              activeRideId: curRide?.id || null, riderId: curRide?.rider_id || null,
+              isStarted: curRide?.status === 'STARTED'
             });
           }
         }
@@ -377,22 +509,31 @@ export default function App() {
     const gpsTimer = setInterval(updateGpsNow, 3000);
     const surgeTimer = setInterval(loadSurge, 15000);
 
-    const pollTimer = setInterval(async () => {
+    const pollActive = async () => {
       try {
         const act = await axios.get(`${API}/api/rides/my-active`, { headers: { Authorization: `Bearer ${token}` } });
-        setActiveRide(act.data.ride || null);
-        if (isOnline && !act.data.ride) {
+        const actRide = act.data.ride || null;
+        const pendPay = act.data.pending_payment_ride || null;
+        setActiveRide(actRide);
+        if (!actRide && pendPay) setPendingPayRide(pendPay);
+        else if (!pendPay) setPendingPayRide(null);
+
+        if (isOnlineRef.current && !actRide) {
           const curLoc = driverLocRef.current;
           const av = await axios.get(`${API}/api/rides/available?lat=${curLoc.lat}&lng=${curLoc.lng}`, { headers: { Authorization: `Bearer ${token}` } });
           const fetched = av.data.rides || [];
           setAvailableRides(fetched);
           if (fetched.length) triggerRidePopup(fetched[0]);
+        } else if (actRide) {
+          setAvailableRides([]);
         }
       } catch {}
-    }, 3500);
+    };
+    pollActive();
+    const pollTimer = setInterval(pollActive, 3500);
 
     return () => { socket.disconnect(); clearInterval(gpsTimer); clearInterval(pollTimer); clearInterval(surgeTimer); };
-  }, [user, token, isOnline, activeRide]);
+  }, [user?.id, token]);
 
   const handleAuth = async (chosenVehicle = null) => {
     if (!phone || !password) return Alert.alert('Required', 'Enter mobile & password');
@@ -407,6 +548,7 @@ export default function App() {
       if (res.data.choose_vehicle) { setMultiVehicles(res.data.vehicles); setLoading(false); return; }
       setMultiVehicles([]); setToken(res.data.token); setUser(res.data.user);
       setIsOnline(!!res.data.user?.driverProfile?.is_online);
+      await saveSession(res.data.token, res.data.user);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Auth failed'); }
     setLoading(false);
   };
@@ -441,17 +583,19 @@ export default function App() {
   };
 
   const acceptRide = async (id) => {
+    if (activeRideRef.current) return;
     stopRingtone(); setLoading(true);
     try {
-      const res = await axios.post(`${API}/api/rides/${id}/accept`, {}, { headers: { Authorization: `Bearer ${token}` } });
-      setActiveRide(res.data.ride); setAvailableRides([]);
+      const res = await axios.post(`${API}/api/rides/${id}/accept`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } });
+      setActiveRide(res.data.ride); setAvailableRides([]); setSkippedIds([]);
+      Notifications.dismissAllNotificationsAsync().catch(() => {});
     } catch (err) { Alert.alert('Unavailable', err.response?.data?.error || 'Ride taken'); }
     setLoading(false);
   };
 
   const declineRide = async (id) => {
     stopRingtone(); setSkippedIds((prev) => [...prev, id]); setAvailableRides((prev) => prev.filter((r) => r.id !== id));
-    try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${token}` } }); } catch {}
+    try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } }); } catch {}
   };
 
   const markArrived = async () => {
@@ -477,7 +621,19 @@ export default function App() {
     setLoading(false);
   };
 
+  const driverCancelTrip = async (reason) => {
+    if (!activeRide) return;
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/rides/${activeRide.id}/cancel`, { reason }, { headers: { Authorization: `Bearer ${token}` } });
+      setActiveRide(null); setDriverCancelModal(false);
+      showToast('Trip Cancelled', bn ? 'ট্রিপ বাতিল হয়েছে' : 'You cancelled the trip.', 'close-circle');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Cannot cancel'); }
+    setLoading(false);
+  };
+
   const completeRide = async () => {
+    if (!activeRide) return;
     setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${activeRide.id}/complete`, {
@@ -485,6 +641,10 @@ export default function App() {
       }, { headers: { Authorization: `Bearer ${token}` } });
       const completed = { ...res.data.ride, new_balance: res.data.wallet_balance };
       setActiveRide(null); loadWallet(); loadQuests();
+      if (res.data.quest_rewards?.length) {
+        const qMsg = res.data.quest_rewards.map((q) => `${q.title}: +৳${q.bonus_amount}`).join(', ');
+        showToast('Quest Bonus Earned!', qMsg, 'trophy');
+      }
       if (completed.payment_method !== 'CASH' && completed.payment_status === 'PENDING') {
         setPendingPayRide(completed);
       } else {
@@ -516,6 +676,8 @@ export default function App() {
       Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${activeRide.drop_lat},${activeRide.drop_lng}${wpParam}`);
     }
   };
+
+  if (showSplash || !authLoaded) return <SplashScreen onFinish={() => setShowSplash(false)} isDriver={true} />;
 
   if (!user) {
     return (
@@ -583,8 +745,8 @@ export default function App() {
   const extraWaitMin = waitSec > graceSec ? Math.floor((waitSec - graceSec) / 60) : 0;
   const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
   const fb = tripReceipt?.meta_json?.fare_breakdown || {};
+  const routeFitKey = activeRide ? `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}` : '';
 
-  if (showSplash) return <SplashScreen onFinish={() => setShowSplash(false)} isDriver={true} />;
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
       <StatusBar barStyle={nightMode ? 'light-content' : 'dark-content'} />
@@ -608,7 +770,7 @@ export default function App() {
                     <Ionicons name="chevron-forward" size={20} color="#0F172A" />
                   </TouchableOpacity>
                 </View>
-                <TouchableOpacity style={styles.grayPill} onPress={refreshProfile}><Ionicons name="refresh" size={16} color="#0F172A" /><Text style={{ fontWeight: '800' }}>{t.refreshStatus}</Text></TouchableOpacity>
+                <TouchableOpacity style={styles.grayPill} onPress={() => refreshProfile()}><Ionicons name="refresh" size={16} color="#0F172A" /><Text style={{ fontWeight: '800' }}>{t.refreshStatus}</Text></TouchableOpacity>
               </View>
               <View style={{ height: 220, marginHorizontal: 16, borderRadius: 20, overflow: 'hidden', marginBottom: 20 }}><DriverMap driverLoc={driverLoc} dark={nightMode} /></View>
             </ScrollView>
@@ -618,7 +780,7 @@ export default function App() {
                 driverLoc={driverLoc}
                 pickup={activeRide ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : null}
                 drop={activeRide ? { lat: activeRide.drop_lat, lng: activeRide.drop_lng } : null}
-                stops={activeStops} routeCoords={routeCoords} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
+                stops={activeStops} routeCoords={routeCoords} routeFitKey={routeFitKey} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
                 onSurgeTap={(z) => showToast(`${z.name} Surge`, `Inner: ${z.mult_1}x | Outer: ${z.mult_2}x`, 'flash')}
               />
 
@@ -702,20 +864,32 @@ export default function App() {
                     </View>
 
                     {activeRide.status === 'ACCEPTED' && (
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity>
-                        <TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
-                      </View>
+                      <>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity>
+                          <TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
+                        </View>
+                        <TouchableOpacity style={styles.cancelRedBtn} onPress={() => setDriverCancelModal(true)} disabled={loading}>
+                          <Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text>
+                        </TouchableOpacity>
+                      </>
                     )}
 
                     {activeRide.status === 'ARRIVED' && (
-                      <TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
+                      <>
+                        <TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity>
+                        <TouchableOpacity style={styles.cancelRedBtn} onPress={() => setDriverCancelModal(true)} disabled={loading}>
+                          <Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text>
+                        </TouchableOpacity>
+                      </>
                     )}
 
                     {activeRide.status === 'STARTED' && (
-                      <TouchableOpacity style={[styles.tealGoBtn, { backgroundColor: '#e11d48' }]} onPress={completeRide} disabled={loading}>
-                        <Ionicons name="flag" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.completeTrip}</Text>
-                      </TouchableOpacity>
+                      <SlideToComplete
+                        label={bn ? 'স্লাইড করে ট্রিপ শেষ করুন >>' : 'Slide to Complete Trip >>'}
+                        disabled={loading}
+                        onComplete={completeRide}
+                      />
                     )}
                   </View>
                 ) : !isOnline ? (
@@ -773,10 +947,25 @@ export default function App() {
           <Text style={[styles.h1, { color: themeTxt }]}>{t.explore}</Text>
           {quests.map((q) => (
             <View key={q.id} style={styles.oppCard}>
-              <View style={{ flex: 1 }}><Text style={{ fontSize: 12, color: '#00D2B8', fontWeight: '800' }}>Zoddir Quest</Text><Text style={{ fontSize: 18, fontWeight: '800', marginTop: 4 }}>{q.title}</Text><Text style={{ fontSize: 13, color: '#059669', fontWeight: '800', marginTop: 4 }}>Bonus: ৳{q.bonus_amount} • {q.completed_trips}/{q.target_trips}</Text></View>
-              <Ionicons name="trophy" size={40} color="#f59e0b" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 11, color: '#00D2B8', fontWeight: '800' }}>
+                  {q.repeat_mode === 'AUTO_REFRESH' ? `🔄 Auto-Refresh every ${q.duration_days || 1} day(s)` : `📅 ${q.duration_days || 1}-Day Quest`} • 📍 {q.district_name || 'ALL'}
+                </Text>
+                <Text style={{ fontSize: 17, fontWeight: '800', marginTop: 3, color: '#0F172A' }}>{q.title}</Text>
+                <Text style={{ fontSize: 13, color: '#059669', fontWeight: '800', marginTop: 4 }}>
+                  Bonus: ৳{q.bonus_amount} • {q.completed_trips}/{q.target_trips} trips {q.is_claimed ? '✅ Claimed' : ''}
+                </Text>
+                {Number(q.min_trip_fare) > 0 && (
+                  <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Min Trip Fare: ৳{q.min_trip_fare} to count</Text>
+                )}
+                {q.cycle_end_time && (
+                  <Text style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>Cycle ends: {new Date(q.cycle_end_time).toLocaleDateString()}</Text>
+                )}
+              </View>
+              <Ionicons name={q.is_claimed ? 'checkmark-circle' : 'trophy'} size={38} color={q.is_claimed ? '#059669' : '#f59e0b'} />
             </View>
           ))}
+          {quests.length === 0 && <Text style={{ color: '#64748b' }}>No active quests right now.</Text>}
         </ScrollView>
       )}
 
@@ -827,7 +1016,7 @@ export default function App() {
             { lbl: t.referEarn, fn: () => setMenuScreen('REFER') },
             { lbl: 'Safety Hub (999 & Audio)', fn: () => setSsModal('SAFETY') },
             { lbl: 'Contact Support', fn: () => setSsModal('SUPPORT') },
-            { lbl: 'Wallet & Bangla QR Setup', fn: () => setMenuScreen('WALLET') },
+            { lbl: bn ? 'ওয়ালেট, bKash/Nagad ও বাংলা QR' : 'Wallet, bKash/Nagad & Bangla QR', fn: () => setMenuScreen('WALLET') },
             { lbl: t.account, fn: () => setMenuScreen('ACCOUNT') },
             { lbl: t.settings, fn: () => setMenuScreen('SETTINGS') }
           ].map((m) => (
@@ -854,6 +1043,25 @@ export default function App() {
         })}
       </View>
 
+      {/* DRIVER CANCEL BEFORE START MODAL */}
+      <Modal visible={driverCancelModal} transparent animationType="slide" onRequestClose={() => setDriverCancelModal(false)}>
+        <View style={styles.modalBg}>
+          <View style={styles.receiptCard}>
+            <Text style={{ fontSize: 19, fontWeight: '900', color: '#0F172A', marginBottom: 10 }}>
+              {bn ? 'কেন ট্রিপ বাতিল করতে চান?' : 'Why cancel this trip?'}
+            </Text>
+            {['Rider not responding', 'Too far / Heavy traffic', 'Vehicle problem', 'Other'].map((r) => (
+              <TouchableOpacity key={r} style={{ paddingVertical: 14, borderBottomWidth: 1, borderColor: '#f1f5f9' }} onPress={() => driverCancelTrip(r)}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#e11d48' }}>{r}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={[styles.navyBtn, { marginTop: 12 }]} onPress={() => setDriverCancelModal(false)}>
+              <Text style={styles.navyBtnTxt}>{bn ? 'ট্রিপ চালিয়ে যান' : 'Keep Trip'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* PIN MODAL */}
       <Modal visible={pinModal} transparent animationType="slide">
         <View style={styles.modalBg}>
@@ -867,8 +1075,8 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* BANGLA QR PAYMENT CONFIRMATION MODAL FOR DRIVER */}
-      <Modal visible={!!pendingPayRide} transparent animationType="slide">
+      {/* DIGITAL PAYMENT CONFIRMATION MODAL (LOCKED ACROSS RESTARTS) */}
+      <Modal visible={!!pendingPayRide} transparent animationType="slide" onRequestClose={() => {}}>
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
             <View style={{ alignItems: 'center', gap: 8 }}>
@@ -884,7 +1092,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* TRIP RECEIPT MODAL WITH ITEMIZED DURATION CHARGE & FARE BREAKDOWN */}
+      {/* TRIP RECEIPT MODAL */}
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={[styles.receiptCard, { maxHeight: '90%' }]}>
@@ -896,7 +1104,6 @@ export default function App() {
                 <Text style={{ fontSize: 12, color: '#64748b' }}>{t.netEarning} ({tripReceipt?.payment_method})</Text>
               </View>
 
-              {/* ITEMIZED BREAKDOWN */}
               <View style={styles.breakdownCard}>
                 <Text style={{ fontWeight: '800', fontSize: 13, color: '#0F172A', marginBottom: 6 }}>Trip Breakdown</Text>
                 <View style={styles.receiptRow}><Text style={styles.recLbl}>Base Fare</Text><Text style={styles.recVal}>৳{fb.base_fare || 0}</Text></View>
@@ -928,8 +1135,8 @@ export default function App() {
 
       <DriverMenus
         screen={menuScreen} setScreen={setMenuScreen} onClose={() => setMenuScreen(null)}
-        user={user} token={token} API={API} onRefreshUser={refreshProfile}
-        onLogout={() => { stopRingtone(); setUser(null); setToken(''); }}
+        user={user} token={token} API={API} onRefreshUser={() => refreshProfile()}
+        onLogout={clearSession}
         wallet={wallet} txns={txns} withdraws={withdraws} duePayments={duePayments} onReloadWallet={loadWallet}
         lang={lang} setLang={setLang} nightMode={nightMode} setNightMode={setNightMode}
         recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip}
@@ -959,6 +1166,10 @@ const styles = StyleSheet.create({
   peakFloating: { position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'center', backgroundColor: '#A3E635', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, elevation: 6, zIndex: 10 },
   homeSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, borderTopLeftRadius: 26, borderTopRightRadius: 26, elevation: 20 },
   tealGoBtn: { flexDirection: 'row', gap: 8, backgroundColor: '#00D2B8', paddingVertical: 15, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  cancelRedBtn: { backgroundColor: '#ffe4e6', paddingVertical: 11, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#fecdd3' },
+  sliderTrack: { height: 58, backgroundColor: '#ffe4e6', borderRadius: 30, borderWidth: 2, borderColor: '#e11d48', justifyContent: 'center', overflow: 'hidden', padding: 4 },
+  sliderLabel: { textAlign: 'center', color: '#be123c', fontWeight: '900', fontSize: 14, paddingLeft: 28 },
+  sliderThumb: { position: 'absolute', left: 4, width: 50, height: 50, borderRadius: 25, backgroundColor: '#e11d48', alignItems: 'center', justifyContent: 'center', elevation: 5 },
   offlineBtn: { backgroundColor: '#ffe4e6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
   scanCard: { backgroundColor: '#0F172A', padding: 14, borderRadius: 18, borderWidth: 1, borderColor: '#00D2B8' },
   scanRing: { position: 'absolute', width: 38, height: 38, borderRadius: 19, backgroundColor: '#00D2B8' },

@@ -30,7 +30,14 @@
     },
     "plugins": [
       "expo-audio",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Zoddir to access your photos.",
+          "savePhotosPermission": "Allow Zoddir to save Bangla QR images to your gallery."
+        }
+      ]
     ],
     "extra": {
       "eas": {
