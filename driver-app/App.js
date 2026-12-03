@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet, Text, View, TextInput, TouchableOpacity, Platform, Modal,
-  ScrollView, Alert, ActivityIndicator, StatusBar, Image, Vibration, Linking, Animated, PanResponder
+  ScrollView, Alert, ActivityIndicator, StatusBar, Image, Vibration, Linking,
+  Animated, PanResponder, AppState, NativeModules, DeviceEventEmitter
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -24,6 +25,7 @@ const API = 'https://uber-bd-platform.onrender.com';
 const AUTH_KEY = 'zoddir_driver_auth_v1';
 const TOP_PAD = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 48;
 const BG_LOC_TASK = 'ZODDIR_DRIVER_BG_LOC';
+const FloatingBubble = Platform.OS === 'android' ? NativeModules.FloatingBubbleModule : null;
 
 try {
   TaskManager.defineTask(BG_LOC_TASK, async ({ data, error }) => {
@@ -48,6 +50,13 @@ function calcKm(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function formatOfferAway(ride, dLoc) {
+  if (!ride || !dLoc) return 'Nearby pickup';
+  const km = calcKm(dLoc.lat, dLoc.lng, Number(ride.pickup_lat), Number(ride.pickup_lng));
+  const mins = Math.max(1, Math.round(km * 3));
+  return `${mins} min (${km.toFixed(1)} km) away`;
+}
+
 function getServiceLabel(vType) {
   if (vType === 'XL_IC') return 'XL Intercity';
   if (vType === 'CAR_IC') return 'Car Intercity';
@@ -57,7 +66,7 @@ function getServiceLabel(vType) {
   if (vType === 'XL') return 'Zoddir XL';
   if (vType === 'CAR') return 'Zoddir Go';
   if (vType === 'CNG') return 'Zoddir CNG';
-  return 'Zoddir Moto';
+  return 'Z Ride';
 }
 
 try {
@@ -201,6 +210,7 @@ export default function App() {
   const activeRideRef = useRef(null);
   const isOnlineRef = useRef(false);
   const tokenRef = useRef('');
+  const appStateRef = useRef(AppState.currentState);
   const [routeCoords, setRouteCoords] = useState([]);
   const lastRouteFetchRef = useRef({ key: '', lat: 0, lng: 0, time: 0 });
   const [tripSec, setTripSec] = useState(0);
@@ -236,6 +246,7 @@ export default function App() {
     try { await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token: tkn, user: usr })); } catch {}
   };
   const clearSession = async () => {
+    FloatingBubble?.hideBubble?.();
     try { await AsyncStorage.removeItem(AUTH_KEY); } catch {}
     setUser(null); setToken(''); setActiveRide(null); setPendingPayRide(null); setIsOnline(false);
   };
@@ -256,6 +267,37 @@ export default function App() {
       } catch {}
       setAuthLoaded(true);
     })();
+  }, []);
+
+  // ফ্লোটিং বাবল ও ওভারলে ইভেন্ট হ্যান্ডলার
+  useEffect(() => {
+    const handleOverlayAct = async (act) => {
+      if (!act?.action || !act?.rideId) return;
+      const rid = Number(act.rideId) || act.rideId;
+      if (act.action === 'ACCEPT' && !activeRideRef.current && tokenRef.current) {
+        acceptRide(rid);
+      } else if (act.action === 'DECLINE') {
+        declineRide(rid);
+      }
+    };
+
+    const appSub = AppState.addEventListener('change', async (nextState) => {
+      appStateRef.current = nextState;
+      if (nextState === 'active') {
+        FloatingBubble?.hideBubble?.();
+        try {
+          const pending = await FloatingBubble?.consumePendingAction?.();
+          if (pending) handleOverlayAct(pending);
+        } catch {}
+      } else if (nextState === 'background' || nextState === 'inactive') {
+        if (isOnlineRef.current && tokenRef.current) {
+          FloatingBubble?.showBubble?.();
+        }
+      }
+    });
+
+    const evSub = DeviceEventEmitter.addListener('onOverlayRideAction', handleOverlayAct);
+    return () => { appSub.remove(); evSub.remove(); };
   }, []);
 
   const startRingtone = async () => {
@@ -280,6 +322,7 @@ export default function App() {
   useEffect(() => {
     if (activeRide) {
       stopRingtone();
+      FloatingBubble?.hideRideOffer?.();
       setAvailableRides([]);
       setSkippedIds([]);
       Notifications.dismissAllNotificationsAsync().catch(() => {});
@@ -309,7 +352,7 @@ export default function App() {
         acceptRide(rId);
       }
     });
-    return () => { sub.remove(); stopRingtone(); };
+    return () => { sub.remove(); stopRingtone(); FloatingBubble?.hideBubble?.(); };
   }, []);
 
   useEffect(() => {
@@ -329,6 +372,7 @@ export default function App() {
       } catch {}
     };
     syncBgService();
+    if (!isOnline) FloatingBubble?.hideBubble?.();
   }, [isOnline]);
 
   useEffect(() => {
@@ -354,16 +398,35 @@ export default function App() {
   }, [activeRide?.status, recordOnTrip]);
 
   useEffect(() => {
-    if (!currentOffer || activeRide) { stopRingtone(); setOfferSec(10); return; }
+    if (!currentOffer || activeRide) {
+      stopRingtone();
+      FloatingBubble?.hideRideOffer?.();
+      setOfferSec(10);
+      return;
+    }
     setOfferSec(10);
     startRingtone();
+
+    if (appStateRef.current !== 'active') {
+      FloatingBubble?.showRideOffer?.(
+        String(currentOffer.id),
+        String(currentOffer.estimated_fare),
+        getServiceLabel(currentOffer.vehicle_type),
+        `${currentOffer.rider_name || 'Rider'} • ${currentOffer.payment_method} • Verified`,
+        currentOffer.surge_multiplier > 1 ? `Surge ${currentOffer.surge_multiplier}x included` : '',
+        `${formatOfferAway(currentOffer, driverLocRef.current)} • ${currentOffer.pickup_address}`,
+        String(currentOffer.drop_address || ''),
+        10
+      );
+    }
+
     const iv = setInterval(() => {
       setOfferSec((prev) => {
         if (prev <= 1) { clearInterval(iv); stopRingtone(); declineRide(currentOffer.id); return 0; }
         return prev - 1;
       });
     }, 1000);
-    return () => { clearInterval(iv); stopRingtone(); };
+    return () => { clearInterval(iv); stopRingtone(); FloatingBubble?.hideRideOffer?.(); };
   }, [currentOffer?.id, !!activeRide]);
 
   useEffect(() => {
@@ -380,7 +443,6 @@ export default function App() {
     } else setWaitSec(0);
   }, [activeRide?.status, activeRide?.driver_arrived_at]);
 
-  // লাইভ মুভিং গাড়ির পজিশন থেকে ফিক্সড গন্তব্য পর্যন্ত ডাইনামিক কালো রুট লাইন
   useEffect(() => {
     if (!activeRide) {
       lastRouteFetchRef.current = { key: '', lat: 0, lng: 0, time: 0 };
@@ -482,7 +544,8 @@ export default function App() {
     });
 
     socket.on('ride_cancelled', () => {
-      stopRingtone(); setActiveRide(null); setPinModal(false); setDriverCancelModal(false);
+      stopRingtone(); FloatingBubble?.hideRideOffer?.();
+      setActiveRide(null); setPinModal(false); setDriverCancelModal(false);
       showToast('Trip Cancelled', 'The trip was cancelled.', 'close-circle');
     });
 
@@ -578,13 +641,28 @@ export default function App() {
     try {
       await axios.post(`${API}/api/driver/status`, { is_online: val }, { headers: { Authorization: `Bearer ${token}` } });
       setIsOnline(val);
-      if (!val) { stopRingtone(); setAvailableRides([]); setSkippedIds([]); }
+      if (!val) {
+        stopRingtone(); FloatingBubble?.hideBubble?.(); FloatingBubble?.hideRideOffer?.();
+        setAvailableRides([]); setSkippedIds([]);
+      } else if (FloatingBubble) {
+        const canDraw = await FloatingBubble.canDrawOverlays();
+        if (!canDraw) {
+          Alert.alert(
+            bn ? 'ফ্লোটিং Z আইকন পারমিশন' : 'Enable Floating Z Bubble',
+            bn ? 'অ্যাপ মিনিমাইজ করলে ভাসমান গোল Z আইকন ও রাইড পপ-আপ পেতে "Display over other apps" পারমিশন চালু করুন।' : 'Allow "Display over other apps" so the floating Z icon & ride popup appear over other apps when minimized.',
+            [
+              { text: bn ? 'পরে' : 'Later', style: 'cancel' },
+              { text: bn ? 'সেটিংস খুলুন' : 'Allow Now', onPress: () => FloatingBubble.requestOverlayPermission() }
+            ]
+          );
+        }
+      }
     } catch (err) { Alert.alert('Verification Needed', err.response?.data?.error || 'Approval required'); }
   };
 
   const acceptRide = async (id) => {
     if (activeRideRef.current) return;
-    stopRingtone(); setLoading(true);
+    stopRingtone(); FloatingBubble?.hideRideOffer?.(); setLoading(true);
     try {
       const res = await axios.post(`${API}/api/rides/${id}/accept`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } });
       setActiveRide(res.data.ride); setAvailableRides([]); setSkippedIds([]);
@@ -594,8 +672,11 @@ export default function App() {
   };
 
   const declineRide = async (id) => {
-    stopRingtone(); setSkippedIds((prev) => [...prev, id]); setAvailableRides((prev) => prev.filter((r) => r.id !== id));
-    try { await axios.post(`${API}/api/rides/${id}/decline`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } }); } catch {}
+    const numId = Number(id) || id;
+    stopRingtone(); FloatingBubble?.hideRideOffer?.();
+    setSkippedIds((prev) => [...prev, numId]);
+    setAvailableRides((prev) => prev.filter((r) => r.id !== numId));
+    try { await axios.post(`${API}/api/rides/${numId}/decline`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } }); } catch {}
   };
 
   const markArrived = async () => {
@@ -746,7 +827,6 @@ export default function App() {
   const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
   const fb = tripReceipt?.meta_json?.fare_breakdown || {};
   const routeFitKey = activeRide ? `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}` : '';
-
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
       <StatusBar barStyle={nightMode ? 'light-content' : 'dark-content'} />
@@ -907,31 +987,65 @@ export default function App() {
                     {!currentOffer ? (
                       <OnlineScanner title={t.scanning} sub={t.scanSub} />
                     ) : (
-                      <View style={{ backgroundColor: '#0F172A', padding: 14, borderRadius: 18, borderWidth: 2, borderColor: '#00D2B8' }}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <View style={{ backgroundColor: '#A3E635', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 17 }}>৳ {currentOffer.estimated_fare}</Text></View>
-                            <View style={{ backgroundColor: '#2563eb', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11 }}>{getServiceLabel(currentOffer.vehicle_type)}</Text></View>
-                            {currentOffer.surge_multiplier > 1 && <View style={{ backgroundColor: '#fb923c', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 11 }}>⚡ {currentOffer.surge_multiplier}x</Text></View>}
+                      <View style={styles.offerCard}>
+                        <View style={styles.offerTopRow}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <View style={styles.offerSvcPill}>
+                              <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>{getServiceLabel(currentOffer.vehicle_type)}</Text>
+                            </View>
+                            <View style={styles.offerExcPill}>
+                              <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>Exclusive</Text>
+                            </View>
                           </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <PaymentLogo method={currentOffer.payment_method} size={24} />
-                            <View style={{ backgroundColor: '#00D2B8', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 13 }}>{offerSec}s</Text></View>
-                          </View>
+                          <TouchableOpacity style={styles.offerCloseBtn} onPress={() => declineRide(currentOffer.id)}>
+                            <Ionicons name="close" size={20} color="#CBD5E1" />
+                          </TouchableOpacity>
                         </View>
-                        <View style={{ height: 4, backgroundColor: '#1e293b', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}><View style={{ height: 4, backgroundColor: '#A3E635', width: `${offerSec * 10}%` }} /></View>
-                        <ScrollView style={{ maxHeight: 90, marginBottom: 10 }}>
-                          <View style={styles.routeIconRow}><View style={styles.dotTeal} /><Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>{currentOffer.pickup_address}</Text></View>
-                          {offerStops.map((st, idx) => (
-                            <View key={idx} style={styles.routeIconRow}><View style={[styles.stopBadgeSmall, { backgroundColor: '#00D2B8' }]}><Text style={{ color: '#0F172A', fontSize: 9, fontWeight: '900' }}>{idx + 1}</Text></View><Text style={{ color: '#A3E635', fontSize: 12, flex: 1 }} numberOfLines={1}>{st.address}</Text></View>
-                          ))}
-                          <View style={styles.routeIconRow}><View style={[styles.sqNavy, { backgroundColor: '#fff' }]} /><Text style={{ color: '#cbd5e1', fontSize: 13, flex: 1 }} numberOfLines={1}>{currentOffer.drop_address}</Text></View>
-                        </ScrollView>
 
-                        <View style={{ flexDirection: 'row', gap: 10 }}>
-                          <TouchableOpacity onPress={() => declineRide(currentOffer.id)} style={{ flex: 1, backgroundColor: '#334155', borderWidth: 1.5, borderColor: '#64748b', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>{t.decline}</Text></TouchableOpacity>
-                          <TouchableOpacity onPress={() => acceptRide(currentOffer.id)} style={{ flex: 2, backgroundColor: '#00D2B8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 4 }}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 15 }}>{t.acceptRide} ({offerSec}s)</Text></TouchableOpacity>
+                        <Text style={styles.offerFare}>৳ {currentOffer.estimated_fare} BDT</Text>
+
+                        <View style={styles.offerMetaRow}>
+                          <PaymentLogo method={currentOffer.payment_method} size={22} />
+                          <Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '700', flex: 1 }}>
+                            {currentOffer.rider_name || 'Rider'} • ★ {currentOffer.rider_rating || '4.9'} • Verified
+                          </Text>
                         </View>
+
+                        {currentOffer.surge_multiplier > 1 && (
+                          <Text style={{ color: '#A3E635', fontSize: 12, fontWeight: '800', marginTop: 4 }}>
+                            ⚡ Surge {currentOffer.surge_multiplier}x included
+                          </Text>
+                        )}
+
+                        <View style={styles.offerRouteBox}>
+                          <ScrollView style={{ maxHeight: 95 }} showsVerticalScrollIndicator={false}>
+                            <View style={styles.routeIconRow}>
+                              <View style={styles.dotTeal} />
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ color: '#00D2B8', fontSize: 11, fontWeight: '800' }}>{formatOfferAway(currentOffer, driverLoc)}</Text>
+                                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }} numberOfLines={2}>Pickup: {currentOffer.pickup_address}</Text>
+                              </View>
+                            </View>
+                            {offerStops.map((st, idx) => (
+                              <View key={idx} style={styles.routeIconRow}>
+                                <View style={[styles.stopBadgeSmall, { backgroundColor: '#00D2B8' }]}><Text style={{ color: '#0F172A', fontSize: 9, fontWeight: '900' }}>{idx + 1}</Text></View>
+                                <Text style={{ color: '#A3E635', fontSize: 12, flex: 1 }} numberOfLines={1}>{st.address}</Text>
+                              </View>
+                            ))}
+                            <View style={[styles.routeIconRow, { marginTop: 6 }]}>
+                              <View style={[styles.sqNavy, { backgroundColor: '#A3E635' }]} />
+                              <Text style={{ color: '#E2E8F0', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={2}>Dropoff: {currentOffer.drop_address}</Text>
+                            </View>
+                          </ScrollView>
+                        </View>
+
+                        <View style={{ height: 4, backgroundColor: '#1E293B', borderRadius: 4, overflow: 'hidden', marginBottom: 10 }}>
+                          <View style={{ height: 4, backgroundColor: '#A3E635', width: `${offerSec * 10}%` }} />
+                        </View>
+
+                        <TouchableOpacity style={styles.offerAcceptBtn} onPress={() => acceptRide(currentOffer.id)}>
+                          <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>ACCEPT ({offerSec}s)</Text>
+                        </TouchableOpacity>
                       </View>
                     )}
                   </View>
@@ -1014,6 +1128,7 @@ export default function App() {
           </TouchableOpacity>
           {[
             { lbl: t.referEarn, fn: () => setMenuScreen('REFER') },
+            { lbl: 'Floating Bubble Permission', fn: () => FloatingBubble?.requestOverlayPermission?.() },
             { lbl: 'Safety Hub (999 & Audio)', fn: () => setSsModal('SAFETY') },
             { lbl: 'Contact Support', fn: () => setSsModal('SUPPORT') },
             { lbl: bn ? 'ওয়ালেট, bKash/Nagad ও বাংলা QR' : 'Wallet, bKash/Nagad & Bangla QR', fn: () => setMenuScreen('WALLET') },
@@ -1043,7 +1158,6 @@ export default function App() {
         })}
       </View>
 
-      {/* DRIVER CANCEL BEFORE START MODAL */}
       <Modal visible={driverCancelModal} transparent animationType="slide" onRequestClose={() => setDriverCancelModal(false)}>
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -1062,7 +1176,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* PIN MODAL */}
       <Modal visible={pinModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -1075,7 +1188,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* DIGITAL PAYMENT CONFIRMATION MODAL (LOCKED ACROSS RESTARTS) */}
       <Modal visible={!!pendingPayRide} transparent animationType="slide" onRequestClose={() => {}}>
         <View style={styles.modalBg}>
           <View style={styles.receiptCard}>
@@ -1092,7 +1204,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* TRIP RECEIPT MODAL */}
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={[styles.receiptCard, { maxHeight: '90%' }]}>
@@ -1171,6 +1282,15 @@ const styles = StyleSheet.create({
   sliderLabel: { textAlign: 'center', color: '#be123c', fontWeight: '900', fontSize: 14, paddingLeft: 28 },
   sliderThumb: { position: 'absolute', left: 4, width: 50, height: 50, borderRadius: 25, backgroundColor: '#e11d48', alignItems: 'center', justifyContent: 'center', elevation: 5 },
   offlineBtn: { backgroundColor: '#ffe4e6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  offerCard: { backgroundColor: '#0F172A', padding: 16, borderRadius: 22, borderWidth: 2, borderColor: '#00D2B8', elevation: 14 },
+  offerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  offerSvcPill: { backgroundColor: '#A3E635', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  offerExcPill: { backgroundColor: '#1E293B', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  offerCloseBtn: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center' },
+  offerFare: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', letterSpacing: -0.5, marginVertical: 2 },
+  offerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  offerRouteBox: { backgroundColor: '#1E293B', padding: 12, borderRadius: 14, marginTop: 10, marginBottom: 10 },
+  offerAcceptBtn: { backgroundColor: '#A3E635', paddingVertical: 15, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#00D2B8', elevation: 4 },
   scanCard: { backgroundColor: '#0F172A', padding: 14, borderRadius: 18, borderWidth: 1, borderColor: '#00D2B8' },
   scanRing: { position: 'absolute', width: 38, height: 38, borderRadius: 19, backgroundColor: '#00D2B8' },
   scanCore: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' },
