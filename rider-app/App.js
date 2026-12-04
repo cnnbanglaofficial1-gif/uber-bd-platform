@@ -4,6 +4,7 @@ import {
   ScrollView, Alert, ActivityIndicator, StatusBar, Animated, Image, Share, Linking, Vibration
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import * as Sharing from 'expo-sharing';
@@ -24,7 +25,6 @@ import { STRINGS } from './i18n';
 
 const API = 'https://uber-bd-platform.onrender.com';
 const AUTH_KEY = 'zoddir_rider_auth_v1';
-const TOP_PAD = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 48;
 
 const COUNTRIES = [
   { name: 'Bangladesh', code: '+880', flag: '🇧🇩' },
@@ -47,6 +47,16 @@ function calcKm(lat1, lon1, lat2, lon2) {
   return calcKmNum(lat1, lon1, lat2, lon2).toFixed(1);
 }
 
+function getClosestRoutePoint(lat, lng, coords) {
+  if (!coords || coords.length < 2) return { idx: 0, distKm: 999 };
+  let minKm = 999, bestIdx = 0;
+  for (let i = 0; i < coords.length; i++) {
+    const d = calcKmNum(lat, lng, coords[i][0], coords[i][1]);
+    if (d < minKm) { minKm = d; bestIdx = i; }
+  }
+  return { idx: bestIdx, distKm: minKm };
+}
+
 function getVehicleMeta(vt, rideType) {
   if (vt === 'XL_IC') return { name: 'Zoddir XL Intercity', desc: 'Noah / HiAce Long Route', icon: 'van-passenger', mci: true, badge: 'IC' };
   if (vt === 'CAR_IC') return { name: 'Car Intercity (Go + Prem)', desc: 'AC Sedan Long Route', icon: 'car-sport', badge: 'IC' };
@@ -66,7 +76,11 @@ function ProgressBar() {
   return <View style={styles.progTrack}><Animated.View style={[styles.progFill, { transform: [{ translateX }] }]} /></View>;
 }
 
-export default function App() {
+function RiderMainApp() {
+  const insets = useSafeAreaInsets();
+  const TOP_PAD = Math.max(insets.top + 6, Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 48);
+  const BOT_PAD = Math.max(insets.bottom, 8);
+
   const [showSplash, setShowSplash] = useState(true);
   const [authLoaded, setAuthLoaded] = useState(false);
   const [lang, setLang] = useState('en');
@@ -121,7 +135,9 @@ export default function App() {
   const [parcelMeta, setParcelMeta] = useState(null);
 
   const [routeCoords, setRouteCoords] = useState([]);
+  const routeCoordsRef = useRef([]);
   const lastLiveRouteRef = useRef({ key: '', lat: 0, lng: 0, time: 0 });
+  const lastPollHashRef = useRef('');
   const [tripMeta, setTripMeta] = useState(null);
   const [tripSec, setTripSec] = useState(0);
   const [estimates, setEstimates] = useState([]);
@@ -163,6 +179,7 @@ export default function App() {
 
   useEffect(() => { activeRideRef.current = activeRide; }, [activeRide]);
   useEffect(() => { completedReceiptRef.current = completedReceipt; }, [completedReceipt]);
+  useEffect(() => { routeCoordsRef.current = routeCoords; }, [routeCoords]);
 
   const saveSession = async (tkn, usr) => {
     try { await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token: tkn, user: usr })); } catch {}
@@ -189,7 +206,7 @@ export default function App() {
                 }
               })
               .catch((err) => {
-                if (err.response?.status === 401 || err.response?.status === 403) clearSession();
+                if (err.response?.status === 401) clearSession();
               });
           }
         }
@@ -292,6 +309,7 @@ export default function App() {
     } else setTripSec(0);
   }, [activeRide?.status, activeRide?.started_at]);
 
+  // স্মার্ট ০ms লাইভ রুট স্লাইসিং + নতুন রাস্তায় গেলে দ্রুত OSRM রি-রাউট
   useEffect(() => {
     if (stage !== 'ACTIVE' || !activeRide || activeRide.status === 'SEARCHING') return;
     const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
@@ -300,25 +318,35 @@ export default function App() {
     const routeKey = `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${stList.length}`;
     const prev = lastLiveRouteRef.current;
     const now = Date.now();
-    const movedKm = calcKmNum(prev.lat, prev.lng, origLat, origLng);
+    const curCoords = routeCoordsRef.current;
 
-    if (prev.key === routeKey && (now - prev.time < 5000 || movedKm < 0.025)) return;
+    if (prev.key === routeKey && curCoords.length >= 2) {
+      const { idx, distKm } = getClosestRoutePoint(origLat, origLng, curCoords);
+      if (distKm <= 0.04) {
+        if (idx > 0) setRouteCoords([[origLat, origLng], ...curCoords.slice(idx)]);
+        if (now - prev.time < 12000) return;
+      } else if (now - prev.time < 2500) {
+        return;
+      }
+    }
+
     lastLiveRouteRef.current = { key: routeKey, lat: origLat, lng: origLng, time: now };
-
     const waypoints = ['ACCEPTED', 'ARRIVED'].includes(activeRide.status)
       ? [[origLng, origLat], [activeRide.pickup_lng, activeRide.pickup_lat]]
       : [[origLng, origLat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
 
     const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`, { timeout: 4500 })
+    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=simplified&alternatives=false&geometries=geojson`, { timeout: 3000 })
       .then((r) => {
         if (r.data.routes?.length) {
           const rt = r.data.routes[0];
-          setRouteCoords(rt.geometry.coordinates.map(([lng, lat]) => [lat, lng]));
+          setRouteCoords([[origLat, origLng], ...rt.geometry.coordinates.map(([lng, lat]) => [lat, lng])]);
           setTripMeta((old) => ({ ...(old || {}), km: Number((rt.distance / 1000).toFixed(1)), min: Math.max(1, Math.round(rt.duration / 60)) }));
         }
       })
-      .catch(() => setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng])));
+      .catch(() => {
+        if (!curCoords.length) setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng]));
+      });
   }, [stage, activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json, driverLoc?.lat, driverLoc?.lng]);
 
   useEffect(() => {
@@ -342,16 +370,16 @@ export default function App() {
     socket.on('connect', () => socket.emit('join_room', { role: 'RIDER', userId: user.id }));
     socket.on('ride_accepted', (r) => {
       setActiveRide(r); setStage('ACTIVE');
-      showToast('Driver Assigned', `${r.driver_name} is heading to your pickup.`, 'car-sport', '#00D2B8');
+      showToast('Driver Assigned', r.driver_finishing_prev ? `${r.driver_name} is finishing a nearby drop-off and will head to you next.` : `${r.driver_name} is heading to your pickup.`, 'car-sport', '#00D2B8');
     });
     socket.on('driver_arrived', (r) => {
-      setActiveRide((prev) => ({ ...(prev || {}), ...r }));
+      setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false }));
       setStage('ACTIVE');
       try { Vibration.vibrate([0, 400, 200, 400]); } catch {}
       showToast('Driver Arrived', 'Your driver is waiting at the pickup spot.', 'location', '#A3E635');
     });
     socket.on('ride_started', (r) => {
-      setActiveRide((prev) => ({ ...(prev || {}), ...r }));
+      setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false }));
       setStage('ACTIVE');
       showToast('Trip Started', 'Live GPS tracking is now active.', 'navigate', '#00D2B8');
     });
@@ -387,6 +415,10 @@ export default function App() {
         const res = await axios.get(`${API}/api/rides/my-active`, { headers: { Authorization: `Bearer ${token}` } });
         const act = res.data.ride || null;
         const pend = res.data.pending_payment_ride || null;
+        const sig = JSON.stringify({ id: act?.id, st: act?.status, dr: act?.driver_id, fin: act?.driver_finishing_prev, dlat: act?.drop_lat, p: pend?.id });
+        if (sig === lastPollHashRef.current) return;
+        lastPollHashRef.current = sig;
+
         if (act) {
           setActiveRide(act);
           setPickup({ lat: act.pickup_lat, lng: act.pickup_lng });
@@ -422,6 +454,7 @@ export default function App() {
     setDriverLoc(null); setRideType('RIDE'); setRideScope('LOCAL'); setParcelMeta(null);
     setMidTripEditModal(false); setPriceChangeConfirm(null);
     lastLiveRouteRef.current = { key: '', lat: 0, lng: 0, time: 0 };
+    lastPollHashRef.current = '';
     loadHistory();
   };
 
@@ -723,13 +756,13 @@ export default function App() {
 
   if (!user) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#fff' }}>
+      <View style={{ flex: 1, backgroundColor: '#fff', paddingBottom: BOT_PAD }}>
         <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
         <View style={styles.welcomeBanner}>
           <ZoddirLogo size={84} />
           <Text style={{ color: '#00D2B8', fontSize: 12, fontWeight: '700', marginTop: 4 }}>{t.tagline}</Text>
         </View>
-        <ScrollView style={{ padding: 24 }}>
+        <ScrollView style={{ padding: 24 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
           <Text style={{ fontSize: 24, fontWeight: '800', color: '#0F172A', marginBottom: 16 }}>{t.welcome}</Text>
           {isRegister && (
             <>
@@ -754,7 +787,7 @@ export default function App() {
           <TouchableOpacity style={styles.navyBtn} onPress={handleAuth} disabled={loading}>
             {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{isRegister ? t.createAcc : t.continueBtn}</Text>}
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setIsRegister(!isRegister)} style={{ marginTop: 18, alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => setIsRegister(!isRegister)} style={{ marginTop: 18, alignItems: 'center', marginBottom: 30 }}>
             <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 14 }}>{isRegister ? t.haveAcc : t.newAcc}</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -806,7 +839,7 @@ export default function App() {
   const timerTxt = `${String(Math.floor(tripSec / 60)).padStart(2, '0')}:${String(tripSec % 60).padStart(2, '0')}`;
   if (stage === 'PLAN') {
     return (
-      <View style={[styles.fullWhite, { paddingTop: TOP_PAD }]}>
+      <View style={[styles.fullWhite, { paddingTop: TOP_PAD, paddingBottom: BOT_PAD }]}>
         <StatusBar barStyle="dark-content" />
         <View style={styles.planHeader}>
           <TouchableOpacity onPress={() => { clearSearchPlan(); setRideType('RIDE'); setStage('MAIN'); }}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
@@ -840,7 +873,7 @@ export default function App() {
           </View>
         </View>
 
-        <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 8 }} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 8 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
           <TouchableOpacity style={styles.setMapRow} onPress={() => { setCenterTemp(pickup); setMapPinLabel(pickupAddress); setStage('PICK_ON_MAP'); }}>
             <View style={[styles.placeIcon, { backgroundColor: '#0F172A' }]}><Ionicons name="pin" size={18} color="#00D2B8" /></View>
             <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A', flex: 1 }}>
@@ -870,7 +903,7 @@ export default function App() {
           <TouchableOpacity style={styles.roundBtn} onPress={() => setStage('PLAN')}><Ionicons name="arrow-back" size={22} color="#0F172A" /></TouchableOpacity>
           <TouchableOpacity style={styles.roundBtn} onPress={() => { fetchGPS(); setRecenterCount((c) => c + 1); }}><Ionicons name="locate" size={22} color="#0F172A" /></TouchableOpacity>
         </View>
-        <View style={styles.zoddirSheet}>
+        <View style={[styles.zoddirSheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
           <View style={styles.sheetHandle} />
           <Text style={styles.sheetTitle}>{activeField === 'PICKUP' ? 'Set your pickup' : activeField.startsWith('STOP') ? 'Set stop location' : 'Set your destination'}</Text>
           <Text style={{ textAlign: 'center', color: '#64748b', fontSize: 12, marginBottom: 10 }}>Drag the map to move the pin</Text>
@@ -938,7 +971,7 @@ export default function App() {
         </View>
 
         {stage === 'CHOOSE' && (
-          <View style={styles.zoddirSheet}>
+          <View style={[styles.zoddirSheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{rideScope === 'INTERCITY' ? `Intercity Rides (${activeDistrict} Outer Zone)` : rideType === 'RENTAL' ? `Rentals (${rentalHours} hr • ${rentalHours * 15} km)` : t.chooseRide}</Text>
             {tripMeta?.km < 0.4 && <View style={styles.closeWarn}><Ionicons name="alert-circle" size={14} color="#9a3412" /><Text style={{ color: '#9a3412', fontSize: 11, fontWeight: '700' }}>Pick-up and drop-off are close ({tripMeta.km} km)</Text></View>}
@@ -980,7 +1013,7 @@ export default function App() {
         )}
 
         {stage === 'CONFIRM_PICKUP' && (
-          <View style={styles.zoddirSheet}>
+          <View style={[styles.zoddirSheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{t.confirmPickup}</Text>
             <Text style={{ textAlign: 'center', color: '#64748b', fontSize: 13, marginBottom: 12 }}>{pickupAddress}</Text>
@@ -991,7 +1024,7 @@ export default function App() {
         )}
 
         {stage === 'ACTIVE' && activeRide && (
-          <View style={styles.zoddirSheet}>
+          <View style={[styles.zoddirSheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
             <View style={styles.sheetHandle} />
             {activeRide.status === 'SEARCHING' && (
               <View style={{ gap: 10 }}>
@@ -1019,6 +1052,15 @@ export default function App() {
 
             {['ACCEPTED', 'ARRIVED', 'STARTED'].includes(activeRide.status) && (
               <View style={{ gap: 8 }}>
+                {activeRide.status === 'ACCEPTED' && activeRide.driver_finishing_prev && (
+                  <View style={{ backgroundColor: '#0F172A', paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="time" size={16} color="#A3E635" />
+                    <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 12, flex: 1 }}>
+                      {bn ? 'ড্রাইভার কাছাকাছি একটি ট্রিপ শেষ করেই আপনার কাছে আসছেন' : 'Dropping off a nearby rider first — heading to you next'}
+                    </Text>
+                  </View>
+                )}
+
                 {activeRide.status === 'ARRIVED' ? (
                   <View style={styles.arrivedBanner}>
                     <Ionicons name="location-sharp" size={20} color="#0F172A" />
@@ -1102,12 +1144,12 @@ export default function App() {
 
         <Modal visible={midTripEditModal} transparent animationType="slide">
           <View style={styles.modalBg}>
-            <View style={[styles.cancelCard, { maxHeight: '85%' }]}>
+            <View style={[styles.cancelCard, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <Text style={{ fontSize: 18, fontWeight: '800' }}>Edit destination / stops</Text>
                 <TouchableOpacity onPress={() => setMidTripEditModal(false)}><Ionicons name="close" size={24} /></TouchableOpacity>
               </View>
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
                 <Text style={styles.lbl}>Destination</Text>
                 <TextInput style={styles.authInput} value={midDropQuery} onFocus={() => setMidActiveField('MID_DROP')} onChangeText={(tx) => searchPlace(tx, 'MID_DROP')} placeholder="Change destination" />
                 {midStops.map((st, i) => (
@@ -1149,7 +1191,7 @@ export default function App() {
 
         <Modal visible={cancelStep > 0} transparent animationType="slide">
           <View style={styles.modalBg}>
-            <View style={styles.cancelCard}>
+            <View style={[styles.cancelCard, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
               {cancelStep === 1 ? (
                 <>
                   <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.cancelQ}</Text>
@@ -1181,7 +1223,7 @@ export default function App() {
       <StatusBar barStyle="dark-content" />
 
       {mainTab === 'HOME' && (
-        <ScrollView style={{ flex: 1, paddingHorizontal: 18 }} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ flex: 1, paddingHorizontal: 18 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={styles.homeTop}>
             <TouchableOpacity onPress={fetchGPS} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
               <View style={styles.tealDot} /><Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>{pickupAddress}</Text>
@@ -1216,7 +1258,7 @@ export default function App() {
             ))}
           </View>
 
-          <TouchableOpacity style={styles.monthlyCard} onPress={() => setServiceModal('MONTHLY')}>
+          <TouchableOpacity style={[styles.monthlyCard, { marginBottom: Math.max(insets.bottom + 95, 110) }]} onPress={() => setServiceModal('MONTHLY')}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: '#A3E635', fontSize: 18, fontWeight: '900' }}>{t.monthlyTitle}</Text>
               <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 4 }}>{t.monthlySub}</Text>
@@ -1234,7 +1276,7 @@ export default function App() {
             <TouchableOpacity style={styles.srvBig} onPress={() => { clearSearchPlan(); setRideType('RIDE'); setSelectedVehicle('CAR'); setStage('PLAN'); }}><Text style={styles.srvBigTxt}>Zoddir Go</Text><Ionicons name="car-sport" size={38} color="#0F172A" /></TouchableOpacity>
             <TouchableOpacity style={[styles.srvBig, { backgroundColor: '#0F172A' }]} onPress={() => { clearSearchPlan(); setRideType('RIDE'); setSelectedVehicle('XL'); setStage('PLAN'); }}><Text style={[styles.srvBigTxt, { color: '#A3E635' }]}>Zoddir XL</Text><MaterialCommunityIcons name="van-passenger" size={38} color="#00D2B8" /></TouchableOpacity>
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingBottom: Math.max(insets.bottom + 95, 110) }}>
             {[
               { title: 'Moto', icon: 'motorbike', mci: true, fn: () => { clearSearchPlan(); setRideType('RIDE'); setSelectedVehicle('BIKE'); setStage('PLAN'); } },
               { title: 'CNG', icon: 'rickshaw', mci: true, fn: () => { clearSearchPlan(); setRideType('RIDE'); setSelectedVehicle('CNG'); setStage('PLAN'); } },
@@ -1266,6 +1308,7 @@ export default function App() {
             </View>
           ))}
           {history.length === 0 && <Text style={{ color: '#64748b' }}>{t.noHistory}</Text>}
+          <View style={{ height: Math.max(insets.bottom + 95, 110) }} />
         </ScrollView>
       )}
 
@@ -1288,7 +1331,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      <View style={styles.floatNav}>
+      <View style={[styles.floatNav, { bottom: Math.max(insets.bottom + 10, 14) }]}>
         {[
           { k: 'HOME', lbl: t.home, icon: 'home' },
           { k: 'SERVICES', lbl: t.services, icon: 'grid' },
@@ -1309,13 +1352,11 @@ export default function App() {
         visible={!!completedReceipt}
         transparent
         animationType="slide"
-        onRequestClose={() => {
-          if (!isPayLocked) { setCompletedReceipt(null); resetToHome(); }
-        }}
+        onRequestClose={() => { if (!isPayLocked) { setCompletedReceipt(null); resetToHome(); } }}
       >
         <View style={styles.modalBg}>
           <View style={[styles.cancelCard, { borderRadius: 24, margin: 14, maxHeight: '90%' }]}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
               {isPayLocked ? (
                 <View style={{ alignItems: 'center', gap: 10 }}>
                   <PaymentLogo method={completedReceipt.payment_method} size={52} />
@@ -1335,10 +1376,7 @@ export default function App() {
                         {personalPayNumber || (bn ? 'ড্রাইভার নম্বর সেট করেননি' : 'Number not set by driver')}
                       </Text>
                       {!!personalPayNumber && (
-                        <TouchableOpacity
-                          style={[styles.copyNumBtn, copiedNum && { backgroundColor: '#059669' }]}
-                          onPress={copyPayNumber}
-                        >
+                        <TouchableOpacity style={[styles.copyNumBtn, copiedNum && { backgroundColor: '#059669' }]} onPress={copyPayNumber}>
                           <Ionicons name={copiedNum ? 'checkmark-done' : 'copy'} size={18} color="#fff" />
                           <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14 }}>
                             {copiedNum ? (bn ? 'নম্বর কপি হয়েছে!' : 'Copied!') : (bn ? 'নম্বর কপি করুন' : 'Copy Number')}
@@ -1349,12 +1387,7 @@ export default function App() {
                   )}
 
                   {qrSrc ? (
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={handleDownloadOrShareQr}
-                      onLongPress={handleDownloadOrShareQr}
-                      style={styles.qrFrame}
-                    >
+                    <TouchableOpacity activeOpacity={0.85} onPress={handleDownloadOrShareQr} onLongPress={handleDownloadOrShareQr} style={styles.qrFrame}>
                       <Image source={{ uri: qrSrc }} style={{ width: 195, height: 195 }} resizeMode="contain" />
                       <Text style={{ fontSize: 11, color: '#64748b', marginTop: 4, fontWeight: '700' }}>
                         {bn ? '👆 ট্যাপ করলে সরাসরি গ্যালারিতে ডাউনলোড হবে' : '👆 Tap to download QR to Gallery'}
@@ -1470,6 +1503,14 @@ export default function App() {
   );
 }
 
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <RiderMainApp />
+    </SafeAreaProvider>
+  );
+}
+
 const styles = StyleSheet.create({
   fullWhite: { flex: 1, backgroundColor: '#fff' },
   welcomeBanner: { height: 220, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
@@ -1488,7 +1529,7 @@ const styles = StyleSheet.create({
   recentBox: { borderWidth: 1, borderColor: '#f1f5f9', borderRadius: 16, paddingHorizontal: 12, marginBottom: 14 },
   recentRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#f8fafc' },
   placeIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
-  monthlyCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', padding: 18, borderRadius: 20, marginBottom: 100, borderWidth: 1.5, borderColor: '#00D2B8' },
+  monthlyCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', padding: 18, borderRadius: 20, borderWidth: 1.5, borderColor: '#00D2B8' },
   pageH1: { fontSize: 30, fontWeight: '800', color: '#0F172A', marginVertical: 12 },
   srvBig: { flex: 1, backgroundColor: '#f1f5f9', padding: 16, borderRadius: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   srvBigTxt: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
@@ -1499,7 +1540,7 @@ const styles = StyleSheet.create({
   ratingPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#A3E635', alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, marginTop: 6 },
   accAvatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
   accTile: { flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
-  floatNav: { position: 'absolute', bottom: 14, left: 16, right: 16, flexDirection: 'row', backgroundColor: '#0F172A', borderRadius: 32, padding: 6, elevation: 12 },
+  floatNav: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', backgroundColor: '#0F172A', borderRadius: 32, padding: 6, elevation: 12 },
   navTab: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 24 },
   navTabActive: { backgroundColor: '#1e293b' },
   planHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 12 },
@@ -1516,7 +1557,7 @@ const styles = StyleSheet.create({
   mapTopBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10, gap: 8 },
   roundBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 6 },
   topRoutePill: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 24, elevation: 6 },
-  zoddirSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingBottom: 22, paddingTop: 10, elevation: 20 },
+  zoddirSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 10, elevation: 20 },
   sheetHandle: { width: 40, height: 4, backgroundColor: '#cbd5e1', borderRadius: 4, alignSelf: 'center', marginBottom: 10 },
   sheetTitle: { fontSize: 19, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginBottom: 8 },
   closeWarn: { flexDirection: 'row', gap: 4, backgroundColor: '#ffedd5', padding: 8, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },

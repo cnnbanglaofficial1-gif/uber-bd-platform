@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet, Text, View, Modal, TouchableOpacity, TextInput,
-  ScrollView, Image, Alert, ActivityIndicator
+  ScrollView, Image, Alert, ActivityIndicator, KeyboardAvoidingView, Platform
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import axios from 'axios';
@@ -13,6 +14,7 @@ export default function AccountModal({
   visible, mode, onClose, user, token, API, onUpdateUser, onLogout,
   paymentMethod, setPaymentMethod, promoCode, setPromoCode, driverInfo, lang, setLang, pubSettings = {}
 }) {
+  const insets = useSafeAreaInsets();
   const t = STRINGS[lang || 'en'];
   const bn = lang === 'bn';
   const [accTab, setAccTab] = useState('Home');
@@ -28,13 +30,14 @@ export default function AccountModal({
   const [voucherInput, setVoucherInput] = useState('');
 
   useEffect(() => {
+    if (!visible) return;
     if (user) {
       setName(user.name || ''); setGender(user.gender || 'Man');
       setPhone(user.phone || ''); setEmail(user.email || '');
       setAvatar(user.avatar_url || null);
     }
     setVoucherInput(promoCode || '');
-  }, [user, visible]);
+  }, [visible, user?.id]);
 
   const pickPhoto = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.25, base64: true });
@@ -82,9 +85,9 @@ export default function AccountModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.container}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.container, { paddingTop: Math.max(insets.top, 8), paddingBottom: Math.max(insets.bottom, 8) }]}>
         {mode === 'DRIVER_PROFILE' && driverInfo && (
-          <ScrollView style={{ flex: 1 }}>
+          <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
             <View style={styles.header}>
               <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
               <Text style={styles.headerTitle}>Zoddir Driver</Text>
@@ -107,7 +110,7 @@ export default function AccountModal({
         )}
 
         {(mode === 'WALLET' || mode === 'PAY_WITH') && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <View style={styles.simpleHeader}>
               <TouchableOpacity onPress={onClose}><Ionicons name={mode === 'PAY_WITH' ? 'close' : 'arrow-back'} size={26} color="#0F172A" /></TouchableOpacity>
               <Text style={{ fontSize: 26, fontWeight: '800', color: '#0F172A', marginTop: 12 }}>
@@ -118,7 +121,7 @@ export default function AccountModal({
             <View style={styles.zoddirCashCard}>
               <Text style={{ fontSize: 13, color: '#00D2B8', fontWeight: '700' }}>Zoddir Pay</Text>
               <Text style={{ fontSize: 16, fontWeight: '800', color: '#fff', marginTop: 4 }}>
-                {bn ? 'ট্রিপ শেষে ক্যাশ বা বাংলা QR স্ক্যান করে পেমেন্ট করুন' : 'Select Cash or Bangla QR — pay directly at trip end'}
+                {bn ? 'ট্রিপ শেষে ক্যাশ, bKash/Nagad বা বাংলা QR-এ পেমেন্ট করুন' : 'Select Cash, bKash/Nagad or Bangla QR — pay directly at trip end'}
               </Text>
             </View>
 
@@ -164,7 +167,7 @@ export default function AccountModal({
               ))}
             </View>
 
-            <ScrollView style={{ flex: 1, padding: 20 }}>
+            <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
               {accTab === 'Home' && (
                 <View style={{ alignItems: 'center' }}>
                   {avatar ? <Image source={{ uri: avatar }} style={styles.bigAvatar} /> : <View style={styles.bigAvatarPlaceholder}><Ionicons name="person" size={44} color="#00D2B8" /></View>}
@@ -226,14 +229,14 @@ export default function AccountModal({
             </ScrollView>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingTop: 20, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingTop: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   headerTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
   simpleHeader: { marginBottom: 16 },
   tabRow: { flexDirection: 'row', borderBottomWidth: 1, borderColor: '#e2e8f0' },

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Modal, TouchableOpacity, TextInput, ScrollView, Switch, Alert, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, Modal, TouchableOpacity, TextInput, ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import { STRINGS } from './i18n';
@@ -7,6 +8,7 @@ import { STRINGS } from './i18n';
 export default function ServicesModal({
   visible, mode, onClose, user, token, API, pickupAddress, lang, onStartRentalBook, onStartParcelBook
 }) {
+  const insets = useSafeAreaInsets();
   const t = STRINGS[lang || 'en'];
   const [loading, setLoading] = useState(false);
   const [hours, setHours] = useState(1);
@@ -51,9 +53,9 @@ export default function ServicesModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.container}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.container, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 10) }]}>
         {mode === 'RENTAL' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
             <Text style={styles.bigTitle}>{t.hourlyTitle}</Text>
             <Text style={{ color: '#64748b', marginBottom: 24 }}>{t.hourlySub}</Text>
@@ -77,7 +79,7 @@ export default function ServicesModal({
         )}
 
         {mode === 'PARCEL' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
             <Text style={styles.bigTitle}>{t.parcelTitle}</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
@@ -109,7 +111,7 @@ export default function ServicesModal({
         )}
 
         {mode === 'MONTHLY' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
             <Text style={styles.bigTitle}>{t.monthlyFormTitle}</Text>
             <Text style={{ color: '#64748b', marginBottom: 14 }}>{t.monthlyFormSub}</Text>
@@ -145,13 +147,13 @@ export default function ServicesModal({
             <TouchableOpacity style={styles.navyBtn} onPress={submitMonthly} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.submitMonthlyBtn}</Text>}</TouchableOpacity>
           </ScrollView>
         )}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', paddingTop: 16 },
+  container: { flex: 1, backgroundColor: '#fff' },
   bigTitle: { fontSize: 24, fontWeight: '800', color: '#0F172A', marginTop: 10, marginBottom: 6 },
   hourRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', marginVertical: 14 },
   circleBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },

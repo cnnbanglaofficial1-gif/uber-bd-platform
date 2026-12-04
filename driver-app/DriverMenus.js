@@ -3,6 +3,7 @@ import {
   StyleSheet, Text, View, Modal, TouchableOpacity, TextInput,
   ScrollView, Image, Alert, ActivityIndicator, Share, Linking, Switch
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import axios from 'axios';
@@ -17,6 +18,7 @@ export default function DriverMenus({
   wallet, txns, withdraws, duePayments = [], onReloadWallet, lang, setLang, nightMode, setNightMode,
   recordOnTrip, setRecordOnTrip, onOpenSafety, onOpenSupport
 }) {
+  const insets = useSafeAreaInsets();
   const t = STRINGS[lang || 'en'];
   const bn = lang === 'bn';
   const dp = user?.driverProfile || {};
@@ -73,6 +75,7 @@ export default function DriverMenus({
   }, [screen]);
 
   useEffect(() => {
+    if (!screen) return;
     if (user) {
       setPName(user.name || ''); setPPhone(user.phone || '');
       setPBkash(user.bkash_number || ''); setPNagad(user.nagad_number || '');
@@ -85,7 +88,7 @@ export default function DriverMenus({
       setQrPhoto(dp.qr_photo || null);
     }
     if (Number(wallet?.balance) < 0) setDueAmount(String(Math.abs(Number(wallet.balance)).toFixed(0)));
-  }, [user, screen]);
+  }, [screen, user?.id]);
 
   const saveAll = async (extra = {}) => {
     setLoading(true);
@@ -144,7 +147,7 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.post(`${API}/api/driver/pay-due`, { amount: Number(dueAmount), method: dueMethod, trx_id: dueTrx }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Submitted', 'Payment submitted! Admin will approve and clear your due.');
+      Alert.alert('Submitted', 'Payment submitted! Admin will approve and reactivate your ID.');
       setDueTrx(''); onReloadWallet(); setScreen('WALLET');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
@@ -156,10 +159,10 @@ export default function DriverMenus({
 
   return (
     <Modal visible={!!screen} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, nightMode && { backgroundColor: '#0F172A' }]}>
+      <View style={[styles.container, nightMode && { backgroundColor: '#0F172A' }, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 10) }]}>
 
         {screen === 'ACCOUNT' && (
-          <ScrollView style={{ flex: 1 }}>
+          <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <View style={styles.header}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.bigHeaderTxt}>{t.account}</Text></View>
             {[
               { lbl: t.vehicles, sub: `${dp.vehicle_model || dp.vehicle_type} • ${dp.plate_number || ''}`, icon: 'car-cog', to: 'VEHICLES' },
@@ -186,7 +189,7 @@ export default function DriverMenus({
               <Text style={styles.navTitle}>{t.vehicles}</Text>
               <TouchableOpacity style={styles.addVehBtn} onPress={() => setScreen('ADD_VEHICLE')}><Ionicons name="add" size={16} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '800', fontSize: 12 }}>Edit</Text></TouchableOpacity>
             </View>
-            <ScrollView style={{ padding: 20 }}>
+            <ScrollView style={{ padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
               <TouchableOpacity style={styles.vehCard} onPress={() => setScreen('DOCUMENTS')}>
                 <MaterialCommunityIcons name={dp.vehicle_type === 'BIKE' ? 'motorbike' : 'car-side'} size={36} color="#0F172A" />
                 <View style={{ flex: 1 }}>
@@ -201,7 +204,7 @@ export default function DriverMenus({
         )}
 
         {screen === 'ADD_VEHICLE' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={() => setScreen('VEHICLES')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
             <Text style={{ fontSize: 24, fontWeight: '800', marginTop: 14, marginBottom: 12 }}>Vehicle Details</Text>
             <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14 }}>
@@ -226,7 +229,7 @@ export default function DriverMenus({
         )}
 
         {screen === 'DOCUMENTS' && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity>
             <Text style={{ fontSize: 26, fontWeight: '800', marginTop: 14, color: '#0F172A' }}>{dp.vehicle_type} Documents</Text>
             <Text style={{ fontSize: 13, color: '#475569', marginTop: 4, marginBottom: 16 }}>Required documents configured by Admin:</Text>
@@ -261,13 +264,24 @@ export default function DriverMenus({
           </View>
         )}
 
-        {/* WALLET + PERSONAL BKASH / NAGAD NUMBERS + BANGLA QR UPLOAD + PAY DUE + CASH OUT */}
         {(screen === 'WALLET' || screen === 'PAY_DUE') && (
-          <ScrollView style={{ flex: 1, padding: 20 }}>
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 }}>
               <TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color="#0F172A" /></TouchableOpacity>
               <Text style={{ fontSize: 22, fontWeight: '800', color: '#0F172A' }}>{t.walletBal}</Text>
             </View>
+
+            {dp.due_suspended && (
+              <View style={styles.dueSuspendBanner}>
+                <Ionicons name="ban" size={22} color="#e11d48" />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '900', color: '#be123c', fontSize: 14 }}>{bn ? 'বকেয়ার কারণে আইডি সাময়িক বন্ধ (Suspended)' : 'ID Suspended (Due Limit Reached)'}</Text>
+                  <Text style={{ fontSize: 11, color: '#9f1239' }}>
+                    {bn ? `অটো চালু করতে সর্বনিম্ন ৳${pubSettings.min_due_reactivate_pay || 500} পরিশোধ করে TrxID দিন।` : `Pay minimum ৳${pubSettings.min_due_reactivate_pay || 500} below to auto-reactivate your ID.`}
+                  </Text>
+                </View>
+              </View>
+            )}
 
             <View style={styles.walletBox}>
               <Text style={{ color: '#00D2B8', fontSize: 13, fontWeight: '700' }}>{t.walletBal}</Text>
@@ -275,7 +289,6 @@ export default function DriverMenus({
               <Text style={{ fontSize: 12, color: '#cbd5e1' }}>Today: {wallet.today_earned || 0}৳ • Total: {wallet.total_earned}৳</Text>
             </View>
 
-            {/* PERSONAL BKASH & NAGAD SETUP FOR RIDER PAYMENTS */}
             <View style={styles.qrUploadCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                 <PaymentLogo method="BKASH" size={30} />
@@ -285,7 +298,7 @@ export default function DriverMenus({
                     {bn ? 'আমার ব্যক্তিগত bKash ও Nagad নম্বর' : 'Personal bKash & Nagad Numbers'}
                   </Text>
                   <Text style={{ fontSize: 11, color: '#64748b' }}>
-                    {bn ? 'যাত্রী bKash বা Nagad সিলেক্ট করলে ট্রিপ শেষে আপনার এই নম্বর পপ-আপে দেখবে ও কপি করে পেমেন্ট করবে।' : 'Shown to riders at trip end when they pay via bKash / Nagad.'}
+                    {bn ? 'যাত্রী bKash বা Nagad সিলেক্ট করলে ট্রিপ শেষে আপনার এই নম্বর দেখবে।' : 'Shown to riders at trip end when paying via bKash / Nagad.'}
                   </Text>
                 </View>
               </View>
@@ -298,14 +311,13 @@ export default function DriverMenus({
               </TouchableOpacity>
             </View>
 
-            {/* DRIVER BANGLA QR UPLOAD CARD */}
             <View style={styles.qrUploadCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <PaymentLogo method="BANGLA_QR" size={40} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>My Bangla QR</Text>
                   <Text style={{ fontSize: 11, color: '#64748b' }}>
-                    {qrPhoto ? 'QR Uploaded! Riders will scan or download this at trip end.' : 'Upload your Bangla QR so riders can scan & pay directly.'}
+                    {qrPhoto ? 'QR Uploaded! Riders can scan or download this.' : 'Upload your Bangla QR so riders can scan & pay directly.'}
                   </Text>
                 </View>
               </View>
@@ -365,7 +377,6 @@ export default function DriverMenus({
           </ScrollView>
         )}
 
-        {/* EARNINGS DETAIL */}
         {screen === 'EARNINGS_DETAIL' && (
           <View style={{ flex: 1 }}>
             <View style={styles.topNav}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.navTitle}>30-Day & Trip History</Text><View style={{ width: 24 }} /></View>
@@ -373,7 +384,7 @@ export default function DriverMenus({
               <TouchableOpacity onPress={() => setEarnTab('DAILY')} style={[styles.tabBtn, earnTab === 'DAILY' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>Daily (30 Days)</Text></TouchableOpacity>
               <TouchableOpacity onPress={() => setEarnTab('TRIPS')} style={[styles.tabBtn, earnTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>All Trips ({earnDetail.trips.length})</Text></TouchableOpacity>
             </View>
-            <ScrollView style={{ flex: 1, padding: 16 }}>
+            <ScrollView style={{ flex: 1, padding: 16 }} keyboardShouldPersistTaps="handled">
               {earnTab === 'DAILY' ? (
                 earnDetail.daily.map((d) => (
                   <View key={d.day} style={styles.dailyCard}>
@@ -408,7 +419,7 @@ export default function DriverMenus({
         )}
 
         {(screen === 'PROFILE' || screen === 'PUBLIC_PROFILE') && (
-          <ScrollView style={{ flex: 1 }}>
+          <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, justifyContent: 'space-between' }}><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} /></TouchableOpacity><Text style={{ fontSize: 18, fontWeight: '800' }}>Profile</Text><TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }}><Ionicons name="camera" size={22} color="#00D2B8" /></TouchableOpacity></View>
             <View style={styles.pubBanner}>
               <TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }} style={{ alignItems: 'center' }}>
@@ -479,7 +490,7 @@ export default function DriverMenus({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', paddingTop: 16 },
+  container: { flex: 1, backgroundColor: '#fff' },
   header: { padding: 20 },
   bigHeaderTxt: { fontSize: 28, fontWeight: '800', marginTop: 12, color: '#0F172A' },
   topNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderColor: '#f1f5f9' },
@@ -500,6 +511,7 @@ const styles = StyleSheet.create({
   docRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, borderColor: '#f1f5f9' },
   docPreviewBox: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 16, marginVertical: 20, padding: 12 },
   walletBox: { backgroundColor: '#0F172A', padding: 20, borderRadius: 18, marginBottom: 16, borderWidth: 1.5, borderColor: '#00D2B8' },
+  dueSuspendBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#ffe4e6', borderWidth: 1.5, borderColor: '#e11d48', padding: 12, borderRadius: 14, marginBottom: 12 },
   qrUploadCard: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 18, borderWidth: 1.5, borderColor: '#00D2B8', marginBottom: 16 },
   dueCard: { backgroundColor: '#fff1f2', padding: 16, borderRadius: 18, borderWidth: 1, borderColor: '#fecdd3', marginBottom: 20 },
   merchantBox: { backgroundColor: '#fff', padding: 14, borderRadius: 14, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' },

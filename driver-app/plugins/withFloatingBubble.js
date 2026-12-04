@@ -84,6 +84,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -98,6 +99,19 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
   }
 
   override fun getName(): String = "FloatingBubbleModule"
+
+  @ReactMethod
+  fun setKeepScreenOn(enable: Boolean) {
+    try {
+      val act = reactCtx.currentActivity ?: return
+      act.runOnUiThread {
+        try {
+          if (enable) act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          else act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } catch (_: Exception) {}
+      }
+    } catch (_: Exception) {}
+  }
 
   @ReactMethod
   fun canDrawOverlays(promise: Promise) {
@@ -123,6 +137,7 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
   fun showBubble() {
     try {
       if (!Settings.canDrawOverlays(reactCtx)) return
+      FloatingBubbleService.isAppInForeground = false
       val intent = Intent(reactCtx, FloatingBubbleService::class.java)
       intent.action = FloatingBubbleService.ACTION_SHOW_BUBBLE
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -136,8 +151,8 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
   @ReactMethod
   fun hideBubble() {
     try {
+      FloatingBubbleService.hideImmediate()
       val intent = Intent(reactCtx, FloatingBubbleService::class.java)
-      intent.action = FloatingBubbleService.ACTION_HIDE_ALL
       reactCtx.stopService(intent)
     } catch (_: Exception) {}
   }
@@ -154,7 +169,7 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
     seconds: Int
   ) {
     try {
-      if (!Settings.canDrawOverlays(reactCtx)) return
+      if (!Settings.canDrawOverlays(reactCtx) || FloatingBubbleService.isAppInForeground) return
       val intent = Intent(reactCtx, FloatingBubbleService::class.java)
       intent.action = FloatingBubbleService.ACTION_SHOW_OFFER
       intent.putExtra("rideId", rideId)
@@ -176,9 +191,7 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
   @ReactMethod
   fun hideRideOffer() {
     try {
-      val intent = Intent(reactCtx, FloatingBubbleService::class.java)
-      intent.action = FloatingBubbleService.ACTION_HIDE_OFFER
-      reactCtx.startService(intent)
+      FloatingBubbleService.hideOfferImmediate()
     } catch (_: Exception) {}
   }
 
@@ -261,8 +274,27 @@ class FloatingBubbleService : Service() {
     private const val CHANNEL_ID = "zoddir_bubble_channel"
     private const val NOTIF_ID = 9091
 
+    @Volatile var isAppInForeground: Boolean = true
+    @Volatile var instance: FloatingBubbleService? = null
     @Volatile var pendingAction: String? = null
     @Volatile var pendingRideId: String? = null
+
+    fun hideImmediate() {
+      isAppInForeground = true
+      Handler(Looper.getMainLooper()).post {
+        instance?.let { svc ->
+          svc.removeOffer()
+          svc.removeBubble()
+          svc.stopSelf()
+        }
+      }
+    }
+
+    fun hideOfferImmediate() {
+      Handler(Looper.getMainLooper()).post {
+        instance?.removeOffer()
+      }
+    }
   }
 
   private lateinit var windowManager: WindowManager
@@ -278,6 +310,7 @@ class FloatingBubbleService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    instance = this
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     startForegroundSafe()
   }
@@ -311,7 +344,9 @@ class FloatingBubbleService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (!Settings.canDrawOverlays(this)) {
+    if (!Settings.canDrawOverlays(this) || isAppInForeground) {
+      removeOffer()
+      removeBubble()
       stopSelf()
       return START_NOT_STICKY
     }
@@ -347,15 +382,19 @@ class FloatingBubbleService : Service() {
 
   private fun bringAppToFront() {
     try {
+      isAppInForeground = true
+      removeOffer()
+      removeBubble()
       val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
       }
       if (launch != null) startActivity(launch)
+      stopSelf()
     } catch (_: Exception) {}
   }
 
   private fun showBubbleView() {
-    if (bubbleView != null) return
+    if (bubbleView != null || isAppInForeground) return
     val sizePx = dp(64)
     val wrap = FrameLayout(this)
     val bg = GradientDrawable().apply {
@@ -376,8 +415,7 @@ class FloatingBubbleService : Service() {
       }
       clipToOutline = true
     }
-    val imgLp = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER)
-    wrap.addView(iconView, imgLp)
+    wrap.addView(iconView, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER))
 
     val params = WindowManager.LayoutParams(
       sizePx, sizePx, overlayType(),
@@ -392,23 +430,15 @@ class FloatingBubbleService : Service() {
     var initX = 0; var initY = 0; var touchX = 0f; var touchY = 0f; var moved = false
     wrap.setOnTouchListener { _, ev ->
       when (ev.action) {
-        MotionEvent.ACTION_DOWN -> {
-          initX = params.x; initY = params.y
-          touchX = ev.rawX; touchY = ev.rawY; moved = false; true
-        }
+        MotionEvent.ACTION_DOWN -> { initX = params.x; initY = params.y; touchX = ev.rawX; touchY = ev.rawY; moved = false; true }
         MotionEvent.ACTION_MOVE -> {
-          val dx = (ev.rawX - touchX).toInt()
-          val dy = (ev.rawY - touchY).toInt()
+          val dx = (ev.rawX - touchX).toInt(); val dy = (ev.rawY - touchY).toInt()
           if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) moved = true
-          params.x = initX + dx
-          params.y = initY + dy
+          params.x = initX + dx; params.y = initY + dy
           try { windowManager.updateViewLayout(wrap, params) } catch (_: Exception) {}
           true
         }
-        MotionEvent.ACTION_UP -> {
-          if (!moved) bringAppToFront()
-          true
-        }
+        MotionEvent.ACTION_UP -> { if (!moved) bringAppToFront(); true }
         else -> false
       }
     }
@@ -422,6 +452,7 @@ class FloatingBubbleService : Service() {
     rideId: String, fareText: String, serviceLabel: String,
     metaLine: String, surgeText: String, pickupText: String, dropText: String, seconds: Int
   ) {
+    if (isAppInForeground) return
     removeOffer()
     val cardW = (resources.displayMetrics.widthPixels * 0.90).toInt()
     val card = LinearLayout(this).apply {
@@ -435,124 +466,63 @@ class FloatingBubbleService : Service() {
       elevation = dp(16).toFloat()
     }
 
-    val topRow = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-    val leftBadges = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-    }
+    val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    val leftBadges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
     val svcBadge = TextView(this).apply {
-      text = serviceLabel
-      setTextColor(Color.parseColor("#0F172A"))
-      textSize = 12f
-      setTypeface(null, Typeface.BOLD)
+      text = serviceLabel; setTextColor(Color.parseColor("#0F172A")); textSize = 12f; setTypeface(null, Typeface.BOLD)
       setPadding(dp(10), dp(4), dp(10), dp(4))
       background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.parseColor("#A3E635")) }
     }
     val excBadge = TextView(this).apply {
-      text = "Exclusive"
-      setTextColor(Color.parseColor("#00D2B8"))
-      textSize = 12f
-      setTypeface(null, Typeface.BOLD)
+      text = "Exclusive"; setTextColor(Color.parseColor("#00D2B8")); textSize = 12f; setTypeface(null, Typeface.BOLD)
       setPadding(dp(10), dp(4), dp(10), dp(4))
       background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.parseColor("#1E293B")) }
       layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) }
     }
-    leftBadges.addView(svcBadge)
-    leftBadges.addView(excBadge)
+    leftBadges.addView(svcBadge); leftBadges.addView(excBadge)
 
     val closeBtn = TextView(this).apply {
-      text = "✕"
-      setTextColor(Color.parseColor("#CBD5E1"))
-      textSize = 16f
-      setTypeface(null, Typeface.BOLD)
-      gravity = Gravity.CENTER
-      width = dp(34); height = dp(34)
+      text = "✕"; setTextColor(Color.parseColor("#CBD5E1")); textSize = 16f; setTypeface(null, Typeface.BOLD)
+      gravity = Gravity.CENTER; width = dp(34); height = dp(34)
       background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1E293B")) }
       setOnClickListener {
-        pendingAction = "DECLINE"
-        pendingRideId = rideId
+        pendingAction = "DECLINE"; pendingRideId = rideId
         FloatingBubbleModule.emitAction("DECLINE", rideId)
         removeOffer()
       }
     }
-    topRow.addView(leftBadges)
-    topRow.addView(closeBtn)
+    topRow.addView(leftBadges); topRow.addView(closeBtn)
     card.addView(topRow)
 
-    val fareTv = TextView(this).apply {
-      text = "৳ " + fareText + " BDT"
-      setTextColor(Color.WHITE)
-      textSize = 30f
-      setTypeface(null, Typeface.BOLD)
-      setPadding(0, dp(8), 0, dp(2))
-    }
-    card.addView(fareTv)
-
-    val metaTv = TextView(this).apply {
-      text = metaLine
-      setTextColor(Color.parseColor("#94A3B8"))
-      textSize = 12f
-      setTypeface(null, Typeface.BOLD)
-    }
-    card.addView(metaTv)
-
+    card.addView(TextView(this).apply {
+      text = "৳ " + fareText + " BDT"; setTextColor(Color.WHITE); textSize = 30f; setTypeface(null, Typeface.BOLD); setPadding(0, dp(8), 0, dp(2))
+    })
+    card.addView(TextView(this).apply {
+      text = metaLine; setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setTypeface(null, Typeface.BOLD)
+    })
     if (surgeText.isNotEmpty()) {
-      val surgeTv = TextView(this).apply {
-        text = "⚡ " + surgeText
-        setTextColor(Color.parseColor("#A3E635"))
-        textSize = 12f
-        setTypeface(null, Typeface.BOLD)
-        setPadding(0, dp(4), 0, 0)
-      }
-      card.addView(surgeTv)
+      card.addView(TextView(this).apply {
+        text = "⚡ " + surgeText; setTextColor(Color.parseColor("#A3E635")); textSize = 12f; setTypeface(null, Typeface.BOLD); setPadding(0, dp(4), 0, 0)
+      })
     }
 
     val routeBox = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(dp(12), dp(10), dp(12), dp(10))
+      orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10))
       background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#1E293B")) }
-      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-        topMargin = dp(10); bottomMargin = dp(12)
-      }
+      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(12) }
     }
-    val pickTv = TextView(this).apply {
-      text = "● Pickup: " + pickupText
-      setTextColor(Color.parseColor("#00D2B8"))
-      textSize = 13f
-      setTypeface(null, Typeface.BOLD)
-      maxLines = 2
-    }
-    val dropTv = TextView(this).apply {
-      text = "■ Dropoff: " + dropText
-      setTextColor(Color.parseColor("#E2E8F0"))
-      textSize = 13f
-      setPadding(0, dp(6), 0, 0)
-      maxLines = 2
-    }
-    routeBox.addView(pickTv)
-    routeBox.addView(dropTv)
+    routeBox.addView(TextView(this).apply { text = "● Pickup: " + pickupText; setTextColor(Color.parseColor("#00D2B8")); textSize = 13f; setTypeface(null, Typeface.BOLD); maxLines = 2 })
+    routeBox.addView(TextView(this).apply { text = "■ Dropoff: " + dropText; setTextColor(Color.parseColor("#E2E8F0")); textSize = 13f; setPadding(0, dp(6), 0, 0); maxLines = 2 })
     card.addView(routeBox)
 
     var secLeft = seconds
     val acceptBtn = TextView(this).apply {
-      text = "ACCEPT (" + secLeft + "s)"
-      setTextColor(Color.parseColor("#0F172A"))
-      textSize = 16f
-      setTypeface(null, Typeface.BOLD)
-      gravity = Gravity.CENTER
-      setPadding(0, dp(14), 0, dp(14))
-      background = GradientDrawable(
-        GradientDrawable.Orientation.LEFT_RIGHT,
-        intArrayOf(Color.parseColor("#A3E635"), Color.parseColor("#00D2B8"))
-      ).apply { cornerRadius = dp(14).toFloat() }
+      text = "ACCEPT (" + secLeft + "s)"; setTextColor(Color.parseColor("#0F172A")); textSize = 16f; setTypeface(null, Typeface.BOLD)
+      gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(14))
+      background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#A3E635"), Color.parseColor("#00D2B8"))).apply { cornerRadius = dp(14).toFloat() }
       setOnClickListener {
-        pendingAction = "ACCEPT"
-        pendingRideId = rideId
+        pendingAction = "ACCEPT"; pendingRideId = rideId
         FloatingBubbleModule.emitAction("ACCEPT", rideId)
-        removeOffer()
         bringAppToFront()
       }
     }
@@ -562,9 +532,7 @@ class FloatingBubbleService : Service() {
       cardW, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
       WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
       PixelFormat.TRANSLUCENT
-    ).apply {
-      gravity = Gravity.CENTER
-    }
+    ).apply { gravity = Gravity.CENTER }
 
     offerView = card
     try { windowManager.addView(card, params) } catch (_: Exception) { offerView = null }
@@ -572,30 +540,27 @@ class FloatingBubbleService : Service() {
     countdownRunnable = object : Runnable {
       override fun run() {
         secLeft -= 1
-        if (secLeft <= 0) {
-          removeOffer()
-        } else {
-          acceptBtn.text = "ACCEPT (" + secLeft + "s)"
-          handler.postDelayed(this, 1000)
-        }
+        if (secLeft <= 0) removeOffer()
+        else { acceptBtn.text = "ACCEPT (" + secLeft + "s)"; handler.postDelayed(this, 1000) }
       }
     }
     handler.postDelayed(countdownRunnable!!, 1000)
   }
 
-  private fun removeOffer() {
+  fun removeOffer() {
     countdownRunnable?.let { handler.removeCallbacks(it) }
     countdownRunnable = null
     offerView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
     offerView = null
   }
 
-  private fun removeBubble() {
+  fun removeBubble() {
     bubbleView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
     bubbleView = null
   }
 
   override fun onDestroy() {
+    if (instance === this) instance = null
     removeOffer()
     removeBubble()
     super.onDestroy()

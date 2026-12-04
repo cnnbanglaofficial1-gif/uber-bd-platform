@@ -11,6 +11,8 @@
     },
     "android": {
       "package": "com.masudranaxyz.zoddir",
+      "versionCode": 2,
+      "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/icon.png"
