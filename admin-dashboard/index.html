@@ -59,7 +59,7 @@
       <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📅 Monthly</button>
       <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">⚙️ ভাড়া, প্রমো ও Quest</button>
       <button onclick="showTab('WITHDRAWS')" id="t_WITHDRAWS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">💸 উইথড্র CSV</button>
-      <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📄 সেটিংস, Due ও ২য় ট্রিপ</button>
+      <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📄 সেটিংস, Destination ও Due</button>
     </div>
 
     <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs"></div>
@@ -258,7 +258,31 @@
 
     <!-- SETTINGS -->
     <div id="sec_SETTINGS" class="tabSec hidden bg-slate-900 p-5 rounded-2xl border border-slate-800 space-y-5 text-xs">
-      <!-- NEW: DUE AUTO-SUSPEND & BACK-TO-BACK QUEUED TRIP RADIUS -->
+      <!-- DRIVER DESTINATION MODE SETTINGS -->
+      <div class="bg-emerald-950/30 p-4 rounded-2xl border border-emerald-500/40 space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <h2 class="font-extrabold text-[#A3E635] text-base">🎯 ড্রাইভার Preferred Destination মোড সেটিংস</h2>
+          <label class="flex items-center gap-2 font-extrabold text-sm text-[#00D2B8] bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700">
+            <input type="checkbox" id="en_driver_dest" class="w-4 h-4" /> Destination সার্ভিস চালু (ON/OFF)
+          </label>
+        </div>
+        <div class="grid md:grid-cols-3 gap-3">
+          <div>
+            <label class="text-slate-300 font-bold">প্রতিদিন সর্বোচ্চ কয়বার Destination সেট করতে পারবে</label>
+            <input id="set_daily_dest_limit" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-extrabold" placeholder="2" />
+          </div>
+          <div>
+            <label class="text-slate-300 font-bold">গন্তব্যের আশেপাশে কত KM ম্যাচ ধরবে</label>
+            <input id="set_dest_match_km" type="number" step="0.5" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" placeholder="4" />
+          </div>
+          <div>
+            <label class="text-slate-300 font-bold">রেঞ্জের বাইরে কত KM দূর থেকে Recommended ট্রিপ যাবে</label>
+            <input id="set_dest_pickup_km" type="number" step="0.5" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" placeholder="10" />
+          </div>
+        </div>
+      </div>
+
+      <!-- DUE AUTO-SUSPEND -->
       <div class="bg-rose-950/30 p-4 rounded-2xl border border-rose-500/40 space-y-3">
         <h2 class="font-extrabold text-rose-400 text-base">🚫 ড্রাইভার Due অটো-Suspend ও অটো-Reactivate সেটিংস</h2>
         <div class="grid md:grid-cols-2 gap-3">
@@ -273,6 +297,7 @@
         </div>
       </div>
 
+      <!-- BACK-TO-BACK QUEUE RADIUS -->
       <div class="bg-sky-950/30 p-4 rounded-2xl border border-[#00D2B8]/40 space-y-3">
         <h2 class="font-extrabold text-[#00D2B8] text-base">🚕 ২য় ট্রিপ (Back-to-Back Queue) — গন্তব্যের কত কিমি আগে নতুন ট্রিপ ঢুকবে</h2>
         <div class="grid grid-cols-2 md:grid-cols-6 gap-2.5">
@@ -461,9 +486,7 @@
     });
     const data = await res.json();
     if (!res.ok) return alert(data.error || 'আপডেট ব্যর্থ');
-    closeEditUser();
-    alert('তথ্য ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে! ✅');
-    loadDashboard();
+    closeEditUser(); alert('আপডেট হয়েছে! ✅'); loadDashboard();
   }
 
   function renderDrivers() {
@@ -472,7 +495,7 @@
     document.getElementById('driversList').innerHTML = list.map(dr => {
       const dynBtns = Object.entries(dr.docs_json || {}).map(([k, v]) => `<button onclick="showDoc('${dr.name} - ${k}', '${v}')" class="bg-slate-700 px-2.5 py-1 rounded-lg">📄 ${k}</button>`).join('');
       const isCarOrXl = dr.vehicle_type === 'CAR' || dr.vehicle_type === 'XL';
-      return `<div class="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700 space-y-2"><div class="flex flex-wrap justify-between items-center gap-2"><div class="flex items-center gap-2.5">${dr.avatar_url ? `<img src="${dr.avatar_url}" class="w-10 h-10 rounded-full object-cover border border-[#00D2B8]" />` : `<div class="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center font-bold">D</div>`}<div><div class="font-extrabold text-white">${dr.name} (${dr.phone}) • ★ ${dr.rating||'5.00'}</div><div class="text-xs text-[#00D2B8]">${dr.vehicle_type} • ${dr.vehicle_model||''} • ${dr.plate_number||''} • ওয়ালেট: <b class="text-[#A3E635]">৳${dr.wallet_balance}</b></div>${(dr.bkash_number||dr.nagad_number)?`<div class="text-[11px] text-slate-300">bKash: ${dr.bkash_number||'-'} | Nagad: ${dr.nagad_number||'-'}</div>`:''}</div></div><div class="flex flex-wrap gap-1.5 text-xs">${dr.due_suspended?`<span class="px-2 py-1 rounded-lg font-bold bg-rose-900 text-rose-200">DUE SUSPENDED</span>`:''}<span class="px-2 py-1 rounded-lg font-bold ${dr.verification_status==='APPROVED'?'bg-emerald-900 text-emerald-300':'bg-amber-900 text-amber-300'}">${dr.verification_status||'PENDING'}</span>${isCarOrXl?`<button onclick="toggleClass(${dr.user_id},'allow_go')" class="px-2 py-1 rounded font-bold ${dr.allow_go?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">Go ${dr.allow_go?'ON':'OFF'}</button><button onclick="toggleClass(${dr.user_id},'allow_premium')" class="px-2 py-1 rounded font-bold ${dr.allow_premium?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">Prem ${dr.allow_premium?'ON':'OFF'}</button><button onclick="toggleClass(${dr.user_id},'allow_xl')" class="px-2 py-1 rounded font-bold ${dr.allow_xl?'bg-purple-400 text-[#0F172A]':'bg-slate-700'}">XL ${dr.allow_xl?'ON':'OFF'}</button>`:''}</div></div><div class="flex flex-wrap gap-2 text-xs">${dynBtns} ${dr.qr_photo ? `<button onclick="showDoc('${dr.name} Bangla QR', '${dr.qr_photo}')" class="bg-[#00D2B8]/20 text-[#00D2B8] px-2.5 py-1 rounded-lg font-bold">🇧🇩 QR</button>` : ''}</div><div class="flex flex-wrap gap-2 pt-1 text-xs"><button onclick="verifyDriver(${dr.user_id}, 'APPROVED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✅ Approve</button><button onclick="verifyDriver(${dr.user_id}, 'REJECTED')" class="bg-amber-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">❌ Reject</button><button onclick="adjustWallet(${dr.user_id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">💰 ওয়ালেট</button><button onclick="openEditUser(${dr.user_id}, 'DRIVER')" class="bg-sky-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✏️ ফোন/পাসওয়ার্ড</button><button onclick="toggleUserActive(${dr.user_id}, ${!dr.is_active})" class="${dr.is_active?'bg-rose-600 text-white':'bg-sky-500 text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${dr.is_active?'🚫 Suspend':'🔓 Active'}</button><button onclick="deleteUserPermanently(${dr.user_id}, '${dr.name}')" class="bg-red-950 text-red-400 border border-red-800 font-extrabold px-3 py-1.5 rounded-lg">🗑️ Delete</button></div></div>`;
+      return `<div class="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700 space-y-2"><div class="flex flex-wrap justify-between items-center gap-2"><div class="flex items-center gap-2.5">${dr.avatar_url ? `<img src="${dr.avatar_url}" class="w-10 h-10 rounded-full object-cover border border-[#00D2B8]" />` : `<div class="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center font-bold">D</div>`}<div><div class="font-extrabold text-white">${dr.name} (${dr.phone}) • ★ ${dr.rating||'5.00'}</div><div class="text-xs text-[#00D2B8]">${dr.vehicle_type} • ${dr.vehicle_model||''} • ${dr.plate_number||''} • ওয়ালেট: <b class="text-[#A3E635]">৳${dr.wallet_balance}</b></div>${(dr.bkash_number||dr.nagad_number)?`<div class="text-[11px] text-slate-300">bKash: ${dr.bkash_number||'-'} | Nagad: ${dr.nagad_number||'-'}</div>`:''}${dr.pref_dest_active?`<div class="text-[11px] text-[#A3E635]">🎯 Dest Active: ${dr.pref_dest_address} (Used today: ${dr.pref_dest_used_today||0})</div>`:''}</div></div><div class="flex flex-wrap gap-1.5 text-xs">${dr.due_suspended?`<span class="px-2 py-1 rounded-lg font-bold bg-rose-900 text-rose-200">DUE SUSPENDED</span>`:''}<span class="px-2 py-1 rounded-lg font-bold ${dr.verification_status==='APPROVED'?'bg-emerald-900 text-emerald-300':'bg-amber-900 text-amber-300'}">${dr.verification_status||'PENDING'}</span>${isCarOrXl?`<button onclick="toggleClass(${dr.user_id},'allow_go')" class="px-2 py-1 rounded font-bold ${dr.allow_go?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">Go ${dr.allow_go?'ON':'OFF'}</button><button onclick="toggleClass(${dr.user_id},'allow_premium')" class="px-2 py-1 rounded font-bold ${dr.allow_premium?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">Prem ${dr.allow_premium?'ON':'OFF'}</button><button onclick="toggleClass(${dr.user_id},'allow_xl')" class="px-2 py-1 rounded font-bold ${dr.allow_xl?'bg-purple-400 text-[#0F172A]':'bg-slate-700'}">XL ${dr.allow_xl?'ON':'OFF'}</button>`:''}</div></div><div class="flex flex-wrap gap-2 text-xs">${dynBtns} ${dr.qr_photo ? `<button onclick="showDoc('${dr.name} Bangla QR', '${dr.qr_photo}')" class="bg-[#00D2B8]/20 text-[#00D2B8] px-2.5 py-1 rounded-lg font-bold">🇧🇩 QR</button>` : ''}</div><div class="flex flex-wrap gap-2 pt-1 text-xs"><button onclick="verifyDriver(${dr.user_id}, 'APPROVED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✅ Approve</button><button onclick="verifyDriver(${dr.user_id}, 'REJECTED')" class="bg-amber-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">❌ Reject</button><button onclick="adjustWallet(${dr.user_id})" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">💰 ওয়ালেট</button><button onclick="openEditUser(${dr.user_id}, 'DRIVER')" class="bg-sky-500 text-[#0F172A] font-extrabold px-3 py-1.5 rounded-lg">✏️ ফোন/পাসওয়ার্ড</button><button onclick="toggleUserActive(${dr.user_id}, ${!dr.is_active})" class="${dr.is_active?'bg-rose-600 text-white':'bg-sky-500 text-[#0F172A]'} font-extrabold px-3 py-1.5 rounded-lg">${dr.is_active?'🚫 Suspend':'🔓 Active'}</button><button onclick="deleteUserPermanently(${dr.user_id}, '${dr.name}')" class="bg-red-950 text-red-400 border border-red-800 font-extrabold px-3 py-1.5 rounded-lg">🗑️ Delete</button></div></div>`;
     }).join('') || '<p class="text-slate-500">ড্রাইভার নেই</p>';
   }
 
@@ -483,18 +506,7 @@
   }
 
   async function deleteUserPermanently(id, name) { if (!confirm(`"${name}"-কে পার্মানেন্ট ডিলিট করবেন?`)) return; await fetch(`${API}/api/admin/users/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
-
-  function initBdMap() {
-    if (!bdMap) {
-      bdMap = L.map('bdMap').setView([23.78, 90.40], 7);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(bdMap);
-      mapLayer = L.layerGroup().addTo(bdMap);
-      polyLayer = L.layerGroup().addTo(bdMap);
-      bdMap.on('click', (e) => { if (!polyEditId) return; polyPoints.push([Number(e.latlng.lat.toFixed(5)), Number(e.latlng.lng.toFixed(5))]); renderPolyPreview(); });
-    }
-    bdMap.invalidateSize();
-    drawDistrictsOnMap();
-  }
+  function initBdMap() { if (!bdMap) { bdMap = L.map('bdMap').setView([23.78, 90.40], 7); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(bdMap); mapLayer = L.layerGroup().addTo(bdMap); polyLayer = L.layerGroup().addTo(bdMap); bdMap.on('click', (e) => { if (!polyEditId) return; polyPoints.push([Number(e.latlng.lat.toFixed(5)), Number(e.latlng.lng.toFixed(5))]); renderPolyPreview(); }); } bdMap.invalidateSize(); drawDistrictsOnMap(); }
   function startPolygonDraw(id) { const d = allDistricts.find(x => x.id === id); if (!d) return; polyEditId = id; polyPoints = Array.isArray(d.polygon_json) ? JSON.parse(JSON.stringify(d.polygon_json)) : []; document.getElementById('polyToolbar').classList.remove('hidden'); document.getElementById('polyTitle').innerText = `✏️ "${d.name_bn}" বর্ডার`; document.getElementById('bdMap').scrollIntoView({ behavior: 'smooth' }); initBdMap(); bdMap.setView([d.center_lat, d.center_lng], 11); renderPolyPreview(); }
   function renderPolyPreview() { if (!polyLayer) return; polyLayer.clearLayers(); document.getElementById('polyCount').innerText = `${polyPoints.length} পয়েন্ট`; if (polyPoints.length >= 2) L.polygon(polyPoints, { color: '#A3E635', weight: 3, fillOpacity: 0.25 }).addTo(polyLayer); polyPoints.forEach((pt, idx) => { const m = L.marker(pt, { draggable: true }).addTo(polyLayer); m.bindTooltip(`${idx + 1}`, { permanent: true, direction: 'top' }); m.on('dragend', (ev) => { const ll = ev.target.getLatLng(); polyPoints[idx] = [Number(ll.lat.toFixed(5)), Number(ll.lng.toFixed(5))]; renderPolyPreview(); }); }); }
   function undoPolyPoint() { polyPoints.pop(); renderPolyPreview(); }
@@ -550,6 +562,11 @@
     document.getElementById('sComm').innerText = `৳${d.stats.total_commission}`;
 
     const s = d.settings || {};
+    document.getElementById('en_driver_dest').checked = s.enable_driver_destination !== 'false';
+    document.getElementById('set_daily_dest_limit').value = s.driver_daily_destination_limit || '2';
+    document.getElementById('set_dest_match_km').value = s.driver_dest_match_km || '4';
+    document.getElementById('set_dest_pickup_km').value = s.driver_dest_pickup_km || '10';
+
     document.getElementById('set_max_due_suspend').value = s.max_due_suspend_limit || '1000';
     document.getElementById('set_min_due_reactivate').value = s.min_due_reactivate_pay || '500';
     document.getElementById('set_qkm_BIKE').value = s.queue_km_BIKE || '2';
@@ -589,7 +606,29 @@
     document.getElementById('peakList').innerHTML = (d.peakHours || []).map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><span><b>${p.title}</b> • ${p.start_time}-${p.end_time} • <b class="text-[#A3E635]">${p.multiplier}x</b></span><div class="flex gap-2"><button onclick="togglePeak(${p.id})" class="px-2.5 py-1 rounded font-bold ${p.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPeak(${p.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
     document.getElementById('surgeList').innerHTML = (d.surgeZones || []).map(z => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${z.name}</b> • ${z.radius_1_km}km (${z.mult_1}x) | ${z.radius_2_km}km (${z.mult_2}x)</div><div class="flex gap-2"><button onclick="toggleSurge(${z.id})" class="px-2.5 py-1 rounded font-bold ${z.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${z.is_active?'ON':'OFF'}</button><button onclick="delSurge(${z.id})" class="bg-rose-600 px-2.5 py-1 rounded font-bold">🗑️</button></div></div>`).join('');
     document.getElementById('sec_RIDES').innerHTML = (d.rides || []).map(r => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2"><div class="space-y-1"><div class="flex items-center gap-1.5"><span class="font-extrabold text-sm text-white">#${r.id} [${r.ride_scope||'LOCAL'} • ${r.vehicle_type}]</span><span class="px-2 py-0.5 rounded bg-slate-700 text-[#00D2B8] font-bold">${r.status}</span>${r.waiting_charge>0?`<span class="px-2 py-0.5 rounded bg-orange-950 text-orange-400 font-bold">Wait: +৳${r.waiting_charge}</span>`:''}</div><div class="text-slate-300">যাত্রী: <b>${r.rider_name||'-'}</b> • ড্রাইভার: <b>${r.driver_name||'-'}</b></div><div class="text-slate-400">${r.pickup_address} → ${r.drop_address}</div></div><div class="text-right"><div class="font-extrabold text-[#A3E635] text-base">৳${Number(r.final_fare)>0?r.final_fare:r.estimated_fare} (${r.payment_method})</div><div class="text-slate-400">${r.actual_distance_km||0} km • ${r.payment_status}</div>${['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)?`<button onclick="forceCancel(${r.id})" class="mt-1.5 bg-rose-600 text-white px-3 py-1 rounded-lg font-bold">Force Cancel</button>`:''}</div></div>`).join('') || 'নেই';
-    document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 space-y-1.5"><div class="flex justify-between"><span class="font-extrabold text-sm text-[#00D2B8]">${m.vehicle_type} • ${m.brand_model}</span><span class="px-2 py-0.5 rounded font-bold bg-slate-700 text-[#A3E635]">${m.status}</span></div><div>কাস্টমার: <b>${m.user_name||'-'}</b> • 📞 ${m.phone} • ৳${m.offered_budget}</div><div class="flex gap-2 pt-1"><button onclick="setMonthlyStatus(${m.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Confirm</button><button onclick="setMonthlyStatus(${m.id},'CANCELLED')" class="bg-rose-600 text-white font-bold px-3 py-1 rounded-lg">❌ Cancel</button></div></div>`).join('') || 'নেই';
+
+    document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `
+      <div class="bg-slate-800/80 p-4 rounded-2xl border border-slate-700 space-y-2">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <span class="font-extrabold text-sm text-[#00D2B8]">#${m.id} • ${m.vehicle_type} • ${m.brand_model}</span>
+          <span class="px-2.5 py-1 rounded-lg font-extrabold ${m.status==='CONFIRMED'?'bg-emerald-900 text-emerald-300':m.status==='CANCELLED'?'bg-rose-900 text-rose-300':'bg-amber-900 text-amber-300'}">${m.status}</span>
+        </div>
+        <div class="grid md:grid-cols-2 gap-1.5 text-slate-300">
+          <div>👤 কাস্টমার: <b>${m.user_name||'-'}</b></div>
+          <div>📞 ফোন: <b class="text-[#A3E635]">${m.phone||'-'}</b> • ✉️ ${m.email||'-'}</div>
+          <div>💼 ধরন: <b>${m.purpose||'-'}</b> • ⛽ জ্বালানি: <b>${m.fuel_option||'-'}</b></div>
+          <div>📅 শুরু: <b>${m.start_date||'-'} (${m.start_time||'-'})</b> • ⏳ মেয়াদ: <b>${m.duration_text||'-'}</b></div>
+          <div>📍 পিকআপ এলাকা: <b>${m.location||'-'}</b></div>
+          <div>💰 প্রস্তাবিত ভাড়া: <b class="text-[#A3E635] text-sm">৳${m.offered_budget||0}</b></div>
+        </div>
+        ${m.notes ? `<div class="bg-slate-900 p-2 rounded-lg text-slate-300">📝 নোট: ${m.notes}</div>` : ''}
+        <div class="text-[10px] text-slate-500">সময়: ${m.created_at ? new Date(m.created_at).toLocaleString() : '-'}</div>
+        <div class="flex gap-2 pt-1">
+          <button onclick="setMonthlyStatus(${m.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3.5 py-1.5 rounded-lg">✅ Confirm</button>
+          <button onclick="setMonthlyStatus(${m.id},'CANCELLED')" class="bg-rose-600 text-white font-bold px-3.5 py-1.5 rounded-lg">❌ Cancel</button>
+        </div>
+      </div>
+    `).join('') || '<p class="text-slate-500">কোনো Monthly রিকোয়েস্ট নেই</p>';
 
     const rateBox = (r) => `<div class="bg-slate-800 p-3 rounded-xl space-y-2 text-xs"><div class="font-extrabold text-[#00D2B8] text-sm">${r.vehicle_type}</div><div>Base: <input id="b_${r.vehicle_type}" value="${r.base_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>KM: <input id="k_${r.vehicle_type}" value="${r.per_km_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Min: <input id="m_${r.vehicle_type}" value="${r.per_min_rate}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>MinF: <input id="mf_${r.vehicle_type}" value="${r.min_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Comm%: <input id="c_${r.vehicle_type}" value="${r.commission_percent}" class="w-16 bg-slate-900 p-1 rounded" /></div><button onclick="updateRate('${r.vehicle_type}')" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-1.5 rounded-lg">আপডেট</button></div>`;
     document.getElementById('localRatesList').innerHTML = d.rates.filter(r => !r.vehicle_type.endsWith('_IC')).map(rateBox).join('');
@@ -597,8 +636,9 @@
     document.getElementById('promosList').innerHTML = d.promos.map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b>${p.code}</b> (${p.discount_value}) • <span class="text-[#00D2B8] font-bold">📍 ${p.district_name||'ALL'}</span></div><div class="flex gap-2"><button onclick="togglePromo(${p.id})" class="px-2 py-0.5 rounded font-bold ${p.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPromo(${p.id})" class="bg-rose-600 px-2 py-0.5 rounded font-bold text-white">🗑️</button></div></div>`).join('') || 'নেই';
     document.getElementById('questsList').innerHTML = d.quests.map(q => {
       const sd = q.start_time ? new Date(q.start_time).toLocaleDateString() : '', ed = q.end_time ? new Date(q.end_time).toLocaleDateString() : '';
+      const expired = q.end_time && new Date(q.end_time).getTime() < Date.now();
       const modeLbl = q.repeat_mode === 'AUTO_REFRESH' ? `🔄 প্রতি ${q.duration_days||1} দিনে অটো রিফ্রেশ` : `📅 নির্দিষ্ট (${q.duration_days||1} দিন)`;
-      return `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center gap-2"><div><div><b>${q.title}</b> • ${q.target_trips} ট্রিপ = <b class="text-[#A3E635]">৳${q.bonus_amount}</b></div><div class="text-[11px] text-slate-400">মিনিমাম ভাড়া: <b class="text-white">৳${q.min_trip_fare||0}</b> • ${modeLbl} • 📍 ${q.district_name||'ALL'}</div><div class="text-[10px] text-slate-500">${sd} → ${ed}</div></div><div class="flex gap-1.5"><button onclick="toggleQuest(${q.id})" class="px-2 py-1 rounded font-bold ${q.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${q.is_active?'ON':'OFF'}</button><button onclick="delQuest(${q.id})" class="bg-rose-600 px-2 py-1 rounded font-bold text-white">🗑️</button></div></div>`;
+      return `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center gap-2"><div><div><b>${q.title}</b> • ${q.target_trips} ট্রিপ = <b class="text-[#A3E635]">৳${q.bonus_amount}</b> ${expired ? `<span class="px-1.5 py-0.5 rounded bg-rose-900 text-rose-300 text-[10px]">মেয়াদ শেষ</span>` : `<span class="px-1.5 py-0.5 rounded bg-emerald-900 text-emerald-300 text-[10px]">চলমান</span>`}</div><div class="text-[11px] text-slate-400">মিনিমাম ভাড়া: <b class="text-white">৳${q.min_trip_fare||0}</b> • ${modeLbl} • 📍 ${q.district_name||'ALL'}</div><div class="text-[10px] text-slate-500">${sd} → ${ed}</div></div><div class="flex gap-1.5"><button onclick="toggleQuest(${q.id})" class="px-2 py-1 rounded font-bold ${q.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${q.is_active?'ON':'OFF'}</button><button onclick="delQuest(${q.id})" class="bg-rose-600 px-2 py-1 rounded font-bold text-white">🗑️</button></div></div>`;
     }).join('') || 'নেই';
     document.getElementById('dueList').innerHTML = allDuePayments.map(dp => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${dp.name}</b> • <b class="text-[#00D2B8]">৳${dp.amount}</b> via ${dp.method} (${dp.trx_id})</div>${dp.status==='PENDING'?`<button onclick="approveDue(${dp.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-3 py-1 rounded-lg">✅ Approve</button>`:dp.status}</div>`).join('') || 'নেই';
     document.getElementById('withdrawList').innerHTML = allWithdraws.map(w => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><b>${w.name}</b> — <b class="text-[#A3E635]">৳${w.amount}</b> via ${w.method} (${w.account_number})</div><div>${w.status==='PENDING'?`<button onclick="approveWithdraw(${w.id})" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg mr-1">✅</button><button onclick="rejectWithdraw(${w.id})" class="bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">❌</button>`:w.status}</div></div>`).join('') || 'নেই';
@@ -623,14 +663,15 @@
     await fetch(`${API}/api/admin/settings`, {
       method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
       body: JSON.stringify({
+        enable_driver_destination: document.getElementById('en_driver_dest').checked ? 'true' : 'false',
+        driver_daily_destination_limit: val('set_daily_dest_limit') || '2',
+        driver_dest_match_km: val('set_dest_match_km') || '4',
+        driver_dest_pickup_km: val('set_dest_pickup_km') || '10',
         max_due_suspend_limit: val('set_max_due_suspend') || '1000',
         min_due_reactivate_pay: val('set_min_due_reactivate') || '500',
-        queue_km_BIKE: val('set_qkm_BIKE') || '2',
-        queue_km_CNG: val('set_qkm_CNG') || '2',
-        queue_km_CAR: val('set_qkm_CAR') || '2',
-        queue_km_PREMIUM: val('set_qkm_PREMIUM') || '2',
-        queue_km_XL: val('set_qkm_XL') || '2',
-        queue_km_INTERCITY: val('set_qkm_INTERCITY') || '5',
+        queue_km_BIKE: val('set_qkm_BIKE') || '2', queue_km_CNG: val('set_qkm_CNG') || '2',
+        queue_km_CAR: val('set_qkm_CAR') || '2', queue_km_PREMIUM: val('set_qkm_PREMIUM') || '2',
+        queue_km_XL: val('set_qkm_XL') || '2', queue_km_INTERCITY: val('set_qkm_INTERCITY') || '5',
         enable_bkash: document.getElementById('en_bkash').checked ? 'true' : 'false', enable_nagad: document.getElementById('en_nagad').checked ? 'true' : 'false', enable_card: document.getElementById('en_card').checked ? 'true' : 'false',
         support_phone: val('set_sup_phone'), bangla_qr_url: val('set_bangla_qr'), merchant_api_url: val('set_merch_api'), merchant_secret_key: val('set_merch_sec'),
         waiting_grace_min: val('set_wait_grace'), waiting_per_min_rate: val('set_wait_rate'), map_provider: document.getElementById('set_map_prov').value, google_maps_api_key: val('set_gmap_key'),
