@@ -334,14 +334,13 @@ function RiderMainApp() {
     const waypoints = ['ACCEPTED', 'ARRIVED'].includes(activeRide.status)
       ? [[origLng, origLat], [activeRide.pickup_lng, activeRide.pickup_lat]]
       : [[origLng, origLat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
-
-    const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=simplified&alternatives=false&geometries=geojson`, { timeout: 3000 })
+    
+    const wpStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
+    axios.get(`${API}/api/route/shortest?waypoints=${encodeURIComponent(wpStr)}`, { timeout: 3500 })
       .then((r) => {
-        if (r.data.routes?.length) {
-          const rt = r.data.routes[0];
-          setRouteCoords([[origLat, origLng], ...rt.geometry.coordinates.map(([lng, lat]) => [lat, lng])]);
-          setTripMeta((old) => ({ ...(old || {}), km: Number((rt.distance / 1000).toFixed(1)), min: Math.max(1, Math.round(rt.duration / 60)) }));
+        if (r.data.route_coords?.length) {
+          setRouteCoords([[origLat, origLng], ...r.data.route_coords]);
+          setTripMeta((old) => ({ ...(old || {}), km: r.data.distance_km, min: r.data.duration_min }));
         }
       })
       .catch(() => {

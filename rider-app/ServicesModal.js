@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, Modal, TouchableOpacity, TextInput, ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ export default function ServicesModal({
 }) {
   const insets = useSafeAreaInsets();
   const t = STRINGS[lang || 'en'];
+  const bn = lang === 'bn';
   const [loading, setLoading] = useState(false);
   const [hours, setHours] = useState(1);
   const [leaveMode, setLeaveMode] = useState('NOW');
@@ -34,17 +35,38 @@ export default function ServicesModal({
   const [mEmail, setMEmail] = useState(user?.email || '');
   const [mLoc, setMLoc] = useState(pickupAddress || '');
   const [mNotes, setMNotes] = useState('');
+  const [myRentals, setMyRentals] = useState([]);
+
+  const loadMyRentals = () => {
+    if (!token) return;
+    axios.get(`${API}/api/monthly-rentals/my`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => setMyRentals(r.data.rentals || []))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!visible) return;
+    if (user) {
+      if (!mPhone) setMPhone(user.phone || '');
+      if (!mEmail) setMEmail(user.email || '');
+    }
+    if (!mLoc && pickupAddress) setMLoc(pickupAddress);
+    if (mode === 'MONTHLY') loadMyRentals();
+  }, [visible, mode, user?.id]);
 
   const submitMonthly = async () => {
-    if (!mBrand || !mDate || !mBudget || !mPhone) return Alert.alert('Required', 'Fill brand/model, date, fare & phone');
+    if (!mBrand || !mDate || !mBudget || !mPhone) {
+      return Alert.alert('Required', bn ? 'গাড়ির ব্র্যান্ড, তারিখ, প্রস্তাবিত ভাড়া এবং মোবাইল নম্বর দিন' : 'Fill brand/model, date, fare & phone');
+    }
     setLoading(true);
     try {
       await axios.post(`${API}/api/monthly-rentals`, {
         vehicle_type: mVeh, brand_model: mBrand, purpose: mPurpose, start_date: mDate, start_time: mTime,
         duration_text: mDur, fuel_option: mFuel, offered_budget: Number(mBudget), phone: mPhone, email: mEmail, location: mLoc, notes: mNotes
       }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Submitted', lang === 'bn' ? 'আমাদের টিম শীঘ্রই যোগাযোগ করবে!' : 'Our team will contact you soon!');
-      onClose();
+      setMBrand(''); setMBudget(''); setMNotes('');
+      loadMyRentals();
+      Alert.alert('Submitted', bn ? 'রিকোয়েস্ট জমা হয়েছে! আমাদের টিম শীঘ্রই যোগাযোগ করবে।' : 'Request submitted! Our team will contact you soon.');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -129,7 +151,7 @@ export default function ServicesModal({
               ))}
             </View>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}><Text style={styles.lbl}>{t.dateLbl}</Text><TextInput style={styles.input} placeholder="01 Dec 2026" value={mDate} onChangeText={setMDate} /></View>
+              <View style={{ flex: 1 }}><Text style={styles.lbl}>{t.dateLbl}</Text><TextInput style={styles.input} placeholder="10 Dec 2026" value={mDate} onChangeText={setMDate} /></View>
               <View style={{ flex: 1 }}><Text style={styles.lbl}>{t.timeLbl}</Text><TextInput style={styles.input} value={mTime} onChangeText={setMTime} /></View>
             </View>
             <Text style={styles.lbl}>{t.durLbl}</Text><TextInput style={styles.input} value={mDur} onChangeText={setMDur} />
@@ -145,6 +167,23 @@ export default function ServicesModal({
             <Text style={styles.lbl}>{t.locLbl}</Text><TextInput style={styles.input} value={mLoc} onChangeText={setMLoc} />
             <Text style={styles.lbl}>{t.notesLbl}</Text><TextInput style={styles.input} value={mNotes} onChangeText={setMNotes} />
             <TouchableOpacity style={styles.navyBtn} onPress={submitMonthly} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.submitMonthlyBtn}</Text>}</TouchableOpacity>
+
+            {myRentals.length > 0 && (
+              <View style={{ marginBottom: 30 }}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>
+                  {bn ? 'আমার মাসিক ভাড়ার রিকোয়েস্টসমূহ' : 'My Monthly Rental Requests'}
+                </Text>
+                {myRentals.map((mr) => (
+                  <View key={mr.id} style={styles.reqCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type} • {mr.brand_model}</Text>
+                      <Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : mr.status === 'CANCELLED' ? '#e11d48' : '#d97706' }}>{mr.status}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{mr.start_date} • {mr.duration_text} • ৳{mr.offered_budget}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </ScrollView>
         )}
       </KeyboardAvoidingView>
@@ -162,6 +201,7 @@ const styles = StyleSheet.create({
   lbl: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
   input: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 14 },
   pinRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 14, borderRadius: 14, marginBottom: 14 },
-  navyBtn: { backgroundColor: '#0F172A', padding: 16, borderRadius: 14, alignItems: 'center', marginBottom: 30 },
-  navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 }
+  navyBtn: { backgroundColor: '#0F172A', padding: 16, borderRadius: 14, alignItems: 'center', marginBottom: 24 },
+  navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 },
+  reqCard: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 8 }
 });

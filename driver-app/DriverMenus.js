@@ -13,6 +13,14 @@ import { STRINGS } from './i18n';
 const BRANDS = ['Toyota', 'Honda', 'Suzuki', 'Yamaha', 'Bajaj', 'TVS', 'Hero', 'Hyundai'];
 const YEARS = ['2026', '2025', '2024', '2023', '2022', '2020', '2018', '2015', '2010', '2005'];
 
+const DEFAULT_DOCS_BY_TYPE = {
+  BIKE: ['Vehicle Registration', 'National ID (NID)', 'Driving License', 'Tax Token'],
+  CNG: ['Vehicle Registration', 'National ID (NID)', 'Driving License', 'Route Permit'],
+  CAR: ['Vehicle Registration', 'Fitness Certificate', 'Tax Token', 'Driving License', 'National ID (NID)', 'Enlistment Certificate'],
+  XL: ['Vehicle Registration', 'Fitness Certificate', 'Tax Token', 'Driving License', 'National ID (NID)', 'Enlistment Certificate'],
+  TRUCK: ['Vehicle Registration', 'Fitness Certificate', 'Tax Token', 'Driving License', 'Route Permit']
+};
+
 export default function DriverMenus({
   screen, setScreen, onClose, user, token, API, onRefreshUser, onLogout,
   wallet, txns, withdraws, duePayments = [], onReloadWallet, lang, setLang, nightMode, setNightMode,
@@ -24,7 +32,7 @@ export default function DriverMenus({
   const dp = user?.driverProfile || {};
   const [loading, setLoading] = useState(false);
   const [pubSettings, setPubSettings] = useState({});
-  const [reqDocs, setReqDocs] = useState([]);
+  const [reqDocs, setReqDocs] = useState(DEFAULT_DOCS_BY_TYPE[dp.vehicle_type || 'BIKE'] || DEFAULT_DOCS_BY_TYPE.BIKE);
 
   const [vType, setVType] = useState(dp.vehicle_type || 'BIKE');
   const [vMake, setVMake] = useState('Toyota');
@@ -57,11 +65,14 @@ export default function DriverMenus({
 
   useEffect(() => {
     if (!screen) return;
+    const vKey = dp.vehicle_type || 'BIKE';
+    const fallbackList = DEFAULT_DOCS_BY_TYPE[vKey] || DEFAULT_DOCS_BY_TYPE.BIKE;
+    setReqDocs(fallbackList);
+
     axios.get(`${API}/api/settings/public`).then((r) => {
       setPubSettings(r.data || {});
-      const vKey = dp.vehicle_type || 'BIKE';
-      const list = r.data?.required_docs?.[vKey] || ['Vehicle Registration', 'National ID (NID)', 'Driving License'];
-      setReqDocs(list);
+      const remoteList = r.data?.required_docs?.[vKey];
+      setReqDocs(Array.isArray(remoteList) && remoteList.length > 0 ? remoteList : fallbackList);
     }).catch(() => {});
 
     if (screen === 'EARNINGS_DETAIL' && token) {

@@ -44,6 +44,17 @@ const COUNTRIES = [
   { name: 'United States', code: '+1', flag: '🇺🇸' }
 ];
 
+const POPULAR_DESTS = [
+  { name: 'Banani 11 Bridge', subtitle: 'Banani, Dhaka', lat: 23.7937, lng: 90.4066 },
+  { name: 'Mirpur 10 Metro Station', subtitle: 'Mirpur, Dhaka', lat: 23.8069, lng: 90.3687 },
+  { name: 'Mirpur 12 Pallabi', subtitle: 'Pallabi, Dhaka', lat: 23.8286, lng: 90.3642 },
+  { name: 'Mohammadpur Ring Road', subtitle: 'Mohammadpur, Dhaka', lat: 23.7658, lng: 90.3587 },
+  { name: 'Uttara House Building', subtitle: 'Uttara, Dhaka', lat: 23.8744, lng: 90.4002 },
+  { name: 'Hazrat Shahjalal Airport', subtitle: 'Airport Road, Dhaka', lat: 23.8433, lng: 90.3978 },
+  { name: 'Shyamoli Square', subtitle: 'Shyamoli, Dhaka', lat: 23.7751, lng: 90.3654 },
+  { name: 'Gulshan 2 Circle', subtitle: 'Gulshan, Dhaka', lat: 23.7946, lng: 90.4143 }
+];
+
 function calcKm(lat1, lon1, lat2, lon2) {
   const R = 6371, dLat = ((lat2 - lat1) * Math.PI) / 180, dLon = ((lon2 - lon1) * Math.PI) / 180;
   const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
@@ -221,7 +232,6 @@ function DriverMainApp() {
   const isOnlineRef = useRef(false);
   const tokenRef = useRef('');
   const appStateRef = useRef(AppState.currentState);
-  const bubbleTimerRef = useRef(null);
 
   const [routeCoords, setRouteCoords] = useState([]);
   const routeCoordsRef = useRef([]);
@@ -233,6 +243,16 @@ function DriverMainApp() {
   const [pendingPayRide, setPendingPayRide] = useState(null);
   const [tripReceipt, setTripReceipt] = useState(null);
   const [driverCancelModal, setDriverCancelModal] = useState(false);
+
+  // PREFERRED DESTINATION MODE STATES
+  const [destModal, setDestModal] = useState(false);
+  const [destQuery, setDestQuery] = useState('');
+  const [destResults, setDestResults] = useState([]);
+  const [destSearching, setDestSearching] = useState(false);
+  const [selectedDest, setSelectedDest] = useState(null);
+  const [destConfirmPopup, setDestConfirmPopup] = useState('');
+  const [destRemoveModal, setDestRemoveModal] = useState(false);
+  const destTimerRef = useRef(null);
 
   const [surgeZones, setSurgeZones] = useState([]);
   const [peakHour, setPeakHour] = useState(null);
@@ -271,6 +291,7 @@ function DriverMainApp() {
 
   useEffect(() => {
     FloatingBubble?.setKeepScreenOn?.(true);
+    loadSurge();
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(AUTH_KEY);
@@ -288,6 +309,7 @@ function DriverMainApp() {
     })();
   }, []);
 
+  // ইনস্ট্যান্ট ফ্লোটিং বাবল ও ওভারলে (কোনো ডিলে ছাড়াই)
   useEffect(() => {
     const handleOverlayAct = async (act) => {
       if (!act?.action || !act?.rideId) return;
@@ -302,7 +324,6 @@ function DriverMainApp() {
     const appSub = AppState.addEventListener('change', async (nextState) => {
       appStateRef.current = nextState;
       if (nextState === 'active') {
-        if (bubbleTimerRef.current) { clearTimeout(bubbleTimerRef.current); bubbleTimerRef.current = null; }
         FloatingBubble?.hideBubble?.();
         FloatingBubble?.setKeepScreenOn?.(true);
         try {
@@ -310,20 +331,14 @@ function DriverMainApp() {
           if (pending) handleOverlayAct(pending);
         } catch {}
       } else if (nextState === 'background') {
-        if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
-        bubbleTimerRef.current = setTimeout(() => {
-          if (appStateRef.current === 'background' && isOnlineRef.current && tokenRef.current) {
-            FloatingBubble?.showBubble?.();
-          }
-        }, 450);
+        if (isOnlineRef.current && tokenRef.current) {
+          FloatingBubble?.showBubble?.();
+        }
       }
     });
 
     const evSub = DeviceEventEmitter.addListener('onOverlayRideAction', handleOverlayAct);
-    return () => {
-      if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
-      appSub.remove(); evSub.remove();
-    };
+    return () => { appSub.remove(); evSub.remove(); };
   }, []);
 
   const startRingtone = async () => {
@@ -342,19 +357,15 @@ function DriverMainApp() {
 
   useEffect(() => {
     if (activeRide && activeRide.status !== 'STARTED') {
-      stopRingtone();
-      FloatingBubble?.hideRideOffer?.();
-      setAvailableRides([]);
-      setSkippedIds([]);
+      stopRingtone(); FloatingBubble?.hideRideOffer?.();
+      setAvailableRides([]); setSkippedIds([]);
       Notifications.dismissAllNotificationsAsync().catch(() => {});
     }
   }, [activeRide?.id, activeRide?.status]);
 
   useEffect(() => {
     if (queuedRide) {
-      stopRingtone();
-      FloatingBubble?.hideRideOffer?.();
-      setAvailableRides([]);
+      stopRingtone(); FloatingBubble?.hideRideOffer?.(); setAvailableRides([]);
     }
   }, [queuedRide?.id]);
 
@@ -438,8 +449,8 @@ function DriverMainApp() {
         String(currentOffer.id),
         String(currentOffer.estimated_fare),
         getServiceLabel(currentOffer.vehicle_type),
-        `${currentOffer.rider_name || 'Rider'} • ${currentOffer.payment_method} • Verified`,
-        currentOffer.surge_multiplier > 1 ? `Surge ${currentOffer.surge_multiplier}x included` : '',
+        `${currentOffer.rider_name || 'Rider'} • ${currentOffer.payment_method} • ${currentOffer.is_destination_match ? '🎯 Dest Match' : 'Verified'}`,
+        currentOffer.surge_multiplier > 1 ? `Surge ${currentOffer.surge_multiplier}x included` : (currentOffer.is_destination_match ? '🎯 Destination Recommended' : ''),
         `${formatOfferAway(currentOffer, driverLocRef.current)} • ${currentOffer.pickup_address}`,
         String(currentOffer.drop_address || ''),
         10
@@ -469,12 +480,30 @@ function DriverMainApp() {
     } else setWaitSec(0);
   }, [activeRide?.status, activeRide?.driver_arrived_at]);
 
-  // স্মার্ট ০ms লাইভ রুট স্লাইসিং + নতুন রাস্তায় গেলে তাৎক্ষণিক OSRM রি-রাউট
+  // রুট প্রিভিউ (অফার Accept করার আগেই + চলমান ট্রিপে শর্টকাট স্লাইসিং ও রি-রাউটিং)
   useEffect(() => {
-    if (!activeRide) {
+    if (!activeRide && !currentOffer) {
       lastRouteFetchRef.current = { key: '', lat: 0, lng: 0, time: 0 };
       return setRouteCoords([]);
     }
+
+    if (!activeRide && currentOffer) {
+      const oKey = `OFFER_${currentOffer.id}`;
+      if (lastRouteFetchRef.current.key === oKey) return;
+      lastRouteFetchRef.current = { key: oKey, lat: driverLoc.lat, lng: driverLoc.lng, time: Date.now() };
+      const wp = [
+        [driverLoc.lng, driverLoc.lat],
+        [currentOffer.pickup_lng, currentOffer.pickup_lat],
+        ...offerStops.map((s) => [s.lng, s.lat]),
+        [currentOffer.drop_lng, currentOffer.drop_lat]
+      ];
+      const wpStr = wp.map(([lng, lat]) => `${lng},${lat}`).join(';');
+      axios.get(`${API}/api/route/shortest?waypoints=${encodeURIComponent(wpStr)}`, { timeout: 3500 })
+        .then((r) => { if (r.data.route_coords?.length) setRouteCoords(r.data.route_coords); })
+        .catch(() => setRouteCoords(wp.map(([lng, lat]) => [lat, lng])));
+      return;
+    }
+
     const stList = Array.isArray(activeRide.meta_json?.stops) ? activeRide.meta_json.stops : [];
     const routeKey = `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${stList.length}`;
     const prev = lastRouteFetchRef.current;
@@ -496,18 +525,15 @@ function DriverMainApp() {
       ? [[driverLoc.lng, driverLoc.lat], [activeRide.pickup_lng, activeRide.pickup_lat]]
       : [[driverLoc.lng, driverLoc.lat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
 
-    const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-    axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=simplified&alternatives=false&geometries=geojson`, { timeout: 3000 })
+    const wpStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
+    axios.get(`${API}/api/route/shortest?waypoints=${encodeURIComponent(wpStr)}`, { timeout: 3500 })
       .then((r) => {
-        if (r.data.routes?.length) {
-          const pts = r.data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-          setRouteCoords([[driverLoc.lat, driverLoc.lng], ...pts]);
-        }
+        if (r.data.route_coords?.length) setRouteCoords([[driverLoc.lat, driverLoc.lng], ...r.data.route_coords]);
       })
       .catch(() => {
         if (!curCoords.length) setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng]));
       });
-  }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json, driverLoc.lat, driverLoc.lng]);
+  }, [activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json, currentOffer?.id, driverLoc.lat, driverLoc.lng]);
 
   const loadSurge = () => {
     axios.get(`${API}/api/surge/active`).then((r) => { setSurgeZones(r.data.zones || []); setPeakHour(r.data.peak_hour || null); }).catch(() => {});
@@ -520,7 +546,7 @@ function DriverMainApp() {
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: `New ${getServiceLabel(ride.vehicle_type)} • BDT ${ride.estimated_fare}`,
+          title: `${ride.is_destination_match ? '🎯 Dest Match: ' : 'New '}${getServiceLabel(ride.vehicle_type)} • BDT ${ride.estimated_fare}`,
           body: `${ride.pickup_address} -> ${ride.drop_address}`,
           data: { rideId: ride.id }, categoryIdentifier: 'NEW_RIDE',
           sound: 'default', priority: Notifications.AndroidNotificationPriority.MAX
@@ -749,6 +775,7 @@ function DriverMainApp() {
         setActiveRide(res.data.ride);
       }
       setAvailableRides([]); setSkippedIds([]);
+      refreshProfile();
       Notifications.dismissAllNotificationsAsync().catch(() => {});
     } catch (err) { Alert.alert('Unavailable', err.response?.data?.error || 'Ride taken'); }
     setLoading(false);
@@ -792,11 +819,8 @@ function DriverMainApp() {
     setLoading(true);
     try {
       await axios.post(`${API}/api/rides/${rid}/cancel`, { reason }, { headers: { Authorization: `Bearer ${token}` } });
-      if (queuedRideRef.current && rid === queuedRideRef.current.id) {
-        setQueuedRide(null);
-      } else {
-        setActiveRide(null);
-      }
+      if (queuedRideRef.current && rid === queuedRideRef.current.id) setQueuedRide(null);
+      else setActiveRide(null);
       setDriverCancelModal(false);
       showToast('Trip Cancelled', bn ? 'ট্রিপ বাতিল হয়েছে' : 'You cancelled the trip.', 'close-circle');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Cannot cancel'); }
@@ -824,11 +848,8 @@ function DriverMainApp() {
         const qMsg = res.data.quest_rewards.map((q) => `${q.title}: +৳${q.bonus_amount}`).join(', ');
         showToast('Quest Bonus Earned!', qMsg, 'trophy');
       }
-      if (completed.payment_method !== 'CASH' && completed.payment_status === 'PENDING') {
-        setPendingPayRide(completed);
-      } else {
-        setTripReceipt(completed);
-      }
+      if (completed.payment_method !== 'CASH' && completed.payment_status === 'PENDING') setPendingPayRide(completed);
+      else setTripReceipt(completed);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -839,9 +860,50 @@ function DriverMainApp() {
     try {
       await axios.post(`${API}/api/rides/${pendingPayRide.id}/confirm-payment`, {}, { headers: { Authorization: `Bearer ${token}` } });
       const doneRide = { ...pendingPayRide, payment_status: 'PAID' };
-      setPendingPayRide(null);
-      setTripReceipt(doneRide);
+      setPendingPayRide(null); setTripReceipt(doneRide);
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+
+  const searchDestPlaces = (txt) => {
+    setDestQuery(txt);
+    if (destTimerRef.current) clearTimeout(destTimerRef.current);
+    if (txt.trim().length < 2) { setDestResults([]); setDestSearching(false); return; }
+    setDestSearching(true);
+    destTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await axios.get(`${API}/api/places/search?q=${encodeURIComponent(txt)}&lat=${driverLoc.lat}&lng=${driverLoc.lng}`);
+        setDestResults(res.data.places || []);
+      } catch { setDestResults([]); }
+      setDestSearching(false);
+    }, 220);
+  };
+
+  const savePreferredDestination = async () => {
+    if (!selectedDest) return Alert.alert(bn ? 'গন্তব্য বেছে নিন' : 'Select Destination', bn ? 'তালিকা থেকে একটি গন্তব্যস্থল সিলেক্ট করুন' : 'Please select a destination from the list');
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/driver/destination`, {
+        address: selectedDest.name, lat: selectedDest.lat, lng: selectedDest.lng
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      await refreshProfile();
+      setDestModal(false);
+      setDestConfirmPopup(selectedDest.name);
+      setSelectedDest(null); setDestQuery(''); setDestResults([]);
+    } catch (err) {
+      Alert.alert(bn ? 'ব্যর্থ' : 'Unavailable', err.response?.data?.error || 'Could not set destination');
+    }
+    setLoading(false);
+  };
+
+  const clearPreferredDestination = async () => {
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/driver/destination`, { clear: true }, { headers: { Authorization: `Bearer ${token}` } });
+      await refreshProfile();
+      setDestRemoveModal(false);
+      showToast(bn ? 'গন্তব্য বাতিল' : 'Destination Cleared', bn ? 'এখন সব দিকের ট্রিপ পাবেন' : 'Back to normal ride matching', 'checkmark-circle');
+    } catch {}
     setLoading(false);
   };
 
@@ -916,6 +978,10 @@ function DriverMainApp() {
   const dp = user.driverProfile || {};
   const isVerified = !!dp.is_approved;
   const isDueSuspended = !!dp.due_suspended;
+  const destEnabled = pubSettings.enable_driver_destination !== 'false';
+  const dailyDestLimit = Number(pubSettings.driver_daily_destination_limit || 2);
+  const destRemaining = Math.max(0, dailyDestLimit - Number(dp.pref_dest_used_today || 0));
+
   const themeBg = nightMode ? '#0F172A' : '#fff';
   const themeTxt = nightMode ? '#f8fafc' : '#0F172A';
   const timerTxt = `${String(Math.floor(tripSec / 60)).padStart(2, '0')}:${String(tripSec % 60).padStart(2, '0')}`;
@@ -925,7 +991,11 @@ function DriverMainApp() {
   const extraWaitMin = waitSec > graceSec ? Math.floor((waitSec - graceSec) / 60) : 0;
   const curWaitingFee = (extraWaitMin * waitRate).toFixed(2);
   const fb = tripReceipt?.meta_json?.fare_breakdown || {};
-  const routeFitKey = activeRide ? `${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}` : '';
+  const routeFitKey = activeRide
+    ? `ACT_${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}`
+    : currentOffer
+      ? `OFFER_${currentOffer.id}`
+      : '';
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>
       <StatusBar barStyle={nightMode ? 'light-content' : 'dark-content'} />
@@ -976,9 +1046,10 @@ function DriverMainApp() {
             <View style={{ flex: 1 }}>
               <DriverMap
                 driverLoc={driverLoc}
-                pickup={activeRide ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : null}
-                drop={activeRide ? { lat: activeRide.drop_lat, lng: activeRide.drop_lng } : null}
-                stops={activeStops} routeCoords={routeCoords} routeFitKey={routeFitKey} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
+                pickup={activeRide ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng } : currentOffer ? { lat: currentOffer.pickup_lat, lng: currentOffer.pickup_lng } : null}
+                drop={activeRide ? { lat: activeRide.drop_lat, lng: activeRide.drop_lng } : currentOffer ? { lat: currentOffer.drop_lat, lng: currentOffer.drop_lng } : null}
+                stops={activeRide ? activeStops : currentOffer ? offerStops : []}
+                routeCoords={routeCoords} routeFitKey={routeFitKey} surgeZones={surgeZones} isOnline={isOnline} recenterCount={recenterCount} dark={nightMode}
                 onSurgeTap={(z) => showToast(`${z.name} Surge`, `Inner: ${z.mult_1}x | Outer: ${z.mult_2}x`, 'flash')}
               />
 
@@ -1007,18 +1078,39 @@ function DriverMainApp() {
                 </View>
               </View>
 
-              {peakHour && !activeRide && (
+              {peakHour && !activeRide && !currentOffer && (
                 <View style={[styles.peakFloating, { top: TOP_PAD + 52 }]}>
                   <Ionicons name="flame" size={14} color="#0F172A" />
                   <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>{peakHour.title}: {peakHour.multiplier}x ({peakHour.start_time}-{peakHour.end_time})</Text>
                 </View>
               )}
 
+              {/* PREFERRED DESTINATION FLOATING PILL (LIKE PATHAO সক্রিয় / গন্তব্য সেট) */}
+              {destEnabled && !activeRide && !currentOffer && (
+                <TouchableOpacity
+                  style={dp.pref_dest_active ? styles.destPillActive : styles.destPillIdle}
+                  onPress={() => {
+                    if (dp.pref_dest_active) setDestRemoveModal(true);
+                    else { setSelectedDest(null); setDestQuery(''); setDestResults([]); setDestModal(true); }
+                  }}
+                >
+                  <Ionicons name={dp.pref_dest_active ? 'close' : 'navigate-circle'} size={17} color={dp.pref_dest_active ? '#fff' : '#A3E635'} />
+                  <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>
+                    {dp.pref_dest_active
+                      ? (bn ? `সক্রিয় • ${dp.pref_dest_address}` : `Active • ${dp.pref_dest_address}`)
+                      : (bn ? `গন্তব্য সেট (${destRemaining}/${dailyDestLimit})` : `Destination (${destRemaining}/${dailyDestLimit})`)}
+                  </Text>
+                  <View style={styles.destPinCircle}>
+                    <Ionicons name="checkmark-circle" size={15} color={dp.pref_dest_active ? '#16A34A' : '#0F172A'} />
+                  </View>
+                </TouchableOpacity>
+              )}
+
               <View style={[styles.homeSheet, { backgroundColor: themeBg, paddingBottom: Math.max(insets.bottom + 12, 18) }]}>
                 {currentOffer ? (
                   <View style={styles.offerCard}>
                     <View style={styles.offerTopRow}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
                         <View style={styles.offerSvcPill}>
                           <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>{getServiceLabel(currentOffer.vehicle_type)}</Text>
                         </View>
@@ -1027,6 +1119,11 @@ function DriverMainApp() {
                             {activeRide?.status === 'STARTED' ? 'Next Queued Ride' : 'Exclusive'}
                           </Text>
                         </View>
+                        {currentOffer.is_destination_match && (
+                          <View style={{ backgroundColor: '#16A34A', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 11 }}>🎯 Dest Match</Text>
+                          </View>
+                        )}
                       </View>
                       <TouchableOpacity style={styles.offerCloseBtn} onPress={() => declineRide(currentOffer.id)}>
                         <Ionicons name="close" size={20} color="#CBD5E1" />
@@ -1154,7 +1251,6 @@ function DriverMainApp() {
                         />
                       )}
 
-                      {/* ২য় ট্রিপ (QUEUED RIDE): নিচে স্ক্রল করে ডিটেইলস ও কল, তবে ১ম ট্রিপ ক্লোজ না হওয়া পর্যন্ত Start লক থাকবে */}
                       {queuedRide && (
                         <View style={styles.queuedCard}>
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -1172,12 +1268,8 @@ function DriverMainApp() {
                               <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
                                 {queuedRide.rider_name || 'Next Rider'} • ৳{queuedRide.estimated_fare}
                               </Text>
-                              <Text style={{ color: '#00D2B8', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
-                                Pickup: {queuedRide.pickup_address}
-                              </Text>
-                              <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
-                                Drop: {queuedRide.drop_address}
-                              </Text>
+                              <Text style={{ color: '#00D2B8', fontSize: 12, marginTop: 2 }} numberOfLines={2}>Pickup: {queuedRide.pickup_address}</Text>
+                              <Text style={{ color: '#cbd5e1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>Drop: {queuedRide.drop_address}</Text>
                             </View>
                             <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635', marginLeft: 8 }]} onPress={() => Linking.openURL(`tel:${queuedRide.rider_phone}`)}>
                               <Ionicons name="call" size={18} color="#0F172A" />
@@ -1205,10 +1297,18 @@ function DriverMainApp() {
                 ) : (
                   <View style={{ gap: 10 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={styles.tealDot} /><Text style={{ fontWeight: '800', fontSize: 13, color: '#059669' }}>Online ({dp.allow_go ? 'Go ' : ''}{dp.allow_premium ? '• Premium ' : ''}{dp.allow_xl ? '• XL' : dp.vehicle_type})</Text></View>
-                      <TouchableOpacity style={styles.offlineBtn} onPress={() => toggleOnline(false)}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 12 }}>{t.goOffline}</Text></TouchableOpacity>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                        <View style={styles.tealDot} />
+                        <Text style={{ fontWeight: '800', fontSize: 13, color: '#059669' }} numberOfLines={1}>
+                          Online ({dp.allow_go ? 'Go ' : ''}{dp.allow_premium ? '• Premium ' : ''}{dp.allow_xl ? '• XL' : dp.vehicle_type})
+                        </Text>
+                      </View>
+                      <TouchableOpacity style={styles.offlineBtnPremium} onPress={() => toggleOnline(false)}>
+                        <Ionicons name="power" size={14} color="#fff" />
+                        <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>{t.goOffline}</Text>
+                      </TouchableOpacity>
                     </View>
-                    <OnlineScanner title={t.scanning} sub={t.scanSub} />
+                    <OnlineScanner title={t.scanning} sub={dp.pref_dest_active ? (bn ? `🎯 গন্তব্য: ${dp.pref_dest_address}` : `🎯 Dest Mode: ${dp.pref_dest_address}`) : t.scanSub} />
                   </View>
                 )}
               </View>
@@ -1314,6 +1414,100 @@ function DriverMainApp() {
           );
         })}
       </View>
+
+      {/* PREFERRED DESTINATION SELECTOR MODAL (MATCHING SCREENSHOT 10) */}
+      <Modal visible={destModal} animationType="slide" onRequestClose={() => setDestModal(false)}>
+        <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: TOP_PAD, paddingBottom: BOT_PAD }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingBottom: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' }}>
+            <TouchableOpacity onPress={() => setDestModal(false)}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
+            <Text style={{ fontSize: 19, fontWeight: '900', color: '#0F172A' }}>{bn ? 'গন্তব্যস্থল সিলেক্ট করুন' : 'Select Destination'}</Text>
+          </View>
+          <View style={{ padding: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#f1f5f9', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14 }}>
+              <Ionicons name="search" size={20} color="#64748b" />
+              <TextInput
+                style={{ flex: 1, fontSize: 15, color: '#0F172A' }}
+                placeholder={bn ? 'গন্তব্যস্থল খুঁজুন' : 'Search destination...'}
+                value={destQuery}
+                onChangeText={searchDestPlaces}
+              />
+              {!!destQuery && <TouchableOpacity onPress={() => { setDestQuery(''); setDestResults([]); }}><Ionicons name="close-circle" size={18} color="#94a3b8" /></TouchableOpacity>}
+            </View>
+          </View>
+          <ScrollView style={{ flex: 1, paddingHorizontal: 18 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
+            {destSearching && <ActivityIndicator color="#00D2B8" style={{ marginVertical: 10 }} />}
+            {(destQuery.trim().length >= 2 ? destResults : POPULAR_DESTS).map((item, idx) => {
+              const isSel = selectedDest?.name === item.name;
+              return (
+                <TouchableOpacity key={idx} style={styles.destRow} onPress={() => setSelectedDest(item)}>
+                  <Ionicons name={destQuery.trim().length >= 2 ? 'location' : 'time-outline'} size={20} color="#64748b" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{item.name}</Text>
+                    <Text style={{ fontSize: 12, color: '#64748b' }} numberOfLines={1}>{item.subtitle}</Text>
+                  </View>
+                  <Ionicons name={isSel ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={isSel ? '#16A34A' : '#cbd5e1'} />
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+          <View style={{ padding: 16, borderTopWidth: 1, borderColor: '#f1f5f9', backgroundColor: '#fff' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Ionicons name="information-circle" size={20} color={destRemaining > 0 ? '#e11d48' : '#64748b'} />
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A', flex: 1 }}>
+                {destRemaining > 0
+                  ? (bn ? `আপনি আজ আরও ${destRemaining} বার পছন্দের গন্তব্যস্থল সেট করতে পারবেন` : `You can set preferred destination ${destRemaining} more time(s) today (Daily limit: ${dailyDestLimit})`)
+                  : (bn ? 'আজকের জন্য আর কোনো গন্তব্যস্থল অবশিষ্ট নেই (আগামীকাল রিফ্রেশ হবে)' : 'No destinations available today (Refreshes daily)')}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.destSetBtn, (destRemaining <= 0 || !selectedDest) && { opacity: 0.5 }]}
+              disabled={destRemaining <= 0 || !selectedDest || loading}
+              onPress={savePreferredDestination}
+            >
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{bn ? 'পছন্দের গন্তব্যস্থল সেট করুন' : 'Set Preferred Destination'}</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* DESTINATION CONFIRMED MODAL (SCREENSHOT 8) */}
+      <Modal visible={!!destConfirmPopup} transparent animationType="fade">
+        <View style={styles.modalBg}>
+          <View style={[styles.receiptCard, { alignItems: 'center', padding: 24 }]}>
+            <View style={styles.destIconBig}><Ionicons name="location" size={28} color="#fff" /></View>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginTop: 14, lineHeight: 24 }}>
+              {bn
+                ? `আজকের পরবর্তী রাইড রিকোয়েস্টগুলো "${destConfirmPopup}" বা নিকটবর্তী স্থানে পাবেন`
+                : `You will receive recommended ride requests heading toward "${destConfirmPopup}"`}
+            </Text>
+            <TouchableOpacity style={[styles.navyBtn, { width: '100%', marginTop: 18 }]} onPress={() => setDestConfirmPopup('')}>
+              <Text style={styles.navyBtnTxt}>{bn ? 'বুঝতে পেরেছি' : 'Got It'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* DESTINATION REMOVE CONFIRM MODAL (SCREENSHOT 9) */}
+      <Modal visible={destRemoveModal} transparent animationType="fade">
+        <View style={styles.modalBg}>
+          <View style={[styles.receiptCard, { alignItems: 'center', padding: 24 }]}>
+            <View style={styles.destIconBig}><Ionicons name="location" size={28} color="#fff" /></View>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginTop: 14, lineHeight: 24 }}>
+              {bn
+                ? `আপনি কি "${dp.pref_dest_address}" কে আপনার পছন্দের গন্তব্যস্থল থেকে বাদ দিতে চান?`
+                : `Remove "${dp.pref_dest_address}" from your preferred destination?`}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 20, width: '100%' }}>
+              <TouchableOpacity style={[styles.grayPill, { flex: 1, marginTop: 0 }]} onPress={() => setDestRemoveModal(false)}>
+                <Text style={{ fontWeight: '800', color: '#475569' }}>{bn ? 'না' : 'No'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.navyBtn, { flex: 1, marginTop: 0 }]} onPress={clearPreferredDestination} disabled={loading}>
+                <Text style={styles.navyBtnTxt}>{bn ? 'হ্যাঁ' : 'Yes'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={driverCancelModal} transparent animationType="slide" onRequestClose={() => setDriverCancelModal(false)}>
         <View style={styles.modalBg}>
@@ -1440,13 +1634,19 @@ const styles = StyleSheet.create({
   earnBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F172A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, borderWidth: 1.5, borderColor: '#00D2B8', elevation: 6 },
   dueDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fb7185' },
   peakFloating: { position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'center', backgroundColor: '#A3E635', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, elevation: 6, zIndex: 10 },
+  destPillActive: { position: 'absolute', right: 16, bottom: 205, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#16A34A', paddingLeft: 12, paddingRight: 6, paddingVertical: 6, borderRadius: 24, elevation: 10, zIndex: 12, maxWidth: '72%' },
+  destPillIdle: { position: 'absolute', right: 16, bottom: 205, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F172A', borderWidth: 1.5, borderColor: '#00D2B8', paddingLeft: 12, paddingRight: 6, paddingVertical: 6, borderRadius: 24, elevation: 10, zIndex: 12 },
+  destPinCircle: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  destRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  destSetBtn: { backgroundColor: '#16A34A', paddingVertical: 15, borderRadius: 14, alignItems: 'center' },
+  destIconBig: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#16A34A', alignItems: 'center', justifyContent: 'center' },
   homeSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 14, borderTopLeftRadius: 26, borderTopRightRadius: 26, elevation: 20 },
   tealGoBtn: { flexDirection: 'row', gap: 8, backgroundColor: '#00D2B8', paddingVertical: 15, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
   cancelRedBtn: { backgroundColor: '#ffe4e6', paddingVertical: 11, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#fecdd3' },
   sliderTrack: { height: 58, backgroundColor: '#ffe4e6', borderRadius: 30, borderWidth: 2, borderColor: '#e11d48', justifyContent: 'center', overflow: 'hidden', padding: 4 },
   sliderLabel: { textAlign: 'center', color: '#be123c', fontWeight: '900', fontSize: 14, paddingLeft: 28 },
   sliderThumb: { position: 'absolute', left: 4, width: 50, height: 50, borderRadius: 25, backgroundColor: '#e11d48', alignItems: 'center', justifyContent: 'center', elevation: 5 },
-  offlineBtn: { backgroundColor: '#ffe4e6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  offlineBtnPremium: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#e11d48', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, elevation: 4 },
   queuedCard: { backgroundColor: '#0F172A', padding: 14, borderRadius: 18, borderWidth: 1.5, borderColor: '#A3E635', marginTop: 4 },
   offerCard: { backgroundColor: '#0F172A', padding: 16, borderRadius: 22, borderWidth: 2, borderColor: '#00D2B8', elevation: 14 },
   offerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
@@ -1491,3 +1691,4 @@ const styles = StyleSheet.create({
   customToast: { position: 'absolute', left: 18, right: 18, zIndex: 99, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#0F172A', padding: 12, borderRadius: 18, elevation: 12, borderWidth: 1.5, borderColor: '#00D2B8' },
   toastIconCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#A3E635', alignItems: 'center', justifyContent: 'center' }
 });
+  

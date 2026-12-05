@@ -169,7 +169,8 @@ class FloatingBubbleModule(private val reactCtx: ReactApplicationContext) : Reac
     seconds: Int
   ) {
     try {
-      if (!Settings.canDrawOverlays(reactCtx) || FloatingBubbleService.isAppInForeground) return
+      if (!Settings.canDrawOverlays(reactCtx)) return
+      FloatingBubbleService.isAppInForeground = false
       val intent = Intent(reactCtx, FloatingBubbleService::class.java)
       intent.action = FloatingBubbleService.ACTION_SHOW_OFFER
       intent.putExtra("rideId", rideId)
@@ -344,9 +345,7 @@ class FloatingBubbleService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (!Settings.canDrawOverlays(this) || isAppInForeground) {
-      removeOffer()
-      removeBubble()
+    if (!Settings.canDrawOverlays(this)) {
       stopSelf()
       return START_NOT_STICKY
     }
@@ -358,6 +357,7 @@ class FloatingBubbleService : Service() {
       }
       ACTION_HIDE_OFFER -> removeOffer()
       ACTION_SHOW_OFFER -> {
+        isAppInForeground = false
         showBubbleView()
         showOfferOverlay(
           intent.getStringExtra("rideId") ?: "",
@@ -370,7 +370,15 @@ class FloatingBubbleService : Service() {
           intent.getIntExtra("seconds", 10)
         )
       }
-      else -> showBubbleView()
+      else -> {
+        if (isAppInForeground) {
+          removeOffer()
+          removeBubble()
+          stopSelf()
+          return START_NOT_STICKY
+        }
+        showBubbleView()
+      }
     }
     return START_STICKY
   }
@@ -394,7 +402,7 @@ class FloatingBubbleService : Service() {
   }
 
   private fun showBubbleView() {
-    if (bubbleView != null || isAppInForeground) return
+    if (bubbleView != null) return
     val sizePx = dp(64)
     val wrap = FrameLayout(this)
     val bg = GradientDrawable().apply {
@@ -452,7 +460,6 @@ class FloatingBubbleService : Service() {
     rideId: String, fareText: String, serviceLabel: String,
     metaLine: String, surgeText: String, pickupText: String, dropText: String, seconds: Int
   ) {
-    if (isAppInForeground) return
     removeOffer()
     val cardW = (resources.displayMetrics.widthPixels * 0.90).toInt()
     val card = LinearLayout(this).apply {
