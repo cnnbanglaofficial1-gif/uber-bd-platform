@@ -281,6 +281,13 @@
           </div>
         </div>
       </div>
+      <div class="bg-slate-800/80 p-4 rounded-2xl border border-slate-700 space-y-2">
+        <h2 class="font-extrabold text-[#00D2B8] text-base">🔐 Google Sign-In সেটিংস (Rider ও Driver অ্যাপ)</h2>
+        <div>
+          <label class="text-slate-300 font-bold">Google Web Client ID (Google Cloud Console থেকে)</label>
+          <input id="set_google_web_client_id" class="w-full mt-1 p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-[#A3E635] font-bold" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+        </div>
+      </div>
 
       <!-- DUE AUTO-SUSPEND -->
       <div class="bg-rose-950/30 p-4 rounded-2xl border border-rose-500/40 space-y-3">
@@ -562,6 +569,7 @@
     document.getElementById('sComm').innerText = `৳${d.stats.total_commission}`;
 
     const s = d.settings || {};
+    document.getElementById('set_google_web_client_id').value = s.google_web_client_id || '';
     document.getElementById('en_driver_dest').checked = s.enable_driver_destination !== 'false';
     document.getElementById('set_daily_dest_limit').value = s.driver_daily_destination_limit || '2';
     document.getElementById('set_dest_match_km').value = s.driver_dest_match_km || '4';
@@ -663,6 +671,7 @@
     await fetch(`${API}/api/admin/settings`, {
       method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
       body: JSON.stringify({
+        google_web_client_id: val('set_google_web_client_id'),
         enable_driver_destination: document.getElementById('en_driver_dest').checked ? 'true' : 'false',
         driver_daily_destination_limit: val('set_daily_dest_limit') || '2',
         driver_dest_match_km: val('set_dest_match_km') || '4',

@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.masudranaxyz.zoddir",
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
@@ -30,6 +30,12 @@
     "plugins": [
       "expo-audio",
       "expo-sharing",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.placeholder"
+        }
+      ],
       [
         "expo-media-library",
         {
