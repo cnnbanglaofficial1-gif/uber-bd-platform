@@ -12,7 +12,14 @@ import * as Clipboard from 'expo-clipboard';
 import * as MediaLibrary from 'expo-media-library';
 import { File, Paths } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
-import { GoogleSignin } from '@react-native-google-signin/google-signin';
+function getGoogleSignin() {
+function getGoogleSignin() {
+  try {
+    const { TurboModuleRegistry } = require('react-native');
+    if (!TurboModuleRegistry.get('RNGoogleSignin')) return null;
+    return require('@react-native-google-signin/google-signin').GoogleSignin;
+  } catch { return null; }
+}
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import LeafletMap from './LeafletMap';
@@ -254,8 +261,9 @@ function RiderMainApp() {
     axios.get(`${API}/api/settings/public`).then((r) => {
       const s = r.data || {};
       setPubSettings(s);
-      if (s.google_web_client_id) {
-        try { GoogleSignin.configure({ webClientId: s.google_web_client_id }); } catch {}
+      const gs = getGoogleSignin();
+      if (s.google_web_client_id && gs) {
+        try { gs.configure({ webClientId: s.google_web_client_id }); } catch {}
       }
       if ((paymentMethod === 'BKASH' && s.enable_bkash === 'false') ||
           (paymentMethod === 'NAGAD' && s.enable_nagad === 'false') ||
@@ -485,15 +493,19 @@ function RiderMainApp() {
   };
 
   const handleGoogleAuth = async () => {
+    const gs = getGoogleSignin();
+    if (!gs) {
+      return Alert.alert('APK Required', bn ? 'Google Sign-In শুধু EAS Build করা আসল APK-তে কাজ করে (Expo Go-তে নয়)।' : 'Google Sign-In works in the built APK (not Expo Go).');
+    }
     const webId = pubSettings.google_web_client_id;
     if (!webId) {
       return Alert.alert('Google Setup Needed', bn ? 'অ্যাডমিন প্যানেলের Settings থেকে Google Web Client ID যোগ করুন।' : 'Admin needs to add Google Web Client ID in Settings.');
     }
     setLoading(true);
     try {
-      GoogleSignin.configure({ webClientId: webId });
-      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      const resp = await GoogleSignin.signIn();
+      gs.configure({ webClientId: webId });
+      await gs.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      const resp = await gs.signIn();
       const idToken = resp?.data?.idToken || resp?.idToken;
       if (!idToken) throw new Error('Could not get Google ID Token');
       const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'RIDER' });
