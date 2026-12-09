@@ -13,7 +13,6 @@ import * as MediaLibrary from 'expo-media-library';
 import { File, Paths } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 function getGoogleSignin() {
-function getGoogleSignin() {
   try {
     const { TurboModuleRegistry } = require('react-native');
     if (!TurboModuleRegistry.get('RNGoogleSignin')) return null;
