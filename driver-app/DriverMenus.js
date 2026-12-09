@@ -47,6 +47,7 @@ export default function DriverMenus({
 
   const [pName, setPName] = useState(user?.name || '');
   const [pPhone, setPPhone] = useState(user?.phone || '');
+  const [pEmail, setPEmail] = useState(user?.email || '');
   const [pBkash, setPBkash] = useState(user?.bkash_number || '');
   const [pNagad, setPNagad] = useState(user?.nagad_number || '');
   const [pAvatar, setPAvatar] = useState(user?.avatar_url || null);
@@ -76,27 +77,24 @@ export default function DriverMenus({
     }).catch(() => {});
 
     if (screen === 'EARNINGS_DETAIL' && token) {
-      axios.get(`${API}/api/driver/earnings-detail`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => setEarnDetail(r.data)).catch(() => {});
+      axios.get(`${API}/api/driver/earnings-detail`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => setEarnDetail(r.data)).catch(() => {});
     }
     if (screen === 'REFER' && token) {
-      axios.get(`${API}/api/driver/referral-status`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => setRefInfo(r.data)).catch(() => {});
+      axios.get(`${API}/api/driver/referral-status`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => setRefInfo(r.data)).catch(() => {});
     }
   }, [screen]);
 
   useEffect(() => {
     if (!screen) return;
     if (user) {
-      setPName(user.name || ''); setPPhone(user.phone || '');
+      setPName(user.name || ''); setPPhone(user.phone || ''); setPEmail(user.email || '');
       setPBkash(user.bkash_number || ''); setPNagad(user.nagad_number || '');
       setPAvatar(user.avatar_url || null); setWNumber(user.bkash_number || user.phone || '');
     }
     if (dp) {
       setVType(dp.vehicle_type || 'BIKE'); setVModel(dp.vehicle_model || '');
       setVPlate(dp.plate_number || ''); setVLicense(dp.license_number || '');
-      setDocsMap(dp.docs_json || {});
-      setQrPhoto(dp.qr_photo || null);
+      setDocsMap(dp.docs_json || {}); setQrPhoto(dp.qr_photo || null);
     }
     if (Number(wallet?.balance) < 0) setDueAmount(String(Math.abs(Number(wallet.balance)).toFixed(0)));
   }, [screen, user?.id]);
@@ -105,7 +103,7 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.put(`${API}/api/driver/profile`, {
-        name: pName, phone: pPhone,
+        name: pName.trim(), phone: pPhone.trim(), email: pEmail.trim().toLowerCase(),
         avatar_url: extra.avatar_url !== undefined ? extra.avatar_url : pAvatar,
         bkash_number: pBkash.trim(), nagad_number: pNagad.trim(),
         vehicle_type: vType, vehicle_model: extra.vehicle_model || vModel, plate_number: vPlate, license_number: vLicense,
@@ -113,7 +111,7 @@ export default function DriverMenus({
         qr_photo: extra.qr_photo !== undefined ? extra.qr_photo : undefined
       }, { headers: { Authorization: `Bearer ${token}` } });
       await onRefreshUser();
-      Alert.alert('Saved', bn ? 'তথ্য ও পেমেন্ট নম্বর সংরক্ষণ হয়েছে!' : 'Profile, payment numbers & QR updated!');
+      Alert.alert('Saved', bn ? 'প্রোফাইল, ফোন, ইমেইল ও পেমেন্ট নম্বর সেভ হয়েছে!' : 'Profile, phone, email & payment numbers updated!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Save failed'); }
     setLoading(false);
   };
@@ -128,16 +126,9 @@ export default function DriverMenus({
       const res = await fn({ mediaTypes: ['images'], allowsEditing: true, quality: 0.28, base64: true });
       if (!res.canceled && res.assets[0]?.base64) {
         const b64 = `data:image/jpeg;base64,${res.assets[0].base64}`;
-        if (docTarget === 'AVATAR') {
-          setPAvatar(b64); await saveAll({ avatar_url: b64 }); setScreen('PROFILE');
-        } else if (docTarget === 'BANGLA_QR') {
-          setQrPhoto(b64); await saveAll({ qr_photo: b64 }); setScreen('WALLET');
-        } else {
-          const nextMap = { ...docsMap, [docTarget]: b64 };
-          setDocsMap(nextMap);
-          await saveAll({ docs_json: { [docTarget]: b64 } });
-          setScreen('DOCUMENTS');
-        }
+        if (docTarget === 'AVATAR') { setPAvatar(b64); await saveAll({ avatar_url: b64 }); setScreen('PROFILE'); }
+        else if (docTarget === 'BANGLA_QR') { setQrPhoto(b64); await saveAll({ qr_photo: b64 }); setScreen('WALLET'); }
+        else { setDocsMap({ ...docsMap, [docTarget]: b64 }); await saveAll({ docs_json: { [docTarget]: b64 } }); setScreen('DOCUMENTS'); }
       }
     } catch { Alert.alert('Error', 'Image error'); }
   };
@@ -147,8 +138,7 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.post(`${API}/api/driver/withdraw`, { amount: Number(wAmount), method: wMethod, account_number: wNumber }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Success', `Withdraw request sent!`);
-      setWAmount(''); onReloadWallet();
+      Alert.alert('Success', `Withdraw request sent!`); setWAmount(''); onReloadWallet();
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -158,14 +148,12 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.post(`${API}/api/driver/pay-due`, { amount: Number(dueAmount), method: dueMethod, trx_id: dueTrx }, { headers: { Authorization: `Bearer ${token}` } });
-      Alert.alert('Submitted', 'Payment submitted! Admin will approve and reactivate your ID.');
-      setDueTrx(''); onReloadWallet(); setScreen('WALLET');
+      Alert.alert('Submitted', 'Payment submitted! Admin will approve and reactivate your ID.'); setDueTrx(''); onReloadWallet(); setScreen('WALLET');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
 
   if (!screen) return null;
-
   const refCat = refInfo.config?.[dp.vehicle_type] || { bonus: 500, target_trips: 15, days_limit: 30 };
 
   return (
@@ -176,6 +164,7 @@ export default function DriverMenus({
           <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <View style={styles.header}><TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.bigHeaderTxt}>{t.account}</Text></View>
             {[
+              { lbl: bn ? 'প্রোফাইল ও ফোন/ইমেইল পরিবর্তন' : 'Profile, Phone & Email', sub: `${user?.phone || ''} • ${user?.email || 'Add email'}`, icon: 'account-edit', to: 'PROFILE' },
               { lbl: t.vehicles, sub: `${dp.vehicle_model || dp.vehicle_type} • ${dp.plate_number || ''}`, icon: 'car-cog', to: 'VEHICLES' },
               { lbl: t.documents, sub: `${reqDocs.length} required`, icon: 'file-document-check', to: 'DOCUMENTS' },
               { lbl: bn ? 'ওয়ালেট, bKash/Nagad ও বাংলা QR' : 'Wallet, bKash/Nagad & Bangla QR', sub: `Bal: ৳${wallet.balance}`, icon: 'qrcode-scan', to: 'WALLET' },
@@ -281,36 +270,26 @@ export default function DriverMenus({
               <TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color="#0F172A" /></TouchableOpacity>
               <Text style={{ fontSize: 22, fontWeight: '800', color: '#0F172A' }}>{t.walletBal}</Text>
             </View>
-
             {dp.due_suspended && (
               <View style={styles.dueSuspendBanner}>
                 <Ionicons name="ban" size={22} color="#e11d48" />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '900', color: '#be123c', fontSize: 14 }}>{bn ? 'বকেয়ার কারণে আইডি সাময়িক বন্ধ (Suspended)' : 'ID Suspended (Due Limit Reached)'}</Text>
-                  <Text style={{ fontSize: 11, color: '#9f1239' }}>
-                    {bn ? `অটো চালু করতে সর্বনিম্ন ৳${pubSettings.min_due_reactivate_pay || 500} পরিশোধ করে TrxID দিন।` : `Pay minimum ৳${pubSettings.min_due_reactivate_pay || 500} below to auto-reactivate your ID.`}
-                  </Text>
+                  <Text style={{ fontSize: 11, color: '#9f1239' }}>{bn ? `অটো চালু করতে সর্বনিম্ন ৳${pubSettings.min_due_reactivate_pay || 500} পরিশোধ করে TrxID দিন।` : `Pay minimum ৳${pubSettings.min_due_reactivate_pay || 500} below to auto-reactivate your ID.`}</Text>
                 </View>
               </View>
             )}
-
             <View style={styles.walletBox}>
               <Text style={{ color: '#00D2B8', fontSize: 13, fontWeight: '700' }}>{t.walletBal}</Text>
               <Text style={{ fontSize: 34, fontWeight: '900', color: Number(wallet.balance) < 0 ? '#fb7185' : '#A3E635', marginVertical: 4 }}>{wallet.balance}৳</Text>
               <Text style={{ fontSize: 12, color: '#cbd5e1' }}>Today: {wallet.today_earned || 0}৳ • Total: {wallet.total_earned}৳</Text>
             </View>
-
             <View style={styles.qrUploadCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                <PaymentLogo method="BKASH" size={30} />
-                <PaymentLogo method="NAGAD" size={30} />
+                <PaymentLogo method="BKASH" size={30} /><PaymentLogo method="NAGAD" size={30} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>
-                    {bn ? 'আমার ব্যক্তিগত bKash ও Nagad নম্বর' : 'Personal bKash & Nagad Numbers'}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: '#64748b' }}>
-                    {bn ? 'যাত্রী bKash বা Nagad সিলেক্ট করলে ট্রিপ শেষে আপনার এই নম্বর দেখবে।' : 'Shown to riders at trip end when paying via bKash / Nagad.'}
-                  </Text>
+                  <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{bn ? 'আমার ব্যক্তিগত bKash ও Nagad নম্বর' : 'Personal bKash & Nagad Numbers'}</Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>{bn ? 'যাত্রী bKash বা Nagad সিলেক্ট করলে ট্রিপ শেষে আপনার এই নম্বর দেখবে।' : 'Shown to riders at trip end when paying via bKash / Nagad.'}</Text>
                 </View>
               </View>
               <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত bKash নম্বর' : 'Personal bKash Number'}</Text>
@@ -321,15 +300,12 @@ export default function DriverMenus({
                 {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'bKash ও Nagad নম্বর সেভ করুন' : 'Save bKash & Nagad Numbers'}</Text>}
               </TouchableOpacity>
             </View>
-
             <View style={styles.qrUploadCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <PaymentLogo method="BANGLA_QR" size={40} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>My Bangla QR</Text>
-                  <Text style={{ fontSize: 11, color: '#64748b' }}>
-                    {qrPhoto ? 'QR Uploaded! Riders can scan or download this.' : 'Upload your Bangla QR so riders can scan & pay directly.'}
-                  </Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>{qrPhoto ? 'QR Uploaded! Riders can scan or download this.' : 'Upload your Bangla QR so riders can scan & pay directly.'}</Text>
                 </View>
               </View>
               {qrPhoto && <Image source={{ uri: qrPhoto }} style={{ width: 120, height: 120, alignSelf: 'center', marginTop: 10, borderRadius: 10 }} />}
@@ -337,7 +313,6 @@ export default function DriverMenus({
                 <Text style={styles.navyBtnTxt}>{qrPhoto ? 'Change My QR Image' : 'Upload My Bangla QR Image'}</Text>
               </TouchableOpacity>
             </View>
-
             {Number(wallet.balance) < 0 ? (
               <View style={styles.dueCard}>
                 <Text style={{ fontSize: 17, fontWeight: '900', color: '#e11d48', marginBottom: 4 }}>{t.dueWarn}: ৳{Math.abs(Number(wallet.balance)).toFixed(2)}</Text>
@@ -350,16 +325,8 @@ export default function DriverMenus({
                   ))}
                 </View>
                 <View style={styles.merchantBox}>
-                  {dueMethod === 'BKASH' && (<>
-                    <Text style={{ fontWeight: '800' }}>bKash Merchant: {pubSettings.bkash_merchant}</Text>
-                    {!!pubSettings.bkash_qr_url && <Image source={{ uri: pubSettings.bkash_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}
-                    {!!pubSettings.bkash_pay_link && <TouchableOpacity style={styles.linkBtn} onPress={() => Linking.openURL(pubSettings.bkash_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open bKash Payment Link</Text></TouchableOpacity>}
-                  </>)}
-                  {dueMethod === 'NAGAD' && (<>
-                    <Text style={{ fontWeight: '800' }}>Nagad Merchant: {pubSettings.nagad_merchant}</Text>
-                    {!!pubSettings.nagad_qr_url && <Image source={{ uri: pubSettings.nagad_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}
-                    {!!pubSettings.nagad_pay_link && <TouchableOpacity style={[styles.linkBtn, { backgroundColor: '#F37021' }]} onPress={() => Linking.openURL(pubSettings.nagad_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open Nagad Payment Link</Text></TouchableOpacity>}
-                  </>)}
+                  {dueMethod === 'BKASH' && (<><Text style={{ fontWeight: '800' }}>bKash Merchant: {pubSettings.bkash_merchant}</Text>{!!pubSettings.bkash_qr_url && <Image source={{ uri: pubSettings.bkash_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}{!!pubSettings.bkash_pay_link && <TouchableOpacity style={styles.linkBtn} onPress={() => Linking.openURL(pubSettings.bkash_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open bKash Payment Link</Text></TouchableOpacity>}</>)}
+                  {dueMethod === 'NAGAD' && (<><Text style={{ fontWeight: '800' }}>Nagad Merchant: {pubSettings.nagad_merchant}</Text>{!!pubSettings.nagad_qr_url && <Image source={{ uri: pubSettings.nagad_qr_url }} style={{ width: 150, height: 150, alignSelf: 'center', marginVertical: 8 }} />}{!!pubSettings.nagad_pay_link && <TouchableOpacity style={[styles.linkBtn, { backgroundColor: '#F37021' }]} onPress={() => Linking.openURL(pubSettings.nagad_pay_link)}><Text style={{ color: '#fff', fontWeight: '800' }}>Open Nagad Payment Link</Text></TouchableOpacity>}</>)}
                   {dueMethod === 'BANK' && <Text style={{ fontWeight: '800' }}>{pubSettings.bank_details}</Text>}
                 </View>
                 <TextInput style={styles.input} placeholder="Amount (BDT)" keyboardType="numeric" value={dueAmount} onChangeText={setDueAmount} />
@@ -381,7 +348,6 @@ export default function DriverMenus({
                 <TouchableOpacity style={styles.navyBtn} onPress={submitWithdraw} disabled={loading}><Text style={styles.navyBtnTxt}>Withdraw Now</Text></TouchableOpacity>
               </>
             )}
-
             <Text style={{ fontSize: 15, fontWeight: '800', marginTop: 14, marginBottom: 6 }}>Recent Activity</Text>
             {duePayments.map((d) => <View key={`d_${d.id}`} style={styles.docRow}><Text style={{ flex: 1 }}>Due Pay {d.method} ({d.trx_id}) • {d.status}</Text><Text style={{ fontWeight: '800', color: '#059669' }}>৳{d.amount}</Text></View>)}
             {withdraws.map((w) => <View key={`w_${w.id}`} style={styles.docRow}><Text style={{ flex: 1 }}>Withdraw {w.method} • {w.status}</Text><Text style={{ fontWeight: '800', color: '#0F172A' }}>৳{w.amount}</Text></View>)}
@@ -396,35 +362,29 @@ export default function DriverMenus({
               <TouchableOpacity onPress={() => setEarnTab('TRIPS')} style={[styles.tabBtn, earnTab === 'TRIPS' && { borderBottomWidth: 3, borderColor: '#00D2B8' }]}><Text style={{ fontWeight: '800' }}>All Trips ({earnDetail.trips.length})</Text></TouchableOpacity>
             </View>
             <ScrollView style={{ flex: 1, padding: 16 }} keyboardShouldPersistTaps="handled">
-              {earnTab === 'DAILY' ? (
-                earnDetail.daily.map((d) => (
-                  <View key={d.day} style={styles.dailyCard}>
-                    <View><Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} Trips</Text></View>
-                    <View style={{ alignItems: 'flex-end' }}><Text style={{ fontWeight: '900', fontSize: 18, color: '#00D2B8' }}>৳{Number(d.total_earning).toFixed(2)}</Text><Text style={{ fontSize: 11, color: '#64748b' }}>Fare: ৳{d.total_fare}</Text></View>
+              {earnTab === 'DAILY' ? earnDetail.daily.map((d) => (
+                <View key={d.day} style={styles.dailyCard}>
+                  <View><Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{d.day}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{d.trips} Trips</Text></View>
+                  <View style={{ alignItems: 'flex-end' }}><Text style={{ fontWeight: '900', fontSize: 18, color: '#00D2B8' }}>৳{Number(d.total_earning).toFixed(2)}</Text><Text style={{ fontSize: 11, color: '#64748b' }}>Fare: ৳{d.total_fare}</Text></View>
+                </View>
+              )) : earnDetail.trips.map((tr) => (
+                <View key={tr.id} style={styles.tripHistCard}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>#{tr.id} • {tr.ride_scope || 'LOCAL'} ({tr.payment_method})</Text>
+                    <Text style={{ fontWeight: '900', fontSize: 16, color: '#059669' }}>+৳{tr.driver_earning}</Text>
                   </View>
-                ))
-              ) : (
-                earnDetail.trips.map((tr) => (
-                  <View key={tr.id} style={styles.tripHistCard}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>#{tr.id} • {tr.ride_scope || 'LOCAL'} ({tr.payment_method})</Text>
-                      <Text style={{ fontWeight: '900', fontSize: 16, color: '#059669' }}>+৳{tr.driver_earning}</Text>
-                    </View>
-                    <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>{new Date(tr.completed_at).toLocaleString()}</Text>
-                    <Text style={{ fontSize: 12, color: '#334155' }} numberOfLines={1}>From: {tr.pickup_address}</Text>
-                    <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginBottom: 8 }} numberOfLines={1}>To: {tr.drop_address}</Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      <View style={styles.histPill}><Ionicons name="speedometer-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_distance_km} km</Text></View>
-                      <View style={styles.histPill}><Ionicons name="time-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_duration_min} min</Text></View>
-                      <View style={styles.histPill}><Text style={styles.histPillTxt}>Fare: ৳{tr.final_fare}</Text></View>
-                      {Number(tr.waiting_charge) > 0 && <View style={[styles.histPill, { backgroundColor: '#ffedd5' }]}><Text style={styles.histPillTxt}>Wait: +৳{tr.waiting_charge}</Text></View>}
-                    </View>
+                  <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>{new Date(tr.completed_at).toLocaleString()}</Text>
+                  <Text style={{ fontSize: 12, color: '#334155' }} numberOfLines={1}>From: {tr.pickup_address}</Text>
+                  <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', marginBottom: 8 }} numberOfLines={1}>To: {tr.drop_address}</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <View style={styles.histPill}><Ionicons name="speedometer-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_distance_km} km</Text></View>
+                    <View style={styles.histPill}><Ionicons name="time-outline" size={13} color="#0F172A" /><Text style={styles.histPillTxt}>{tr.actual_duration_min} min</Text></View>
+                    <View style={styles.histPill}><Text style={styles.histPillTxt}>Fare: ৳{tr.final_fare}</Text></View>
+                    {Number(tr.waiting_charge) > 0 && <View style={[styles.histPill, { backgroundColor: '#ffedd5' }]}><Text style={styles.histPillTxt}>Wait: +৳{tr.waiting_charge}</Text></View>}
                   </View>
-                ))
-              )}
-              {((earnTab === 'DAILY' && earnDetail.daily.length === 0) || (earnTab === 'TRIPS' && earnDetail.trips.length === 0)) && (
-                <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>No completed trips yet</Text>
-              )}
+                </View>
+              ))}
+              {((earnTab === 'DAILY' && earnDetail.daily.length === 0) || (earnTab === 'TRIPS' && earnDetail.trips.length === 0)) && <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>No completed trips yet</Text>}
             </ScrollView>
           </View>
         )}
@@ -444,12 +404,18 @@ export default function DriverMenus({
               <View style={styles.statCard}><Text style={{ fontSize: 20, fontWeight: '800' }}>{txns.length}</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Trips</Text></View>
             </View>
             <View style={{ paddingHorizontal: 20 }}>
+              <Text style={styles.lbl}>{bn ? 'পূর্ণ নাম' : 'Full Name'}</Text>
+              <TextInput style={styles.input} placeholder="Full Name" value={pName} onChangeText={setPName} />
+              <Text style={styles.lbl}>{bn ? 'মোবাইল নম্বর' : 'Mobile Number'}</Text>
+              <TextInput style={styles.input} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pPhone} onChangeText={setPPhone} />
+              <Text style={styles.lbl}>{bn ? 'ইমেইল ঠিকানা (Google লগইন পরিবর্তন)' : 'Email Address (Google Login)'}</Text>
+              <TextInput style={styles.input} placeholder="example@gmail.com" keyboardType="email-address" autoCapitalize="none" value={pEmail} onChangeText={setPEmail} />
               <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত bKash নম্বর' : 'Personal bKash Number'}</Text>
               <TextInput style={styles.input} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pBkash} onChangeText={setPBkash} />
               <Text style={styles.lbl}>{bn ? 'ব্যক্তিগত Nagad নম্বর' : 'Personal Nagad Number'}</Text>
               <TextInput style={styles.input} placeholder="017XXXXXXXX" keyboardType="phone-pad" value={pNagad} onChangeText={setPNagad} />
               <TouchableOpacity style={styles.navyBtn} onPress={() => saveAll()} disabled={loading}>
-                {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'পেমেন্ট নম্বর সেভ করুন' : 'Save Payment Numbers'}</Text>}
+                {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'প্রোফাইল ও নম্বর সেভ করুন' : 'Save Profile Changes'}</Text>}
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -481,9 +447,7 @@ export default function DriverMenus({
             <Text style={{ fontSize: 26, fontWeight: '900', marginTop: 12, color: '#0F172A' }}>Refer {dp.vehicle_type} Drivers</Text>
             <View style={styles.walletBox}>
               <Text style={{ color: '#A3E635', fontSize: 22, fontWeight: '900' }}>Earn ৳{refCat.bonus} Bonus!</Text>
-              <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 6 }}>
-                Same vehicle category ({dp.vehicle_type}) friend completes {refCat.target_trips} trips within {refCat.days_limit} days!
-              </Text>
+              <Text style={{ color: '#cbd5e1', fontSize: 13, marginTop: 6 }}>Same vehicle category ({dp.vehicle_type}) friend completes {refCat.target_trips} trips within {refCat.days_limit} days!</Text>
             </View>
             <TouchableOpacity style={styles.navyBtn} onPress={() => Share.share({ message: `Join Zoddir Driver (${dp.vehicle_type})! Referral Phone: ${user?.phone}` })}><Text style={styles.navyBtnTxt}>Share Referral Code</Text></TouchableOpacity>
             <Text style={{ fontSize: 16, fontWeight: '800', marginTop: 10, marginBottom: 8 }}>Referred ({refInfo.referred_drivers.length})</Text>

@@ -4,7 +4,7 @@ import { WebView } from 'react-native-webview';
 
 export default function LeafletMap({
   pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [], routeFitKey = '',
-  recenterCount = 0, confirmMode = false, etaText = '',
+  recenterCount = 0, confirmMode = false, etaText = '', mapStyleUrl = '',
   onMapPress, onCenterChange
 }) {
   const webRef = useRef(null);
@@ -28,70 +28,65 @@ export default function LeafletMap({
     <body>
       <div id="map"></div>
       <script>
-        const map = new maplibregl.Map({
-          container: 'map',
-          style: 'https://tiles.openfreemap.org/styles/liberty',
-          center: [${pickup.lng}, ${pickup.lat}],
-          zoom: 15.2,
-          attributionControl: false
-        });
+        let currentStyle = 'https://tiles.openfreemap.org/styles/liberty';
+        const map = new maplibregl.Map({ container: 'map', style: currentStyle, center: [${pickup.lng}, ${pickup.lat}], zoom: 15.2, attributionControl: false });
 
-        let mapLoaded = false, pendingData = null, lastRecenter = 0, lastRouteKey = '';
+        let mapLoaded = false, pendingData = null, lastData = null, lastRecenter = 0, lastRouteKey = '';
         const pEl = document.createElement('div'); pEl.className = 'pickup-dot';
         const pickupMarker = new maplibregl.Marker({ element: pEl }).setLngLat([${pickup.lng}, ${pickup.lat}]).addTo(map);
         let dropMarker = null, driverMarker = null, etaMarker = null, nearbyMarkers = [], stopMarkers = [];
 
-        map.on('load', () => {
+        function ensureRouteLayer() {
+          if (!map.getSource('route')) {
+            map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+            map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
+          }
+        }
+
+        map.on('style.load', () => {
           mapLoaded = true;
-          map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
-          map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
-          if (pendingData) applyUpdate(pendingData);
+          ensureRouteLayer();
+          if (pendingData) { applyUpdate(pendingData); pendingData = null; }
+          else if (lastData) applyUpdate(lastData);
         });
 
         map.on('click', (e) => window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CLICK', lat: e.lngLat.lat, lng: e.lngLat.lng })));
-        map.on('moveend', () => {
-          const c = map.getCenter();
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CENTER', lat: c.lat, lng: c.lng }));
-        });
+        map.on('moveend', () => { const c = map.getCenter(); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_CENTER', lat: c.lat, lng: c.lng })); });
 
         function applyUpdate(data) {
+          lastData = data;
+          const wantedStyle = data.mapStyleUrl || 'https://tiles.openfreemap.org/styles/liberty';
+          if (wantedStyle && wantedStyle !== currentStyle) {
+            currentStyle = wantedStyle; mapLoaded = false; pendingData = data; map.setStyle(wantedStyle); return;
+          }
           if (data.confirmMode) pickupMarker.getElement().style.display = 'none';
           else { pickupMarker.getElement().style.display = 'block'; if (data.pickup) pickupMarker.setLngLat([data.pickup.lng, data.pickup.lat]); }
 
           if (data.recenterCount && data.recenterCount !== lastRecenter && data.pickup) {
             lastRecenter = data.recenterCount;
             const target = data.driverLoc ? [data.driverLoc.lng, data.driverLoc.lat] : [data.pickup.lng, data.pickup.lat];
-            map.flyTo({ center: target, zoom: 16 });
-            return;
+            map.flyTo({ center: target, zoom: 16 }); return;
           }
 
-          stopMarkers.forEach(m => m.remove());
-          stopMarkers = [];
+          stopMarkers.forEach(m => m.remove()); stopMarkers = [];
           if (!data.confirmMode && data.stops && data.stops.length) {
             data.stops.forEach((s, idx) => {
-              const el = document.createElement('div');
-              el.className = 'stop-num';
-              el.innerText = String(idx + 1);
+              const el = document.createElement('div'); el.className = 'stop-num'; el.innerText = String(idx + 1);
               stopMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map));
             });
           }
 
           if (data.drop && !data.confirmMode) {
-            if (!dropMarker) {
-              const dEl = document.createElement('div'); dEl.className = 'drop-sq';
-              dropMarker = new maplibregl.Marker({ element: dEl }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map);
-            } else dropMarker.setLngLat([data.drop.lng, data.drop.lat]);
+            if (!dropMarker) { const dEl = document.createElement('div'); dEl.className = 'drop-sq'; dropMarker = new maplibregl.Marker({ element: dEl }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map); }
+            else dropMarker.setLngLat([data.drop.lng, data.drop.lat]);
           } else if (dropMarker) { dropMarker.remove(); dropMarker = null; }
 
           if (data.driverLoc && !data.confirmMode) {
-            if (!driverMarker) {
-              const cEl = document.createElement('div'); cEl.className = 'car-pin'; cEl.innerText = '🚘';
-              driverMarker = new maplibregl.Marker({ element: cEl }).setLngLat([data.driverLoc.lng, data.driverLoc.lat]).addTo(map);
-            } else driverMarker.setLngLat([data.driverLoc.lng, data.driverLoc.lat]);
+            if (!driverMarker) { const cEl = document.createElement('div'); cEl.className = 'car-pin'; cEl.innerText = '🚘'; driverMarker = new maplibregl.Marker({ element: cEl }).setLngLat([data.driverLoc.lng, data.driverLoc.lat]).addTo(map); }
+            else driverMarker.setLngLat([data.driverLoc.lng, data.driverLoc.lat]);
           } else if (driverMarker) { driverMarker.remove(); driverMarker = null; }
 
-          nearbyMarkers.forEach(m => m.remove());
-          nearbyMarkers = [];
+          nearbyMarkers.forEach(m => m.remove()); nearbyMarkers = [];
           if (data.nearbyDrivers && !data.confirmMode) {
             data.nearbyDrivers.forEach(d => {
               const el = document.createElement('div'); el.className = 'car-pin';
@@ -113,8 +108,7 @@ export default function LeafletMap({
               }
               if (rKey && rKey !== lastRouteKey) {
                 lastRouteKey = rKey;
-                const bounds = new maplibregl.LngLatBounds();
-                coords.forEach(c => bounds.extend(c));
+                const bounds = new maplibregl.LngLatBounds(); coords.forEach(c => bounds.extend(c));
                 map.fitBounds(bounds, { padding: { top: 110, bottom: 390, left: 45, right: 45 }, maxZoom: 16 });
               }
             } else { lastRouteKey = ''; }
@@ -127,9 +121,9 @@ export default function LeafletMap({
   `, []);
 
   useEffect(() => {
-    const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText });
+    const payload = JSON.stringify({ pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText, mapStyleUrl });
     webRef.current?.injectJavaScript(`if(window.updateMap) window.updateMap(${payload}); true;`);
-  }, [pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText]);
+  }, [pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords, routeFitKey, recenterCount, confirmMode, etaText, mapStyleUrl]);
 
   return (
     <View style={styles.container}>
@@ -138,9 +132,7 @@ export default function LeafletMap({
         originWhitelist={['*']}
         source={{ html: initialHtml, baseUrl: 'https://uber-bd-platform.onrender.com' }}
         style={{ flex: 1, backgroundColor: '#f1f5f9' }}
-        androidLayerType="hardware"
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
+        androidLayerType="hardware" javaScriptEnabled={true} domStorageEnabled={true}
         onMessage={(event) => {
           try {
             const msg = JSON.parse(event.nativeEvent.data);

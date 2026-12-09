@@ -4,9 +4,10 @@ import { WebView } from 'react-native-webview';
 
 export default function DriverMap({
   driverLoc, pickup, drop, stops = [], routeCoords = [], routeFitKey = '', surgeZones = [],
-  isOnline = false, recenterCount = 0, dark = false, onSurgeTap
+  isOnline = false, recenterCount = 0, dark = false, mapStyleUrl = '', onSurgeTap
 }) {
   const webRef = useRef(null);
+  const defaultStyle = dark ? 'https://tiles.openfreemap.org/styles/positron' : 'https://tiles.openfreemap.org/styles/liberty';
 
   const initialHtml = useMemo(() => `
     <!DOCTYPE html>
@@ -30,20 +31,13 @@ export default function DriverMap({
     <body>
       <div id="map"></div>
       <script>
-        const map = new maplibregl.Map({
-          container: 'map',
-          style: '${dark ? 'https://tiles.openfreemap.org/styles/positron' : 'https://tiles.openfreemap.org/styles/liberty'}',
-          center: [${driverLoc.lng}, ${driverLoc.lat}],
-          zoom: 15,
-          attributionControl: false
-        });
-
-        let mapLoaded = false, pending = null, lastRecenter = 0, centeredOnce = false, lastRouteKey = '';
+        let currentStyle = '${defaultStyle}';
+        const map = new maplibregl.Map({ container: 'map', style: currentStyle, center: [${driverLoc.lng}, ${driverLoc.lat}], zoom: 15, attributionControl: false });
+        let mapLoaded = false, pending = null, lastData = null, lastRecenter = 0, centeredOnce = false, lastRouteKey = '';
 
         const dWrap = document.createElement('div'); dWrap.className = 'puck-wrap';
         dWrap.innerHTML = '<div id="sonar" class="puck-pulse"></div><div class="puck-core">▲</div>';
         const driverMarker = new maplibregl.Marker({ element: dWrap }).setLngLat([${driverLoc.lng}, ${driverLoc.lat}]).addTo(map);
-
         let pickupMarker = null, dropMarker = null, surgeMarkers = [], stopMarkers = [];
 
         function makeCircle(lng, lat, km) {
@@ -55,30 +49,42 @@ export default function DriverMap({
           return pts;
         }
 
-        map.on('load', () => {
+        function ensureLayers() {
+          if (!map.getSource('surge-outer')) {
+            map.addSource('surge-outer', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            map.addLayer({ id: 'surge-outer-fill', type: 'fill', source: 'surge-outer', paint: { 'fill-color': '#00D2B8', 'fill-opacity': 0.16 } });
+          }
+          if (!map.getSource('surge-inner')) {
+            map.addSource('surge-inner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            map.addLayer({ id: 'surge-inner-fill', type: 'fill', source: 'surge-inner', paint: { 'fill-color': '#f97316', 'fill-opacity': 0.24 } });
+          }
+          if (!map.getSource('route')) {
+            map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+            map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
+          }
+        }
+
+        map.on('style.load', () => {
           mapLoaded = true;
-          map.addSource('surge-outer', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-          map.addLayer({ id: 'surge-outer-fill', type: 'fill', source: 'surge-outer', paint: { 'fill-color': '#00D2B8', 'fill-opacity': 0.16 } });
-          map.addSource('surge-inner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-          map.addLayer({ id: 'surge-inner-fill', type: 'fill', source: 'surge-inner', paint: { 'fill-color': '#f97316', 'fill-opacity': 0.24 } });
-          map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
-          map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
-          if (pending) applyUpdate(pending);
+          ensureLayers();
+          if (pending) { applyUpdate(pending); pending = null; }
+          else if (lastData) applyUpdate(lastData);
         });
 
         function applyUpdate(data) {
+          lastData = data;
+          const wantedStyle = data.mapStyleUrl || '${defaultStyle}';
+          if (wantedStyle && wantedStyle !== currentStyle) {
+            currentStyle = wantedStyle; mapLoaded = false; pending = data; map.setStyle(wantedStyle); return;
+          }
           const sonar = document.getElementById('sonar');
           if (sonar) sonar.style.display = data.isOnline ? 'block' : 'none';
-
           if (data.driverLoc) {
             driverMarker.setLngLat([data.driverLoc.lng, data.driverLoc.lat]);
             if (!centeredOnce) { centeredOnce = true; map.jumpTo({ center: [data.driverLoc.lng, data.driverLoc.lat], zoom: 15.2 }); }
           }
-
           if (data.recenterCount && data.recenterCount !== lastRecenter && data.driverLoc) {
-            lastRecenter = data.recenterCount;
-            map.flyTo({ center: [data.driverLoc.lng, data.driverLoc.lat], zoom: 15.5 });
-            return;
+            lastRecenter = data.recenterCount; map.flyTo({ center: [data.driverLoc.lng, data.driverLoc.lat], zoom: 15.5 }); return;
           }
 
           surgeMarkers.forEach(m => m.remove()); surgeMarkers = [];
@@ -130,9 +136,9 @@ export default function DriverMap({
   `, [dark]);
 
   useEffect(() => {
-    const payload = JSON.stringify({ driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount });
+    const payload = JSON.stringify({ driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount, mapStyleUrl });
     webRef.current?.injectJavaScript(`if(window.updateDriverMap) window.updateDriverMap(${payload}); true;`);
-  }, [driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount]);
+  }, [driverLoc, pickup, drop, stops, routeCoords, routeFitKey, surgeZones, isOnline, recenterCount, mapStyleUrl]);
 
   return (
     <View style={styles.container}>
@@ -141,14 +147,9 @@ export default function DriverMap({
         originWhitelist={['*']}
         source={{ html: initialHtml, baseUrl: 'https://uber-bd-platform.onrender.com' }}
         style={{ flex: 1, backgroundColor: '#e2e8f0' }}
-        androidLayerType="hardware"
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
+        androidLayerType="hardware" javaScriptEnabled={true} domStorageEnabled={true}
         onMessage={(event) => {
-          try {
-            const msg = JSON.parse(event.nativeEvent.data);
-            if (msg.type === 'SURGE_TAP' && onSurgeTap) onSurgeTap(msg.zone);
-          } catch {}
+          try { const msg = JSON.parse(event.nativeEvent.data); if (msg.type === 'SURGE_TAP' && onSurgeTap) onSurgeTap(msg.zone); } catch {}
         }}
       />
     </View>
