@@ -29,11 +29,22 @@ async function initLogisticsAndHospital(pool) {
     await pool.query(`
       ALTER TABLE driver_profiles DROP CONSTRAINT IF EXISTS driver_profiles_vehicle_type_check;
       ALTER TABLE driver_profiles ALTER COLUMN vehicle_type TYPE VARCHAR(40);
+      ALTER TABLE driver_profiles ADD COLUMN IF NOT EXISTS docs_status_json JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE driver_profiles ADD COLUMN IF NOT EXISTS allowed_categories JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE users ALTER COLUMN vehicle_key TYPE VARCHAR(40);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_role VARCHAR(20) DEFAULT 'SUPER';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_permissions JSONB DEFAULT '{}'::jsonb;
       ALTER TABLE rides ALTER COLUMN vehicle_type TYPE VARCHAR(40);
+      ALTER TABLE rides ALTER COLUMN ride_type TYPE VARCHAR(30);
       ALTER TABLE vehicle_rates ALTER COLUMN vehicle_type TYPE VARCHAR(40);
       ALTER TABLE rides ADD COLUMN IF NOT EXISTS is_bidding BOOLEAN DEFAULT FALSE;
       ALTER TABLE rides ADD COLUMN IF NOT EXISTS scheduled_at VARCHAR(60);
+      ALTER TABLE rides ADD COLUMN IF NOT EXISTS proposed_fare NUMERIC(10,2);
+      ALTER TABLE rides ADD COLUMN IF NOT EXISTS fare_proposal_status VARCHAR(20);
+
+      ALTER TABLE driver_quest_progress ADD COLUMN IF NOT EXISTS cycle_index INT DEFAULT 0;
+      ALTER TABLE driver_quest_progress DROP CONSTRAINT IF EXISTS driver_quest_progress_pkey;
+      CREATE UNIQUE INDEX IF NOT EXISTS dqp_quest_driver_cycle_idx ON driver_quest_progress (quest_id, driver_id, COALESCE(cycle_index, 0));
 
       CREATE TABLE IF NOT EXISTS hospitals (
         id SERIAL PRIMARY KEY,
@@ -45,6 +56,7 @@ async function initLogisticsAndHospital(pool) {
         lat DOUBLE PRECISION DEFAULT 23.8103,
         lng DOUBLE PRECISION DEFAULT 90.4125,
         emergency_phone VARCHAR(30),
+        logo_url TEXT,
         is_verified BOOLEAN DEFAULT FALSE,
         is_active BOOLEAN DEFAULT TRUE,
         total_beds INT DEFAULT 0, avail_beds INT DEFAULT 0,
@@ -54,6 +66,7 @@ async function initLogisticsAndHospital(pool) {
         last_stock_update TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE hospitals ADD COLUMN IF NOT EXISTS logo_url TEXT;
 
       CREATE TABLE IF NOT EXISTS blood_stocks (
         id SERIAL PRIMARY KEY,
@@ -115,8 +128,10 @@ async function initLogisticsAndHospital(pool) {
         note TEXT,
         status VARCHAR(20) DEFAULT 'OPEN',
         booked_by_rider_id INT REFERENCES users(id) ON DELETE SET NULL,
+        ride_id INT REFERENCES rides(id) ON DELETE SET NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE truck_return_trips ADD COLUMN IF NOT EXISTS ride_id INT REFERENCES rides(id) ON DELETE SET NULL;
     `);
     for (const [vt, bf, pkm, pmin, mf, com] of SEED_RATES) {
       await pool.query(
@@ -155,14 +170,14 @@ function registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm }
 
   app.post('/api/hospital/register', async (req, res) => {
     try {
-      const { name, phone, email, password, address, lat, lng, emergency_phone } = req.body;
+      const { name, phone, email, password, address, lat, lng, emergency_phone, logo_url } = req.body;
       if (!name || !phone || !password) return res.status(400).json({ error: 'Name, phone & password required' });
       const cleanPhone = String(phone).replace(/[\s-]/g, '');
       const hash = await bcrypt.hash(password, 10);
       const h = (await pool.query(
-        `INSERT INTO hospitals (name, phone, email, password_hash, address, lat, lng, emergency_phone, is_verified)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,FALSE) RETURNING id, name, phone, email, address, lat, lng, emergency_phone, is_verified, is_active`,
-        [name.trim(), cleanPhone, email || null, hash, address || 'Dhaka', Number(lat || 23.8103), Number(lng || 90.4125), emergency_phone || cleanPhone]
+        `INSERT INTO hospitals (name, phone, email, password_hash, address, lat, lng, emergency_phone, logo_url, is_verified)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE) RETURNING id, name, phone, email, address, lat, lng, emergency_phone, logo_url, is_verified, is_active`,
+        [name.trim(), cleanPhone, email || null, hash, address || 'Dhaka', Number(lat || 23.8103), Number(lng || 90.4125), emergency_phone || cleanPhone, logo_url || null]
       )).rows[0];
       res.json({ hospital: h, token: jwt.sign({ id: h.id, role: 'HOSPITAL' }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
     } catch (err) { res.status(400).json({ error: err.message }); }
@@ -172,9 +187,7 @@ function registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm }
     try {
       const cleanPhone = String(req.body.phone || '').replace(/[\s-]/g, '');
       const h = (await pool.query('SELECT * FROM hospitals WHERE phone = $1', [cleanPhone])).rows[0];
-      if (!h || !(await bcrypt.compare(String(req.body.password || ''), h.password_hash))) {
-        return res.status(401).json({ error: 'Invalid phone or password' });
-      }
+      if (!h || !(await bcrypt.compare(String(req.body.password || ''), h.password_hash))) return res.status(401).json({ error: 'Invalid phone or password' });
       if (!h.is_active) return res.status(403).json({ error: 'Account suspended by Admin' });
       const { password_hash, ...safeH } = h;
       res.json({ hospital: safeH, token: jwt.sign({ id: h.id, role: 'HOSPITAL' }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
@@ -186,112 +199,84 @@ function registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm }
     const stocks = (await pool.query('SELECT * FROM blood_stocks WHERE hospital_id = $1 ORDER BY blood_group, component', [req.hospital.id])).rows;
     const doctors = req.hospital.is_verified ? (await pool.query('SELECT * FROM hospital_doctors WHERE hospital_id = $1 ORDER BY id DESC', [req.hospital.id])).rows : [];
     const appointments = req.hospital.is_verified ? (await pool.query(
-      `SELECT da.*, hd.name AS doctor_name, hd.specialty FROM doctor_appointments da
-       LEFT JOIN hospital_doctors hd ON da.doctor_id = hd.id WHERE da.hospital_id = $1 ORDER BY da.id DESC LIMIT 100`,
+      `SELECT da.*, hd.name AS doctor_name, hd.specialty FROM doctor_appointments da LEFT JOIN hospital_doctors hd ON da.doctor_id = hd.id WHERE da.hospital_id = $1 ORDER BY da.id DESC LIMIT 100`,
       [req.hospital.id]
     )).rows : [];
     res.json({ hospital: safeH, stocks, doctors, appointments });
   });
 
+  app.put('/api/hospital/profile', hAuth, async (req, res) => {
+    try {
+      const { phone, emergency_phone, address, lat, lng, logo_url, current_password, new_password } = req.body;
+      let newHash = null;
+      if (new_password && String(new_password).trim()) {
+        if (!current_password || !(await bcrypt.compare(String(current_password), req.hospital.password_hash))) {
+          return res.status(400).json({ error: 'বর্তমান পাসওয়ার্ড ভুল হয়েছে' });
+        }
+        newHash = await bcrypt.hash(String(new_password).trim(), 10);
+      }
+      const cleanPhone = phone ? String(phone).replace(/[\s-]/g, '') : null;
+      const upd = (await pool.query(
+        `UPDATE hospitals SET phone = COALESCE($1, phone), emergency_phone = COALESCE($2, emergency_phone),
+         address = COALESCE($3, address), lat = COALESCE($4, lat), lng = COALESCE($5, lng),
+         logo_url = COALESCE($6, logo_url), password_hash = COALESCE($7, password_hash) WHERE id = $8 RETURNING *`,
+        [cleanPhone, emergency_phone || null, address || null, lat ? Number(lat) : null, lng ? Number(lng) : null, logo_url !== undefined ? logo_url : null, newHash, req.hospital.id]
+      )).rows[0];
+      const { password_hash, ...safeH } = upd;
+      res.json({ hospital: safeH });
+    } catch (err) { res.status(400).json({ error: err.message }); }
+  });
   app.post('/api/hospital/blood', hAuth, async (req, res) => {
     const { blood_group, component = 'WHOLE', bags = 0, delta, age_hours = 0 } = req.body;
     if (!blood_group) return res.status(400).json({ error: 'Blood group required' });
-    const comp = String(component).toUpperCase();
-    const collectedAt = new Date(Date.now() - Math.max(0, Number(age_hours || 0)) * 3600000);
+    const comp = String(component).toUpperCase(), collectedAt = new Date(Date.now() - Math.max(0, Number(age_hours || 0)) * 3600000);
     const cur = (await pool.query('SELECT * FROM blood_stocks WHERE hospital_id = $1 AND blood_group = $2 AND component = $3', [req.hospital.id, blood_group, comp])).rows[0];
     let row;
     if (cur) {
       const nextBags = delta !== undefined ? Math.max(0, Number(cur.bags) + Number(delta)) : Math.max(0, Number(bags));
-      row = (await pool.query(
-        'UPDATE blood_stocks SET bags = $1, collected_at = CASE WHEN $2 > 0 THEN $3 ELSE collected_at END, updated_at = NOW() WHERE id = $4 RETURNING *',
-        [nextBags, Number(age_hours || 0), collectedAt, cur.id]
-      )).rows[0];
+      row = (await pool.query('UPDATE blood_stocks SET bags = $1, collected_at = CASE WHEN $2 > 0 THEN $3 ELSE collected_at END, updated_at = NOW() WHERE id = $4 RETURNING *', [nextBags, Number(age_hours || 0), collectedAt, cur.id])).rows[0];
     } else {
-      row = (await pool.query(
-        'INSERT INTO blood_stocks (hospital_id, blood_group, component, bags, collected_at) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-        [req.hospital.id, blood_group, comp, Math.max(0, Number(bags || delta || 0)), collectedAt]
-      )).rows[0];
+      row = (await pool.query('INSERT INTO blood_stocks (hospital_id, blood_group, component, bags, collected_at) VALUES ($1,$2,$3,$4,$5) RETURNING *', [req.hospital.id, blood_group, comp, Math.max(0, Number(bags || delta || 0)), collectedAt])).rows[0];
     }
     await pool.query('UPDATE hospitals SET last_stock_update = NOW() WHERE id = $1', [req.hospital.id]);
     res.json({ stock: row });
   });
+
   app.put('/api/hospital/beds', hAuth, async (req, res) => {
-    if (!req.hospital.is_verified) return res.status(403).json({ error: 'Only Verified Hospitals can update Bed/ICU/NICU inventory.' });
+    if (!req.hospital.is_verified) return res.status(403).json({ error: 'Only Verified Hospitals can update Bed/ICU/NICU.' });
     const { total_beds, avail_beds, total_icu, avail_icu, total_nicu, avail_nicu, total_ccu, avail_ccu, address, emergency_phone, lat, lng } = req.body;
-    const upd = (await pool.query(
-      `UPDATE hospitals SET total_beds=$1, avail_beds=$2, total_icu=$3, avail_icu=$4, total_nicu=$5, avail_nicu=$6,
-       total_ccu=$7, avail_ccu=$8, address=COALESCE($9,address), emergency_phone=COALESCE($10,emergency_phone),
-       lat=COALESCE($11,lat), lng=COALESCE($12,lng) WHERE id=$13 RETURNING *`,
-      [Number(total_beds || 0), Number(avail_beds || 0), Number(total_icu || 0), Number(avail_icu || 0),
-       Number(total_nicu || 0), Number(avail_nicu || 0), Number(total_ccu || 0), Number(avail_ccu || 0),
-       address || null, emergency_phone || null, lat ? Number(lat) : null, lng ? Number(lng) : null, req.hospital.id]
-    )).rows[0];
-    const { password_hash, ...safeH } = upd;
-    res.json({ hospital: safeH });
+    const upd = (await pool.query(`UPDATE hospitals SET total_beds=$1, avail_beds=$2, total_icu=$3, avail_icu=$4, total_nicu=$5, avail_nicu=$6, total_ccu=$7, avail_ccu=$8, address=COALESCE($9,address), emergency_phone=COALESCE($10,emergency_phone), lat=COALESCE($11,lat), lng=COALESCE($12,lng) WHERE id=$13 RETURNING *`,
+      [Number(total_beds || 0), Number(avail_beds || 0), Number(total_icu || 0), Number(avail_icu || 0), Number(total_nicu || 0), Number(avail_nicu || 0), Number(total_ccu || 0), Number(avail_ccu || 0), address || null, emergency_phone || null, lat ? Number(lat) : null, lng ? Number(lng) : null, req.hospital.id])).rows[0];
+    const { password_hash, ...safeH } = upd; res.json({ hospital: safeH });
   });
 
   app.post('/api/hospital/doctors', hAuth, async (req, res) => {
     if (!req.hospital.is_verified) return res.status(403).json({ error: 'Only Verified Hospitals can add Doctors.' });
     const { name, specialty, qualification, fee, schedule_text, photo_url } = req.body;
     if (!name) return res.status(400).json({ error: 'Doctor name required' });
-    const doc = (await pool.query(
-      `INSERT INTO hospital_doctors (hospital_id, name, specialty, qualification, fee, schedule_text, photo_url, is_online)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE) RETURNING *`,
-      [req.hospital.id, name.trim(), specialty || 'General Physician', qualification || '', Number(fee || 500), schedule_text || 'Daily', photo_url || null]
-    )).rows[0];
-    res.json({ doctor: doc });
+    res.json({ doctor: (await pool.query(`INSERT INTO hospital_doctors (hospital_id, name, specialty, qualification, fee, schedule_text, photo_url, is_online) VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE) RETURNING *`, [req.hospital.id, name.trim(), specialty || 'General Physician', qualification || '', Number(fee || 500), schedule_text || 'Daily', photo_url || null])).rows[0] });
   });
-
-  app.put('/api/hospital/doctors/:id/toggle', hAuth, async (req, res) => {
-    if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' });
-    const doc = (await pool.query('UPDATE hospital_doctors SET is_online = NOT is_online WHERE id = $1 AND hospital_id = $2 RETURNING *', [req.params.id, req.hospital.id])).rows[0];
-    res.json({ doctor: doc });
-  });
-
-  app.delete('/api/hospital/doctors/:id', hAuth, async (req, res) => {
-    if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' });
-    await pool.query('DELETE FROM hospital_doctors WHERE id = $1 AND hospital_id = $2', [req.params.id, req.hospital.id]);
-    res.json({ deleted: true });
-  });
-
-  app.put('/api/hospital/appointments/:id', hAuth, async (req, res) => {
-    if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' });
-    const st = (req.body.status || 'CONFIRMED').toUpperCase();
-    const ap = (await pool.query('UPDATE doctor_appointments SET status = $1 WHERE id = $2 AND hospital_id = $3 RETURNING *', [st, req.params.id, req.hospital.id])).rows[0];
-    res.json({ appointment: ap });
-  });
+  app.put('/api/hospital/doctors/:id/toggle', hAuth, async (req, res) => { if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' }); res.json({ doctor: (await pool.query('UPDATE hospital_doctors SET is_online = NOT is_online WHERE id = $1 AND hospital_id = $2 RETURNING *', [req.params.id, req.hospital.id])).rows[0] }); });
+  app.delete('/api/hospital/doctors/:id', hAuth, async (req, res) => { if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' }); await pool.query('DELETE FROM hospital_doctors WHERE id = $1 AND hospital_id = $2', [req.params.id, req.hospital.id]); res.json({ deleted: true }); });
+  app.put('/api/hospital/appointments/:id', hAuth, async (req, res) => { if (!req.hospital.is_verified) return res.status(403).json({ error: 'Verified Hospital required' }); res.json({ appointment: (await pool.query('UPDATE doctor_appointments SET status = $1 WHERE id = $2 AND hospital_id = $3 RETURNING *', [(req.body.status || 'CONFIRMED').toUpperCase(), req.params.id, req.hospital.id])).rows[0] }); });
 
   app.get('/api/public/blood-hospitals', async (req, res) => {
     try {
       const lat = Number(req.query.lat || 23.8103), lng = Number(req.query.lng || 90.4125);
-      const radiusKm = Number(req.query.radius_km || 50);
-      const bloodGroup = String(req.query.blood_group || 'ALL').trim().toUpperCase();
-      const component = String(req.query.component || 'ALL').trim().toUpperCase();
-      const q = String(req.query.q || '').trim().toLowerCase();
-
-      const hospitals = (await pool.query('SELECT id, name, phone, address, lat, lng, emergency_phone, is_verified, total_beds, avail_beds, total_icu, avail_icu, total_nicu, avail_nicu, total_ccu, avail_ccu, last_stock_update FROM hospitals WHERE is_active = TRUE')).rows;
+      const radiusKm = Math.min(200, Math.max(1, Number(req.query.radius_km || 50)));
+      const bloodGroup = String(req.query.blood_group || 'ALL').trim().toUpperCase(), component = String(req.query.component || 'ALL').trim().toUpperCase(), q = String(req.query.q || '').trim().toLowerCase();
+      const hospitals = (await pool.query('SELECT id, name, phone, address, lat, lng, emergency_phone, logo_url, is_verified, total_beds, avail_beds, total_icu, avail_icu, total_nicu, avail_nicu, total_ccu, avail_ccu, last_stock_update FROM hospitals WHERE is_active = TRUE')).rows;
       const stocks = (await pool.query('SELECT * FROM blood_stocks WHERE bags > 0 ORDER BY updated_at DESC')).rows;
       const doctors = (await pool.query('SELECT * FROM hospital_doctors WHERE is_active = TRUE ORDER BY is_online DESC, id DESC')).rows;
-
       const list = [];
       for (const h of hospitals) {
         const dist = Number(haversineKm(lat, lng, h.lat, h.lng).toFixed(2));
-        if (!q && dist > radiusKm) continue;
+        if (dist > radiusKm) continue;
         if (q && !h.name.toLowerCase().includes(q) && !(h.address || '').toLowerCase().includes(q)) continue;
         const hStocks = stocks.filter((s) => s.hospital_id === h.id && (component === 'ALL' || s.component === component));
         if (bloodGroup !== 'ALL' && !hStocks.some((s) => s.blood_group.toUpperCase() === bloodGroup && s.bags > 0)) continue;
-        const base = {
-          id: h.id, name: h.name, phone: h.phone, emergency_phone: h.emergency_phone || h.phone,
-          address: h.address, lat: h.lat, lng: h.lng, distance_km: dist,
-          is_verified: !!h.is_verified, last_stock_update: h.last_stock_update, stocks: hStocks
-        };
-        if (h.is_verified) {
-          base.total_beds = h.total_beds; base.avail_beds = h.avail_beds;
-          base.total_icu = h.total_icu; base.avail_icu = h.avail_icu;
-          base.total_nicu = h.total_nicu; base.avail_nicu = h.avail_nicu;
-          base.total_ccu = h.total_ccu; base.avail_ccu = h.avail_ccu;
-          base.doctors = doctors.filter((d) => d.hospital_id === h.id);
-        } else { base.doctors = []; }
+        const base = { id: h.id, name: h.name, phone: h.phone, emergency_phone: h.emergency_phone || h.phone, address: h.address, lat: h.lat, lng: h.lng, logo_url: h.logo_url || null, distance_km: dist, is_verified: !!h.is_verified, last_stock_update: h.last_stock_update, stocks: hStocks };
+        if (h.is_verified) { base.total_beds = h.total_beds; base.avail_beds = h.avail_beds; base.total_icu = h.total_icu; base.avail_icu = h.avail_icu; base.total_nicu = h.total_nicu; base.avail_nicu = h.avail_nicu; base.total_ccu = h.total_ccu; base.avail_ccu = h.avail_ccu; base.doctors = doctors.filter((d) => d.hospital_id === h.id); } else base.doctors = [];
         list.push(base);
       }
       list.sort((a, b) => a.distance_km - b.distance_km);
@@ -304,108 +289,123 @@ function registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm }
       const { hospital_id, doctor_id, patient_name, patient_phone, appointment_date, notes } = req.body;
       const h = (await pool.query('SELECT is_verified FROM hospitals WHERE id = $1 AND is_active = TRUE', [hospital_id])).rows[0];
       if (!h || !h.is_verified) return res.status(403).json({ error: 'Appointments are only available at Verified Hospitals.' });
-      const doc = (await pool.query('SELECT id, is_online FROM hospital_doctors WHERE id = $1 AND hospital_id = $2', [doctor_id, hospital_id])).rows[0];
-      if (!doc) return res.status(404).json({ error: 'Doctor not found' });
-      const ap = (await pool.query(
-        `INSERT INTO doctor_appointments (hospital_id, doctor_id, rider_id, patient_name, patient_phone, appointment_date, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [hospital_id, doctor_id, req.user.id, patient_name, patient_phone, appointment_date || 'Today', notes || '']
-      )).rows[0];
-      res.json({ appointment: ap });
+      if (!(await pool.query('SELECT id FROM hospital_doctors WHERE id = $1 AND hospital_id = $2', [doctor_id, hospital_id])).rows[0]) return res.status(404).json({ error: 'Doctor not found' });
+      res.json({ appointment: (await pool.query(`INSERT INTO doctor_appointments (hospital_id, doctor_id, rider_id, patient_name, patient_phone, appointment_date, notes) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [hospital_id, doctor_id, req.user.id, patient_name, patient_phone, appointment_date || 'Today', notes || ''])).rows[0] });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
+  app.get('/api/appointments/my', auth(['RIDER']), async (req, res) => res.json({ appointments: (await pool.query(`SELECT da.*, h.name AS hospital_name, h.phone AS hospital_phone, hd.name AS doctor_name, hd.specialty, hd.fee, hd.is_online FROM doctor_appointments da JOIN hospitals h ON da.hospital_id = h.id LEFT JOIN hospital_doctors hd ON da.doctor_id = hd.id WHERE da.rider_id = $1 ORDER BY da.id DESC LIMIT 30`, [req.user.id])).rows }));
 
-  app.get('/api/appointments/my', auth(['RIDER']), async (req, res) => {
-    const rows = (await pool.query(
-      `SELECT da.*, h.name AS hospital_name, h.phone AS hospital_phone, hd.name AS doctor_name, hd.specialty, hd.fee, hd.is_online
-       FROM doctor_appointments da JOIN hospitals h ON da.hospital_id = h.id
-       LEFT JOIN hospital_doctors hd ON da.doctor_id = hd.id WHERE da.rider_id = $1 ORDER BY da.id DESC LIMIT 30`,
-      [req.user.id]
-    )).rows;
-    res.json({ appointments: rows });
-  });
-
-  app.get('/api/admin/hospitals', auth(['ADMIN']), async (req, res) => {
-    const rows = (await pool.query(
-      `SELECT h.id, h.name, h.phone, h.email, h.address, h.lat, h.lng, h.emergency_phone, h.is_verified, h.is_active,
-       h.avail_beds, h.total_beds, h.avail_icu, h.total_icu, h.avail_nicu, h.total_nicu, h.last_stock_update,
-       (SELECT COALESCE(SUM(bags),0) FROM blood_stocks WHERE hospital_id = h.id) AS total_blood_bags,
-       (SELECT COUNT(*) FROM hospital_doctors WHERE hospital_id = h.id) AS doctor_count
-       FROM hospitals h ORDER BY h.id DESC`
-    )).rows;
-    res.json({ hospitals: rows });
-  });
-
+  app.get('/api/admin/hospitals', auth(['ADMIN']), async (req, res) => res.json({ hospitals: (await pool.query(`SELECT h.id, h.name, h.phone, h.email, h.address, h.lat, h.lng, h.emergency_phone, h.logo_url, h.is_verified, h.is_active, h.avail_beds, h.total_beds, h.avail_icu, h.total_icu, h.avail_nicu, h.total_nicu, h.last_stock_update, (SELECT COALESCE(SUM(bags),0) FROM blood_stocks WHERE hospital_id = h.id) AS total_blood_bags, (SELECT COUNT(*) FROM hospital_doctors WHERE hospital_id = h.id) AS doctor_count FROM hospitals h ORDER BY h.id DESC`)).rows }));
   app.post('/api/admin/hospitals', auth(['ADMIN']), async (req, res) => {
     try {
-      const { name, phone, email, password, address, lat, lng, emergency_phone, is_verified } = req.body;
+      const { name, phone, email, password, address, lat, lng, emergency_phone, logo_url, is_verified } = req.body;
       if (!name || !phone || !password) return res.status(400).json({ error: 'Name, phone & password required' });
-      const cleanPhone = String(phone).replace(/[\s-]/g, '');
-      const hash = await bcrypt.hash(password, 10);
-      const h = (await pool.query(
-        `INSERT INTO hospitals (name, phone, email, password_hash, address, lat, lng, emergency_phone, is_verified)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, name, phone, email, address, lat, lng, is_verified, is_active`,
-        [name.trim(), cleanPhone, email || null, hash, address || 'Dhaka', Number(lat || 23.8103), Number(lng || 90.4125), emergency_phone || cleanPhone, !!is_verified]
-      )).rows[0];
-      res.json({ hospital: h });
+      const cleanPhone = String(phone).replace(/[\s-]/g, ''), hash = await bcrypt.hash(password, 10);
+      res.json({ hospital: (await pool.query(`INSERT INTO hospitals (name, phone, email, password_hash, address, lat, lng, emergency_phone, logo_url, is_verified) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, name, phone, email, address, lat, lng, logo_url, is_verified, is_active`, [name.trim(), cleanPhone, email || null, hash, address || 'Dhaka', Number(lat || 23.8103), Number(lng || 90.4125), emergency_phone || cleanPhone, logo_url || null, !!is_verified])).rows[0] });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
-
-  app.put('/api/admin/hospitals/:id/verify', auth(['ADMIN']), async (req, res) => {
-    const h = (await pool.query('UPDATE hospitals SET is_verified = NOT is_verified WHERE id = $1 RETURNING id, name, is_verified', [req.params.id])).rows[0];
-    res.json({ hospital: h });
+  app.put('/api/admin/hospitals/:id', auth(['ADMIN']), async (req, res) => {
+    try {
+      const { name, phone, emergency_phone, address, lat, lng, logo_url, new_password } = req.body;
+      const hash = (new_password && String(new_password).trim()) ? await bcrypt.hash(String(new_password).trim(), 10) : null;
+      const cleanPhone = phone ? String(phone).replace(/[\s-]/g, '') : null;
+      res.json({ hospital: (await pool.query(`UPDATE hospitals SET name=COALESCE($1,name), phone=COALESCE($2,phone), emergency_phone=COALESCE($3,emergency_phone), address=COALESCE($4,address), lat=COALESCE($5,lat), lng=COALESCE($6,lng), logo_url=COALESCE($7,logo_url), password_hash=COALESCE($8,password_hash) WHERE id=$9 RETURNING id, name, phone, emergency_phone, address, lat, lng, logo_url, is_verified, is_active`, [name ? name.trim() : null, cleanPhone, emergency_phone || null, address || null, lat ? Number(lat) : null, lng ? Number(lng) : null, logo_url !== undefined ? logo_url : null, hash, req.params.id])).rows[0] });
+    } catch (err) { res.status(400).json({ error: err.message }); }
   });
+  app.put('/api/admin/hospitals/:id/verify', auth(['ADMIN']), async (req, res) => res.json({ hospital: (await pool.query('UPDATE hospitals SET is_verified = NOT is_verified WHERE id = $1 RETURNING id, name, is_verified', [req.params.id])).rows[0] }));
+  app.put('/api/admin/hospitals/:id/toggle-active', auth(['ADMIN']), async (req, res) => res.json({ hospital: (await pool.query('UPDATE hospitals SET is_active = NOT is_active WHERE id = $1 RETURNING id, name, is_active', [req.params.id])).rows[0] }));
+  app.delete('/api/admin/hospitals/:id', auth(['ADMIN']), async (req, res) => { await pool.query('DELETE FROM hospitals WHERE id = $1', [req.params.id]); res.json({ deleted: true }); });
 
-  app.put('/api/admin/hospitals/:id/toggle-active', auth(['ADMIN']), async (req, res) => {
-    const h = (await pool.query('UPDATE hospitals SET is_active = NOT is_active WHERE id = $1 RETURNING id, name, is_active', [req.params.id])).rows[0];
-    res.json({ hospital: h });
+  app.get('/api/admin/subadmins', auth(['ADMIN']), async (req, res) => {
+    if (req.user.admin_role && req.user.admin_role !== 'SUPER') return res.status(403).json({ error: 'Super Admin only' });
+    res.json({ subadmins: (await pool.query("SELECT id, name, phone, email, is_active, admin_role, admin_permissions, created_at FROM users WHERE role = 'ADMIN' ORDER BY id ASC")).rows });
   });
-
-  app.delete('/api/admin/hospitals/:id', auth(['ADMIN']), async (req, res) => {
-    await pool.query('DELETE FROM hospitals WHERE id = $1', [req.params.id]);
+  app.post('/api/admin/subadmins', auth(['ADMIN']), async (req, res) => {
+    if (req.user.admin_role && req.user.admin_role !== 'SUPER') return res.status(403).json({ error: 'Super Admin only' });
+    try {
+      const { name, phone, email, password, permissions } = req.body;
+      if (!name || (!phone && !email) || !password) return res.status(400).json({ error: 'Name, Phone/Email & Password required' });
+      const hash = await bcrypt.hash(password, 10), cleanPhone = phone ? String(phone).replace(/[\s-]/g, '') : `ADM_${Date.now()}`;
+      const u = (await pool.query(`INSERT INTO users (name, phone, email, password_hash, role, vehicle_key, admin_role, admin_permissions) VALUES ($1,$2,$3,$4,'ADMIN','','SUB',$5) RETURNING id, name, phone, email, admin_role, admin_permissions, is_active`, [name.trim(), cleanPhone, email ? email.trim().toLowerCase() : null, hash, JSON.stringify(permissions || {})])).rows[0];
+      res.json({ subadmin: u });
+    } catch (err) { res.status(400).json({ error: err.message }); }
+  });
+  app.put('/api/admin/subadmins/:id', auth(['ADMIN']), async (req, res) => {
+    if (req.user.admin_role && req.user.admin_role !== 'SUPER') return res.status(403).json({ error: 'Super Admin only' });
+    const { name, phone, email, new_password, permissions, is_active } = req.body;
+    const hash = (new_password && String(new_password).trim()) ? await bcrypt.hash(String(new_password).trim(), 10) : null;
+    res.json({ subadmin: (await pool.query(`UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone), email=COALESCE($3,email), password_hash=COALESCE($4,password_hash), admin_permissions=COALESCE($5::jsonb,admin_permissions), is_active=COALESCE($6,is_active) WHERE id=$7 AND role='ADMIN' RETURNING id, name, phone, email, admin_role, admin_permissions, is_active`, [name || null, phone || null, email ? email.toLowerCase() : null, hash, permissions ? JSON.stringify(permissions) : null, is_active !== undefined ? is_active : null, req.params.id])).rows[0] });
+  });
+  app.delete('/api/admin/subadmins/:id', auth(['ADMIN']), async (req, res) => {
+    if (req.user.admin_role && req.user.admin_role !== 'SUPER') return res.status(403).json({ error: 'Super Admin only' });
+    if (Number(req.params.id) === req.user.id) return res.status(400).json({ error: 'Cannot delete yourself' });
+    await pool.query("DELETE FROM users WHERE id = $1 AND role = 'ADMIN'", [req.params.id]);
     res.json({ deleted: true });
+  });
+
+  app.post('/api/admin/drivers/:id/toggle-category', auth(['ADMIN']), async (req, res) => {
+    const cat = String(req.body.category || '').toUpperCase();
+    if (!cat) return res.status(400).json({ error: 'Category required' });
+    const dp = (await pool.query('SELECT vehicle_type, allowed_categories FROM driver_profiles WHERE user_id = $1', [req.params.id])).rows[0];
+    if (!dp) return res.status(404).json({ error: 'Driver not found' });
+    let list = Array.isArray(dp.allowed_categories) && dp.allowed_categories.length ? [...dp.allowed_categories] : [dp.vehicle_type];
+    if (list.includes(cat)) list = list.filter((x) => x !== cat); else list.push(cat);
+    const upd = (await pool.query('UPDATE driver_profiles SET allowed_categories = $1::jsonb WHERE user_id = $2 RETURNING *', [JSON.stringify(list), req.params.id])).rows[0];
+    res.json(upd);
+  });
+
+  app.post('/api/admin/drivers/:id/doc-verify', auth(['ADMIN']), async (req, res) => {
+    const { doc_name, status, reason } = req.body;
+    if (!doc_name || !['APPROVED', 'REJECTED', 'PENDING'].includes(status)) return res.status(400).json({ error: 'Invalid input' });
+    const dp = (await pool.query('SELECT docs_status_json FROM driver_profiles WHERE user_id = $1', [req.params.id])).rows[0];
+    const nextMap = { ...(dp?.docs_status_json || {}), [doc_name]: { status, reason: status === 'REJECTED' ? (reason || 'Documents not valid') : '' } };
+    const upd = (await pool.query('UPDATE driver_profiles SET docs_status_json = $1::jsonb WHERE user_id = $2 RETURNING *', [JSON.stringify(nextMap), req.params.id])).rows[0];
+    res.json(upd);
+  });
+
+  app.post('/api/rides/:id/propose-fare', auth(['DRIVER']), async (req, res) => {
+    const amt = Number(req.body.proposed_fare || 0);
+    if (amt <= 0) return res.status(400).json({ error: 'Valid fare required' });
+    const r = (await pool.query("UPDATE rides SET proposed_fare = $1, fare_proposal_status = 'PENDING' WHERE id = $2 AND driver_id = $3 AND status IN ('ACCEPTED','ARRIVED','STARTED') RETURNING *", [amt, req.params.id, req.user.id])).rows[0];
+    if (!r) return res.status(404).json({ error: 'Active ride not found' });
+    io.to(`rider_${r.rider_id}`).emit('fare_proposed', { ride: r, proposed_fare: amt });
+    res.json({ ride: r });
+  });
+
+  app.post('/api/rides/:id/respond-fare', auth(['RIDER']), async (req, res) => {
+    const accept = !!req.body.accept;
+    const r = (await pool.query(
+      `UPDATE rides SET estimated_fare = CASE WHEN $1 THEN COALESCE(proposed_fare, estimated_fare) ELSE estimated_fare END,
+       fare_proposal_status = $2 WHERE id = $3 AND rider_id = $4 AND fare_proposal_status = 'PENDING' RETURNING *`,
+      [accept, accept ? 'ACCEPTED' : 'REJECTED', req.params.id, req.user.id]
+    )).rows[0];
+    if (!r) return res.status(404).json({ error: 'No pending fare proposal' });
+    if (r.driver_id) io.to(`driver_${r.driver_id}`).emit('fare_proposal_responded', { ride: r, accepted: accept });
+    res.json({ ride: r, accepted: accept });
   });
 
   app.post('/api/rides/:id/bid', auth(['DRIVER']), async (req, res) => {
     try {
-      const amount = Number(req.body.bid_amount || 0);
-      if (amount <= 0) return res.status(400).json({ error: 'Enter a valid bid amount' });
+      const amount = Number(req.body.bid_amount || 0); if (amount <= 0) return res.status(400).json({ error: 'Enter a valid bid amount' });
       const ride = (await pool.query("SELECT * FROM rides WHERE id = $1 AND status = 'SEARCHING'", [req.params.id])).rows[0];
       if (!ride) return res.status(400).json({ error: 'Ride no longer searching' });
-      const bid = (await pool.query(
-        `INSERT INTO ride_bids (ride_id, driver_id, bid_amount, note) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (ride_id, driver_id) DO UPDATE SET bid_amount = $3, note = $4, status = 'PENDING', created_at = NOW() RETURNING *`,
-        [ride.id, req.user.id, amount, req.body.note || '']
-      )).rows[0];
+      const bid = (await pool.query(`INSERT INTO ride_bids (ride_id, driver_id, bid_amount, note) VALUES ($1,$2,$3,$4) ON CONFLICT (ride_id, driver_id) DO UPDATE SET bid_amount = $3, note = $4, status = 'PENDING', created_at = NOW() RETURNING *`, [ride.id, req.user.id, amount, req.body.note || ''])).rows[0];
       const dInfo = (await pool.query('SELECT u.name, u.phone, u.avatar_url, dp.vehicle_model, dp.plate_number, dp.rating FROM users u LEFT JOIN driver_profiles dp ON u.id = dp.user_id WHERE u.id = $1', [req.user.id])).rows[0];
-      const fullBid = { ...bid, ...dInfo };
-      io.to(`rider_${ride.rider_id}`).emit('new_ride_bid', { ride_id: ride.id, bid: fullBid });
+      const fullBid = { ...bid, ...dInfo }; io.to(`rider_${ride.rider_id}`).emit('new_ride_bid', { ride_id: ride.id, bid: fullBid });
       res.json({ bid: fullBid });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
-
-  app.get('/api/rides/:id/bids', auth(['RIDER', 'DRIVER']), async (req, res) => {
-    const bids = (await pool.query(
-      `SELECT rb.*, u.name, u.phone, u.avatar_url, dp.vehicle_model, dp.plate_number, dp.rating
-       FROM ride_bids rb JOIN users u ON rb.driver_id = u.id LEFT JOIN driver_profiles dp ON u.id = dp.user_id
-       WHERE rb.ride_id = $1 AND rb.status = 'PENDING' ORDER BY rb.bid_amount ASC`,
-      [req.params.id]
-    )).rows;
-    res.json({ bids });
-  });
-
+  app.get('/api/rides/:id/bids', auth(['RIDER', 'DRIVER']), async (req, res) => res.json({ bids: (await pool.query(`SELECT rb.*, u.name, u.phone, u.avatar_url, dp.vehicle_model, dp.plate_number, dp.rating FROM ride_bids rb JOIN users u ON rb.driver_id = u.id LEFT JOIN driver_profiles dp ON u.id = dp.user_id WHERE rb.ride_id = $1 AND rb.status = 'PENDING' ORDER BY rb.bid_amount ASC`, [req.params.id])).rows }));
   app.post('/api/rides/:id/accept-bid', auth(['RIDER']), async (req, res) => {
     try {
       const bid = (await pool.query("SELECT * FROM ride_bids WHERE id = $1 AND ride_id = $2 AND status = 'PENDING'", [req.body.bid_id, req.params.id])).rows[0];
       if (!bid) return res.status(404).json({ error: 'Bid not found' });
-      const upd = (await pool.query("UPDATE rides SET driver_id = $1, estimated_fare = $2, status = 'ACCEPTED', driver_arrived_at = NOW() WHERE id = $3 AND rider_id = $4 AND status = 'SEARCHING' RETURNING *",
-        [bid.driver_id, bid.bid_amount, req.params.id, req.user.id])).rows[0];
+      const upd = (await pool.query("UPDATE rides SET driver_id = $1, estimated_fare = $2, status = 'ACCEPTED', driver_arrived_at = NOW() WHERE id = $3 AND rider_id = $4 AND status = 'SEARCHING' RETURNING *", [bid.driver_id, bid.bid_amount, req.params.id, req.user.id])).rows[0];
       if (!upd) return res.status(400).json({ error: 'Ride already confirmed or cancelled' });
       await pool.query("UPDATE ride_bids SET status = CASE WHEN id = $1 THEN 'ACCEPTED' ELSE 'REJECTED' END WHERE ride_id = $2", [bid.id, req.params.id]);
-      io.emit('ride_offer_cancelled', { id: upd.id });
-      io.to(`driver_${bid.driver_id}`).emit('bid_accepted', upd);
-      io.to(`rider_${upd.rider_id}`).emit('ride_accepted', upd);
-      res.json({ ride: upd });
+      const fullRide = (await pool.query(`SELECT r.*, ru.name AS rider_name, ru.phone AS rider_phone, du.name AS driver_name, du.phone AS driver_phone, du.avatar_url AS driver_avatar, dp.plate_number, dp.vehicle_model, dp.rating AS driver_rating FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id LEFT JOIN driver_profiles dp ON r.driver_id = dp.user_id WHERE r.id = $1`, [upd.id])).rows[0];
+      io.emit('ride_offer_cancelled', { id: upd.id }); io.to(`driver_${bid.driver_id}`).emit('bid_accepted', fullRide); io.to(`rider_${upd.rider_id}`).emit('ride_accepted', fullRide);
+      res.json({ ride: fullRide });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
 
@@ -414,35 +414,31 @@ function registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm }
       const { from_address, from_lat, from_lng, to_address, to_lat, to_lng, departure_time, discount_fare, note } = req.body;
       if (!from_address || !to_address || !discount_fare) return res.status(400).json({ error: 'Route and fare required' });
       const dp = (await pool.query('SELECT vehicle_type FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0];
-      const rt = (await pool.query(
-        `INSERT INTO truck_return_trips (driver_id, vehicle_type, from_address, from_lat, from_lng, to_address, to_lat, to_lng, departure_time, discount_fare, note)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-        [req.user.id, dp?.vehicle_type || 'TRK_OPEN_5T', from_address, Number(from_lat || 23.8103), Number(from_lng || 90.4125), to_address, Number(to_lat || 23.8103), Number(to_lng || 90.4125), departure_time || 'Today', Number(discount_fare), note || '']
-      )).rows[0];
-      res.json({ return_trip: rt });
+      res.json({ return_trip: (await pool.query(`INSERT INTO truck_return_trips (driver_id, vehicle_type, from_address, from_lat, from_lng, to_address, to_lat, to_lng, departure_time, discount_fare, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [req.user.id, dp?.vehicle_type || 'TRK_OPEN_5T', from_address, Number(from_lat || 23.8103), Number(from_lng || 90.4125), to_address, Number(to_lat || 23.8103), Number(to_lng || 90.4125), departure_time || 'Today', Number(discount_fare), note || ''])).rows[0] });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
 
   app.get('/api/truck/return-trips', async (req, res) => {
-    const rows = (await pool.query(
-      `SELECT tr.*, u.name AS driver_name, u.phone AS driver_phone, dp.vehicle_model, dp.plate_number, dp.rating
-       FROM truck_return_trips tr JOIN users u ON tr.driver_id = u.id LEFT JOIN driver_profiles dp ON u.id = dp.user_id
-       WHERE tr.status = 'OPEN' ORDER BY tr.id DESC LIMIT 40`
-    )).rows;
-    res.json({ return_trips: rows });
+    res.json({ return_trips: (await pool.query(`SELECT tr.id, tr.driver_id, tr.vehicle_type, tr.from_address, tr.from_lat, tr.from_lng, tr.to_address, tr.to_lat, tr.to_lng, tr.departure_time, tr.discount_fare, tr.note, tr.status, u.name AS driver_name, dp.vehicle_model, dp.rating FROM truck_return_trips tr JOIN users u ON tr.driver_id = u.id LEFT JOIN driver_profiles dp ON u.id = dp.user_id WHERE tr.status = 'OPEN' ORDER BY tr.id DESC LIMIT 40`)).rows });
   });
 
   app.post('/api/truck/return-trips/:id/book', auth(['RIDER']), async (req, res) => {
-    const rt = (await pool.query("UPDATE truck_return_trips SET status = 'BOOKED', booked_by_rider_id = $1 WHERE id = $2 AND status = 'OPEN' RETURNING *", [req.user.id, req.params.id])).rows[0];
-    if (!rt) return res.status(400).json({ error: 'Return trip already booked' });
-    io.to(`driver_${rt.driver_id}`).emit('return_trip_booked', { return_trip: rt, rider_id: req.user.id });
-    res.json({ return_trip: rt });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const rt = (await client.query("SELECT * FROM truck_return_trips WHERE id = $1 AND status = 'OPEN' FOR UPDATE", [req.params.id])).rows[0];
+      if (!rt) throw new Error('Return trip already booked');
+      const ridePin = String(Math.floor(1000 + Math.random() * 9000));
+      const ride = (await client.query(`INSERT INTO rides (rider_id, driver_id, vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, ride_type, ride_scope, status, ride_pin, is_bidding, driver_arrived_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'CASH','TRUCK_RETURN','INTERCITY','ACCEPTED',$11,TRUE,NOW()) RETURNING *`,
+        [req.user.id, rt.driver_id, rt.vehicle_type || 'TRK_OPEN_5T', rt.from_lat, rt.from_lng, rt.from_address, rt.to_lat, rt.to_lng, rt.to_address, rt.discount_fare, ridePin])).rows[0];
+      await client.query("UPDATE truck_return_trips SET status = 'BOOKED', booked_by_rider_id = $1, ride_id = $2 WHERE id = $3", [req.user.id, ride.id, rt.id]);
+      await client.query('COMMIT');
+      io.to(`driver_${rt.driver_id}`).emit('return_trip_booked', { return_trip: rt, ride });
+      io.to(`rider_${req.user.id}`).emit('ride_accepted', ride);
+      res.json({ return_trip: rt, ride });
+    } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
   });
-
-  app.delete('/api/truck/return-trips/:id', auth(['DRIVER']), async (req, res) => {
-    await pool.query('DELETE FROM truck_return_trips WHERE id = $1 AND driver_id = $2', [req.params.id, req.user.id]);
-    res.json({ deleted: true });
-  });
+  app.delete('/api/truck/return-trips/:id', auth(['DRIVER']), async (req, res) => { await pool.query('DELETE FROM truck_return_trips WHERE id = $1 AND driver_id = $2', [req.params.id, req.user.id]); res.json({ deleted: true }); });
 }
 
 module.exports = { AMBULANCE_TYPES, TRUCK_TYPES, initLogisticsAndHospital, registerHospitalAndLogisticsRoutes };

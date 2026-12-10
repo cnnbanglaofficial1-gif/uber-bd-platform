@@ -382,9 +382,10 @@ function auth(roles = []) {
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       if (roles.length && !roles.includes(decoded.role)) return res.status(403).json({ error: 'Access denied' });
-      const uRes = await pool.query('SELECT is_active FROM users WHERE id = $1', [decoded.id]);
+      const uRes = await pool.query('SELECT is_active, admin_role, admin_permissions FROM users WHERE id = $1', [decoded.id]);
       if (!uRes.rows.length || !uRes.rows[0].is_active) return res.status(403).json({ error: 'Account suspended' });
-      req.user = decoded; next();
+      req.user = { ...decoded, admin_role: uRes.rows[0].admin_role || 'SUPER', admin_permissions: uRes.rows[0].admin_permissions || {} };
+      next();
     } catch { res.status(401).json({ error: 'Invalid token' }); }
   };
 }
@@ -394,8 +395,7 @@ app.get('/api/settings/public', async (req, res) => res.json(await getSettingsMa
 
 app.get('/api/route/shortest', async (req, res) => {
   try {
-    const raw = String(req.query.waypoints || '');
-    const waypoints = raw.split(';').filter(Boolean).map((p) => p.split(',').map(Number));
+    const raw = String(req.query.waypoints || ''), waypoints = raw.split(';').filter(Boolean).map((p) => p.split(',').map(Number));
     if (waypoints.length < 2) return res.json({ route_coords: [] });
     const r = await fetchShortestRoute(waypoints);
     res.json({ distance_km: r.distanceKm, duration_min: r.durationMin, route_coords: r.routeCoords });
@@ -415,8 +415,7 @@ app.get('/api/ringtone.wav', (req, res) => {
     else if (t < 0.90) { const lt = t - 0.36; s = (Math.sin(2 * Math.PI * 1318.51 * lt) + 0.5 * Math.sin(2 * Math.PI * 2637.02 * lt)) * Math.exp(-lt * 3.5); }
     buf.writeInt16LE(Math.max(-1, Math.min(1, s * 0.98)) * 32767, 44 + i * 2);
   }
-  res.setHeader('Content-Type', 'audio/wav');
-  res.send(buf);
+  res.setHeader('Content-Type', 'audio/wav'); res.send(buf);
 });
 
 app.get('/api/surge/active', async (req, res) => {
@@ -449,24 +448,12 @@ app.get('/api/places/search', async (req, res) => {
   const low = q.toLowerCase(), results = [];
   BD_PLACES.forEach((p) => { if (p.name.toLowerCase().includes(low) || p.kw.includes(low) || p.sub.toLowerCase().includes(low)) results.push({ name: p.name, subtitle: p.sub, lat: p.lat, lng: p.lng }); });
   DISTRICTS_64.forEach((d) => { if (d.name_en.toLowerCase().includes(low) || d.name_bn.includes(q)) results.push({ name: `${d.name_en} (${d.name_bn})`, subtitle: `${d.center_desc}, ${d.division}`, lat: d.lat, lng: d.lng }); });
-
   const cfg = await getSettingsMap();
   if (cfg.map_provider === 'BARIKOI' && cfg.barikoi_api_key) {
-    try {
-      const bRes = await axios.get(`https://barikoi.xyz/v2/api/search/autocomplete?api_key=${encodeURIComponent(cfg.barikoi_api_key.trim())}&q=${encodeURIComponent(q)}&bangla=true`, { timeout: 2200 });
-      (bRes.data?.places || []).forEach((p) => {
-        if (p.latitude && p.longitude) results.push({ name: p.name || p.address?.split(',')[0] || q, subtitle: [p.address, p.area, p.city].filter(Boolean).join(', '), lat: Number(p.latitude), lng: Number(p.longitude) });
-      });
-    } catch {}
+    try { const bRes = await axios.get(`https://barikoi.xyz/v2/api/search/autocomplete?api_key=${encodeURIComponent(cfg.barikoi_api_key.trim())}&q=${encodeURIComponent(q)}&bangla=true`, { timeout: 2200 }); (bRes.data?.places || []).forEach((p) => { if (p.latitude && p.longitude) results.push({ name: p.name || p.address?.split(',')[0] || q, subtitle: [p.address, p.area, p.city].filter(Boolean).join(', '), lat: Number(p.latitude), lng: Number(p.longitude) }); }); } catch {}
   } else if (cfg.map_provider === 'GOOGLE_MAPS' && cfg.google_maps_api_key) {
-    try {
-      const gRes = await axios.get(`https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}&location=${lat},${lng}&radius=50000&region=bd&key=${encodeURIComponent(cfg.google_maps_api_key.trim())}`, { timeout: 2200 });
-      (gRes.data?.results || []).slice(0, 8).forEach((p) => {
-        if (p.geometry?.location) results.push({ name: p.name, subtitle: p.formatted_address || 'Bangladesh', lat: p.geometry.location.lat, lng: p.geometry.location.lng });
-      });
-    } catch {}
+    try { const gRes = await axios.get(`https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}&location=${lat},${lng}&radius=50000&region=bd&key=${encodeURIComponent(cfg.google_maps_api_key.trim())}`, { timeout: 2200 }); (gRes.data?.results || []).slice(0, 8).forEach((p) => { if (p.geometry?.location) results.push({ name: p.name, subtitle: p.formatted_address || 'Bangladesh', lat: p.geometry.location.lat, lng: p.geometry.location.lng }); }); } catch {}
   }
-
   if (results.length < 5) {
     const [phRes, nomRes] = await Promise.allSettled([
       axios.get(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${lat}&lon=${lng}&lang=en`, { timeout: 2000 }),
@@ -475,18 +462,25 @@ app.get('/api/places/search', async (req, res) => {
     if (phRes.status === 'fulfilled') (phRes.value.data?.features || []).forEach((f) => { const p = f.properties || {}, [lon, la] = f.geometry.coordinates; if (la >= 20.5 && la <= 26.7 && lon >= 88.0 && lon <= 92.7) results.push({ name: p.name || p.street || p.city || q, subtitle: [p.street, p.district, p.city, p.state].filter(Boolean).join(', ') || 'Bangladesh', lat: la, lng: lon }); });
     if (nomRes.status === 'fulfilled' && Array.isArray(nomRes.value.data)) nomRes.value.data.forEach((item) => results.push({ name: item.name || item.display_name.split(',')[0], subtitle: item.display_name.split(',').slice(0, 3).join(', '), lat: Number(item.lat), lng: Number(item.lon) }));
   }
-
   const seen = new Set();
   res.json({ places: results.filter((r) => { const k = `${String(r.name).toLowerCase()}_${Number(r.lat).toFixed(2)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10) });
 });
+
 app.post('/api/auth/register', async (req, res) => {
   const { name, phone, email, password, role, vehicle_type, vehicle_model, plate_number, license_number, referral_phone } = req.body;
   const userRole = role || 'RIDER', vKey = userRole === 'DRIVER' ? (vehicle_type || 'BIKE').toUpperCase() : '', cleanPhone = String(phone || '').replace(/[\s-]/g, '');
+  if (!cleanPhone && !email) return res.status(400).json({ error: 'Phone or Email required' });
+  if (!password) return res.status(400).json({ error: 'Password required' });
+  if (userRole === 'ADMIN') {
+    const admCount = Number((await pool.query("SELECT COUNT(*) FROM users WHERE role = 'ADMIN'")).rows[0].count);
+    if (admCount > 0 && (!process.env.ADMIN_SETUP_SECRET || req.body.admin_secret !== process.env.ADMIN_SETUP_SECRET)) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন ইতিমধ্যেই তৈরি আছে। লগইন করে Sub-Admin তৈরি করুন।' });
+    }
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const hash = await bcrypt.hash(password, 10), cfg = await getSettingsMap();
-    const refCfg = cfg.referrals_config || DEFAULT_REFERRALS_CONFIG;
+    const hash = await bcrypt.hash(password, 10), cfg = await getSettingsMap(), refCfg = cfg.referrals_config || DEFAULT_REFERRALS_CONFIG;
     const refGroup = vKey.startsWith('AMB_') ? 'AMBULANCE' : vKey.startsWith('TRK_') ? 'TRUCK' : vKey;
     const catCfg = refCfg[vKey] || refCfg[refGroup] || refCfg['BIKE'] || { bonus: 500, target_trips: 15, days_limit: 30 };
     let refById = null;
@@ -494,11 +488,11 @@ app.post('/api/auth/register', async (req, res) => {
       const refRes = await client.query("SELECT id FROM users WHERE phone = ANY($1) AND role = 'DRIVER' AND vehicle_key = $2 AND phone != ANY($3) LIMIT 1", [normalizePhoneCandidates(referral_phone), vKey, normalizePhoneCandidates(cleanPhone)]);
       if (refRes.rows.length) refById = refRes.rows[0].id;
     }
-    const user = (await client.query(`INSERT INTO users (name, phone, email, password_hash, role, vehicle_key, referred_by_id, referral_target_trips, referral_bonus_amount, referral_deadline) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW()+($10||' days')::INTERVAL) RETURNING id, name, phone, email, gender, role, vehicle_key, is_active, avatar_url, bkash_number, nagad_number, referred_by_id`,
-      [name, cleanPhone, email ? email.trim().toLowerCase() : null, hash, userRole, vKey, refById, Number(catCfg.target_trips || 15), Number(catCfg.bonus || 500), String(catCfg.days_limit || 30)])).rows[0];
+    const user = (await client.query(`INSERT INTO users (name, phone, email, password_hash, role, vehicle_key, admin_role, referred_by_id, referral_target_trips, referral_bonus_amount, referral_deadline) VALUES ($1,$2,$3,$4,$5,$6,'SUPER',$7,$8,$9,NOW()+($10||' days')::INTERVAL) RETURNING id, name, phone, email, gender, role, vehicle_key, admin_role, admin_permissions, is_active, avatar_url, bkash_number, nagad_number`,
+      [name || 'User', cleanPhone || email, email ? email.trim().toLowerCase() : null, hash, userRole, vKey, refById, Number(catCfg.target_trips || 15), Number(catCfg.bonus || 500), String(catCfg.days_limit || 30)])).rows[0];
     await client.query('INSERT INTO wallets (user_id) VALUES ($1)', [user.id]);
     let driverProfile = null;
-    if (userRole === 'DRIVER') driverProfile = (await client.query(`INSERT INTO driver_profiles (user_id, vehicle_type, vehicle_model, plate_number, license_number, is_approved, verification_status, allow_go, allow_premium, allow_xl) VALUES ($1,$2,$3,$4,$5,FALSE,'PENDING',$6,FALSE,$7) RETURNING *`, [user.id, vKey, vehicle_model || '', plate_number || '', license_number || '', vKey === 'CAR', vKey === 'XL'])).rows[0];
+    if (userRole === 'DRIVER') driverProfile = (await client.query(`INSERT INTO driver_profiles (user_id, vehicle_type, vehicle_model, plate_number, license_number, is_approved, verification_status, allow_go, allow_premium, allow_xl, allowed_categories) VALUES ($1,$2,$3,$4,$5,FALSE,'PENDING',$6,FALSE,$7,$8::jsonb) RETURNING *`, [user.id, vKey, vehicle_model || '', plate_number || '', license_number || '', vKey === 'CAR', vKey === 'XL', JSON.stringify([vKey])])).rows[0];
     await client.query('COMMIT');
     res.json({ user: { ...user, driverProfile }, token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
@@ -507,9 +501,10 @@ app.post('/api/auth/register', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { phone, dial_code, password, role, vehicle_type } = req.body;
   try {
-    let q = 'SELECT * FROM users WHERE phone = ANY($1)'; const params = [normalizePhoneCandidates(phone, dial_code || '+880')];
-    if (role) { q += ' AND role = $2'; params.push(role); }
-    if (role === 'DRIVER' && vehicle_type) { q += ' AND vehicle_key = $3'; params.push(vehicle_type.toUpperCase()); }
+    const rawIn = String(phone || '').trim();
+    let q = 'SELECT * FROM users WHERE (phone = ANY($1) OR LOWER(email) = LOWER($2))'; const params = [normalizePhoneCandidates(rawIn, dial_code || '+880'), rawIn];
+    if (role) { q += ' AND role = $3'; params.push(role); }
+    if (role === 'DRIVER' && vehicle_type) { q += ' AND vehicle_key = $4'; params.push(vehicle_type.toUpperCase()); }
     const result = await pool.query(q, params);
     if (!result.rows.length) return res.status(401).json({ error: 'Account not found' });
     if (role === 'DRIVER' && !vehicle_type && result.rows.length > 1) {
@@ -521,61 +516,60 @@ app.post('/api/auth/login', async (req, res) => {
     if (!(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ error: 'Invalid credentials' });
     if (!user.is_active) return res.status(403).json({ error: 'Account suspended' });
     let driverProfile = null;
-    if (user.role === 'DRIVER') {
-      driverProfile = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [user.id])).rows[0] || null;
-      driverProfile = await syncDriverDestQuota(user.id, driverProfile);
-    }
-    res.json({ user: { id: user.id, name: user.name, phone: user.phone, email: user.email, gender: user.gender, role: user.role, is_active: user.is_active, avatar_url: user.avatar_url, bkash_number: user.bkash_number, nagad_number: user.nagad_number, driverProfile }, token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
+    if (user.role === 'DRIVER') { driverProfile = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [user.id])).rows[0] || null; driverProfile = await syncDriverDestQuota(user.id, driverProfile); }
+    res.json({ user: { id: user.id, name: user.name, phone: user.phone, email: user.email, gender: user.gender, role: user.role, admin_role: user.admin_role, admin_permissions: user.admin_permissions, is_active: user.is_active, avatar_url: user.avatar_url, bkash_number: user.bkash_number, nagad_number: user.nagad_number, driverProfile }, token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 async function verifyGoogleIdToken(idToken) {
   const gRes = await axios.get(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`, { timeout: 4000 });
-  const d = gRes.data;
-  if (!d || !d.sub || !d.email) throw new Error('Invalid Google Token');
+  const d = gRes.data; if (!d || !d.sub || !d.email) throw new Error('Invalid Google Token');
   return { google_id: String(d.sub), email: String(d.email).trim().toLowerCase(), name: d.name || d.email.split('@')[0], avatar_url: d.picture || null };
 }
 
 app.post('/api/auth/google', async (req, res) => {
   try {
-    const { id_token, role, vehicle_type, mode } = req.body;
-    const userRole = role || 'RIDER';
-    const gUser = await verifyGoogleIdToken(id_token);
-    if (mode === 'REGISTER') return res.json({ needs_completion: true, google_profile: gUser });
-
-    let q = 'SELECT * FROM users WHERE (google_id = $1 OR LOWER(email) = $2) AND role = $3';
-    const params = [gUser.google_id, gUser.email, userRole];
+    const { id_token, role, vehicle_type, mode } = req.body, userRole = role || 'RIDER', gUser = await verifyGoogleIdToken(id_token);
+    if (mode === 'REGISTER') {
+      const existingCats = userRole === 'DRIVER' ? (await pool.query('SELECT vehicle_key FROM users WHERE (google_id = $1 OR LOWER(email) = $2) AND role = $3', [gUser.google_id, gUser.email, 'DRIVER'])).rows.map((r) => r.vehicle_key).filter(Boolean) : [];
+      return res.json({ needs_completion: true, google_profile: gUser, existing_vehicles: existingCats });
+    }
+    let q = 'SELECT * FROM users WHERE (google_id = $1 OR LOWER(email) = $2) AND role = $3'; const params = [gUser.google_id, gUser.email, userRole];
     if (userRole === 'DRIVER' && vehicle_type) { q += ' AND vehicle_key = $4'; params.push(vehicle_type.toUpperCase()); }
     q += ' ORDER BY id ASC';
     const existing = (await pool.query(q, params)).rows;
     if (existing.length > 0) {
       if (userRole === 'DRIVER' && !vehicle_type && existing.length > 1) return res.json({ choose_vehicle: true, vehicles: existing.map((r) => r.vehicle_key).filter(Boolean) });
-      const u = existing[0];
-      if (!u.is_active) return res.status(403).json({ error: 'Account suspended' });
+      const u = existing[0]; if (!u.is_active) return res.status(403).json({ error: 'Account suspended' });
       await pool.query('UPDATE users SET google_id = COALESCE(google_id, $1) WHERE id = $2', [gUser.google_id, u.id]);
       let dp = null;
       if (u.role === 'DRIVER') { dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [u.id])).rows[0] || null; dp = await syncDriverDestQuota(u.id, dp); }
       return res.json({ user: { id: u.id, name: u.name, phone: u.phone, email: u.email, gender: u.gender, role: u.role, is_active: u.is_active, avatar_url: u.avatar_url, bkash_number: u.bkash_number, nagad_number: u.nagad_number, driverProfile: dp }, token: jwt.sign({ id: u.id, role: u.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
     }
-    res.json({ needs_completion: true, google_profile: gUser });
+    res.json({ needs_completion: true, google_profile: gUser, existing_vehicles: [] });
   } catch (err) { res.status(400).json({ error: err.response?.data?.error_description || err.message }); }
+});
+
+app.post('/api/auth/google-link', auth(['RIDER', 'DRIVER']), async (req, res) => {
+  try {
+    const gUser = await verifyGoogleIdToken(req.body.id_token);
+    const cur = (await pool.query('SELECT phone, role FROM users WHERE id = $1', [req.user.id])).rows[0];
+    await pool.query('UPDATE users SET google_id = $1, email = $2 WHERE phone = $3 AND role = $4', [gUser.google_id, gUser.email, cur.phone, cur.role]);
+    res.json({ linked: true, email: gUser.email });
+  } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
 app.post('/api/auth/google-complete', async (req, res) => {
   const { id_token, role, name, phone, vehicle_type, plate_number, referral_phone } = req.body;
   const userRole = role || 'RIDER', vKey = userRole === 'DRIVER' ? (vehicle_type || 'BIKE').toUpperCase() : '', cleanPhone = String(phone || '').replace(/[\s-]/g, '');
   if (!name || !cleanPhone) return res.status(400).json({ error: 'Name and Mobile Number are required' });
-
   const client = await pool.connect();
   try {
-    const gUser = await verifyGoogleIdToken(id_token);
-    const cfg = await getSettingsMap();
+    const gUser = await verifyGoogleIdToken(id_token), cfg = await getSettingsMap();
     const dupPhone = await pool.query('SELECT id FROM users WHERE phone = ANY($1) AND role = $2 AND vehicle_key = $3 LIMIT 1', [normalizePhoneCandidates(cleanPhone), userRole, vKey]);
     if (dupPhone.rows.length) { client.release(); return res.status(400).json({ error: 'এই মোবাইল নম্বর ও গাড়ির ধরন দিয়ে ইতিমধ্যেই অ্যাকাউন্ট আছে। অনুগ্রহ করে লগইন করুন।' }); }
-
     await client.query('BEGIN');
-    const randPassHash = await bcrypt.hash(`G_${gUser.google_id}_${Date.now()}`, 10);
-    const refCfg = cfg.referrals_config || DEFAULT_REFERRALS_CONFIG;
+    const randPassHash = await bcrypt.hash(`G_${gUser.google_id}_${Date.now()}`, 10), refCfg = cfg.referrals_config || DEFAULT_REFERRALS_CONFIG;
     const refGroup = vKey.startsWith('AMB_') ? 'AMBULANCE' : vKey.startsWith('TRK_') ? 'TRUCK' : vKey;
     const catCfg = refCfg[vKey] || refCfg[refGroup] || refCfg['BIKE'] || { bonus: 500, target_trips: 15, days_limit: 30 };
     let refById = null;
@@ -587,14 +581,13 @@ app.post('/api/auth/google-complete', async (req, res) => {
       [name.trim(), cleanPhone, gUser.email, randPassHash, userRole, vKey, gUser.avatar_url, gUser.google_id, refById, Number(catCfg.target_trips || 15), Number(catCfg.bonus || 500), String(catCfg.days_limit || 30)])).rows[0];
     await client.query('INSERT INTO wallets (user_id) VALUES ($1)', [user.id]);
     let driverProfile = null;
-    if (userRole === 'DRIVER') driverProfile = (await client.query(`INSERT INTO driver_profiles (user_id, vehicle_type, plate_number, is_approved, verification_status, allow_go, allow_premium, allow_xl) VALUES ($1,$2,$3,FALSE,'PENDING',$4,FALSE,$5) RETURNING *`, [user.id, vKey, plate_number || '', vKey === 'CAR', vKey === 'XL'])).rows[0];
+    if (userRole === 'DRIVER') driverProfile = (await client.query(`INSERT INTO driver_profiles (user_id, vehicle_type, plate_number, is_approved, verification_status, allow_go, allow_premium, allow_xl, allowed_categories) VALUES ($1,$2,$3,FALSE,'PENDING',$4,FALSE,$5,$6::jsonb) RETURNING *`, [user.id, vKey, plate_number || '', vKey === 'CAR', vKey === 'XL', JSON.stringify([vKey])])).rows[0];
     await client.query('COMMIT');
     res.json({ user: { ...user, driverProfile }, token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
   } catch (err) { await client.query('ROLLBACK'); res.status(400).json({ error: err.message }); } finally { client.release(); }
 });
-
 app.get('/api/auth/me', auth(['RIDER', 'DRIVER', 'ADMIN']), async (req, res) => {
-  const user = (await pool.query('SELECT id, name, phone, email, gender, role, is_active, avatar_url, bkash_number, nagad_number FROM users WHERE id = $1', [req.user.id])).rows[0];
+  const user = (await pool.query('SELECT id, name, phone, email, gender, role, admin_role, admin_permissions, is_active, avatar_url, bkash_number, nagad_number FROM users WHERE id = $1', [req.user.id])).rows[0];
   let driverProfile = null;
   if (user.role === 'DRIVER') { driverProfile = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [user.id])).rows[0] || null; driverProfile = await syncDriverDestQuota(user.id, driverProfile); }
   res.json({ user: { ...user, driverProfile } });
@@ -609,13 +602,13 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   let emailSent = false;
   if (process.env.MJ_APIKEY_PUBLIC && process.env.MJ_APIKEY_PRIVATE && process.env.SENDER_EMAIL) {
     try {
-      const htmlBody = `<div style="font-family:sans-serif;padding:24px;background:#0F172A;color:#fff;border-radius:14px;"><h2 style="color:#00D2B8;margin:0 0 10px 0;">Zoddir Password Reset</h2><p>Hi ${uRes.rows[0].name}, your 6-digit verification code is:</p><h1 style="color:#A3E635;letter-spacing:6px;font-size:34px;margin:14px 0;">${code}</h1><p style="color:#94a3b8;font-size:12px;">Valid for 2 hours. Do not share this code.</p></div>`;
+      const htmlBody = `<div style="font-family:sans-serif;padding:24px;background:#0F172A;color:#fff;border-radius:14px;"><h2 style="color:#00D2B8;margin:0 0 10px 0;">Zoddir Password Reset</h2><p>Hi ${uRes.rows[0].name}, your 6-digit verification code is:</p><h1 style="color:#A3E635;letter-spacing:6px;font-size:34px;margin:14px 0;">${code}</h1></div>`;
       const mjAuth = Buffer.from(process.env.MJ_APIKEY_PUBLIC + ':' + process.env.MJ_APIKEY_PRIVATE).toString('base64');
-      await axios.post('https://api.mailjet.com/v3.1/send', { Messages: [{ From: { Email: process.env.SENDER_EMAIL, Name: 'Zoddir' }, To: [{ Email: email, Name: uRes.rows[0].name }], Subject: 'Zoddir Password Reset Code', TextPart: `Hi, your Zoddir 6-digit password reset code is: ${code}. Valid for 2 hours.`, HTMLPart: htmlBody }] }, { headers: { Authorization: 'Basic ' + mjAuth } });
+      await axios.post('https://api.mailjet.com/v3.1/send', { Messages: [{ From: { Email: process.env.SENDER_EMAIL, Name: 'Zoddir' }, To: [{ Email: email, Name: uRes.rows[0].name }], Subject: 'Zoddir Password Reset Code', TextPart: `Code: ${code}`, HTMLPart: htmlBody }] }, { headers: { Authorization: 'Basic ' + mjAuth } });
       emailSent = true;
     } catch {}
   }
-  res.json({ sent: true, email_sent: emailSent, message: emailSent ? 'Code sent to your email (Check Inbox/Spam, valid 2 hrs)' : 'Code generated (valid 2 hrs)', test_code: emailSent ? undefined : code });
+  res.json({ sent: true, email_sent: emailSent, message: emailSent ? 'Code sent to your email' : 'Code generated', test_code: emailSent ? undefined : code });
 });
 
 app.post('/api/auth/reset-password', async (req, res) => {
@@ -658,8 +651,7 @@ app.post('/api/auth/change-password', auth(['RIDER', 'DRIVER', 'ADMIN']), async 
 });
 
 app.get('/api/drivers/nearby', async (req, res) => {
-  const { lat, lng, vehicle_type } = req.query;
-  if (!lat || !lng) return res.json({ drivers: [] });
+  const { lat, lng, vehicle_type } = req.query; if (!lat || !lng) return res.json({ drivers: [] });
   try {
     const cfg = await getSettingsMap(), radius = Number(cfg.driver_view_radius_km || 5), vt = (vehicle_type || '').toUpperCase();
     let types = ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL'];
@@ -675,6 +667,7 @@ app.get('/api/drivers/nearby', async (req, res) => {
     res.json({ drivers: all, radius_km: radius });
   } catch { res.json({ drivers: [] }); }
 });
+
 app.get('/api/driver/profile', auth(['DRIVER']), async (req, res) => {
   const u = (await pool.query('SELECT id, name, phone, email, gender, role, is_active, avatar_url, bkash_number, nagad_number, referred_by_id, referral_target_trips, referral_bonus_amount, referral_deadline, referral_bonus_paid FROM users WHERE id = $1', [req.user.id])).rows[0];
   let dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0] || null;
@@ -684,18 +677,12 @@ app.get('/api/driver/profile', auth(['DRIVER']), async (req, res) => {
 
 app.post('/api/driver/destination', auth(['DRIVER']), async (req, res) => {
   try {
-    const cfg = await getSettingsMap();
-    if (cfg.enable_driver_destination === 'false') return res.status(403).json({ error: 'Destination mode is currently disabled by Admin.' });
-    let dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0];
-    dp = await syncDriverDestQuota(req.user.id, dp);
+    const cfg = await getSettingsMap(); if (cfg.enable_driver_destination === 'false') return res.status(403).json({ error: 'Destination mode disabled.' });
+    let dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0]; dp = await syncDriverDestQuota(req.user.id, dp);
     const limit = Number(cfg.driver_daily_destination_limit || 2);
-    if (req.body.clear) {
-      const upd = (await pool.query('UPDATE driver_profiles SET pref_dest_active = FALSE WHERE user_id = $1 RETURNING *', [req.user.id])).rows[0];
-      return res.json({ driverProfile: upd, remaining: Math.max(0, limit - Number(upd.pref_dest_used_today || 0)), daily_limit: limit });
-    }
-    if (Number(dp.pref_dest_used_today || 0) >= limit) return res.status(400).json({ error: `Daily destination limit (${limit}) reached! Try again tomorrow.` });
-    const { address, lat, lng } = req.body;
-    if (!address || !lat || !lng) return res.status(400).json({ error: 'Select a valid destination' });
+    if (req.body.clear) { const upd = (await pool.query('UPDATE driver_profiles SET pref_dest_active = FALSE WHERE user_id = $1 RETURNING *', [req.user.id])).rows[0]; return res.json({ driverProfile: upd, remaining: Math.max(0, limit - Number(upd.pref_dest_used_today || 0)), daily_limit: limit }); }
+    if (Number(dp.pref_dest_used_today || 0) >= limit) return res.status(400).json({ error: `Daily destination limit (${limit}) reached!` });
+    const { address, lat, lng } = req.body; if (!address || !lat || !lng) return res.status(400).json({ error: 'Select a valid destination' });
     const upd = (await pool.query('UPDATE driver_profiles SET pref_dest_active = TRUE, pref_dest_address = $1, pref_dest_lat = $2, pref_dest_lng = $3, pref_dest_date = $4 WHERE user_id = $5 RETURNING *', [address, Number(lat), Number(lng), getBDDateStr(), req.user.id])).rows[0];
     res.json({ driverProfile: upd, remaining: Math.max(0, limit - Number(upd.pref_dest_used_today || 0)), daily_limit: limit });
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -729,7 +716,18 @@ app.put('/api/driver/profile', auth(['DRIVER']), async (req, res) => {
       [name || null, cleanPhone, newEmail !== undefined ? newEmail : null, emailChanged, avatar_url || null, bkash_number ?? null, nagad_number ?? null, req.user.id]
     );
     const hasNewDocs = !!(docs_json && Object.keys(docs_json).length > 0);
-    const dpRes = await client.query(`UPDATE driver_profiles SET vehicle_type = COALESCE($1, vehicle_type), vehicle_model = COALESCE($2, vehicle_model), plate_number = COALESCE($3, plate_number), license_number = COALESCE($4, license_number), docs_json = COALESCE(docs_json, '{}'::jsonb) || COALESCE($5::jsonb, '{}'::jsonb), qr_photo = COALESCE($6, qr_photo), verification_status = CASE WHEN $7 THEN 'PENDING' ELSE verification_status END, is_approved = CASE WHEN $7 THEN FALSE ELSE is_approved END WHERE user_id = $8 RETURNING *`, [vehicle_type || null, vehicle_model ?? null, plate_number ?? null, license_number ?? null, docs_json ? JSON.stringify(docs_json) : null, qr_photo || null, hasNewDocs, req.user.id]);
+    const pendingPatch = {};
+    if (hasNewDocs) Object.keys(docs_json).forEach((k) => { pendingPatch[k] = { status: 'PENDING', reason: '' }; });
+    const dpRes = await client.query(
+      `UPDATE driver_profiles SET vehicle_type = COALESCE($1, vehicle_type), vehicle_model = COALESCE($2, vehicle_model),
+       plate_number = COALESCE($3, plate_number), license_number = COALESCE($4, license_number),
+       docs_json = COALESCE(docs_json, '{}'::jsonb) || COALESCE($5::jsonb, '{}'::jsonb),
+       docs_status_json = COALESCE(docs_status_json, '{}'::jsonb) || $6::jsonb,
+       qr_photo = COALESCE($7, qr_photo),
+       verification_status = CASE WHEN $8 THEN 'PENDING' ELSE verification_status END,
+       is_approved = CASE WHEN $8 THEN FALSE ELSE is_approved END WHERE user_id = $9 RETURNING *`,
+      [vehicle_type || null, vehicle_model ?? null, plate_number ?? null, license_number ?? null, docs_json ? JSON.stringify(docs_json) : null, JSON.stringify(pendingPatch), qr_photo || null, hasNewDocs, req.user.id]
+    );
     await client.query('COMMIT');
     try { await redis.del(`driver:classes:${req.user.id}`); } catch {}
     res.json({ user: { ...uRes.rows[0], driverProfile: dpRes.rows[0] } });
@@ -741,18 +739,13 @@ async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop
   if (drop_lat && drop_lng) waypoints.push([drop_lng, drop_lat]);
   const { distanceKm, durationMin, routeCoords } = await fetchShortestRoute(waypoints);
   const geoInfo = ride_type === 'RENTAL' ? { scope: 'LOCAL', district: null } : await detectTripScope(pickup_lat, pickup_lng, drop_lat, drop_lng);
-  const surge = await computeSurgeAt(pickup_lat, pickup_lng);
-  const ratesRes = await pool.query('SELECT * FROM vehicle_rates');
+  const surge = await computeSurgeAt(pickup_lat, pickup_lng), ratesRes = await pool.query('SELECT * FROM vehicle_rates');
   let promo = null;
   if (promo_code) {
-    let pQ = 'SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())';
-    const params = [promo_code.toUpperCase()];
+    let pQ = 'SELECT * FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())'; const params = [promo_code.toUpperCase()];
     if (geoInfo.district?.name_en) { pQ += " AND (district_name = 'ALL' OR district_name ILIKE $2)"; params.push(`%${geoInfo.district.name_en}%`); }
     const pRes = await pool.query(pQ, params);
-    if (pRes.rows.length) {
-      promo = pRes.rows[0];
-      if (rider_id && (await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [promo.id, rider_id])).rows.length > 0) promo = null;
-    }
+    if (pRes.rows.length) { promo = pRes.rows[0]; if (rider_id && (await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [promo.id, rider_id])).rows.length > 0) promo = null; }
   }
   let wantTypes = geoInfo.scope === 'INTERCITY' ? ['BIKE_IC', 'CNG_IC', 'CAR_IC', 'XL_IC'] : ['BIKE', 'CNG', 'CAR', 'PREMIUM', 'XL'];
   if (ride_type === 'AMBULANCE') wantTypes = geoInfo.scope === 'INTERCITY' ? AMBULANCE_TYPES.map((t) => `${t}_IC`) : AMBULANCE_TYPES;
@@ -761,8 +754,7 @@ async function computeRouteAndEstimates({ pickup_lat, pickup_lng, drop_lat, drop
   const hrs = Number(rental_hours || 1);
   const estimates = ratesRes.rows.filter((r) => wantTypes.includes(r.vehicle_type)).map((rate) => {
     let baseSub = ride_type === 'RENTAL' ? Math.round((Number(rate.base_fare) * 3 + 15 * Number(rate.per_km_rate)) * hrs * 0.85) : Math.max(Number(rate.min_fare), Math.round(Number(rate.base_fare) + distanceKm * Number(rate.per_km_rate) + durationMin * Number(rate.per_min_rate)));
-    const subtotal = Math.round(baseSub * surge.multiplier);
-    let discount = 0;
+    const subtotal = Math.round(baseSub * surge.multiplier); let discount = 0;
     if (promo) discount = promo.discount_type === 'FIXED' ? Number(promo.discount_value) : Math.min(Number(promo.max_discount), Math.round((subtotal * Number(promo.discount_value)) / 100));
     return { vehicle_type: rate.vehicle_type, original_fare: subtotal, discount, estimated_fare: Math.max(0, subtotal - discount) };
   });
@@ -782,27 +774,21 @@ function getRedisKeysForRideVehicle(vt) {
 
 async function broadcastRideToNextDrivers(ride) {
   const cfg = await getSettingsMap(), radius = Number(cfg.dispatch_radius_km || 5), destPickKm = Number(cfg.driver_dest_pickup_km || 10);
-  const maxSearch = Math.max(radius, cfg.enable_driver_destination === 'true' ? destPickKm : radius);
-  const declined = await redis.smembers(`ride:declined:${ride.id}`);
-  const candMap = new Map();
+  const maxSearch = Math.max(radius, cfg.enable_driver_destination === 'true' ? destPickKm : radius), declined = await redis.smembers(`ride:declined:${ride.id}`), candMap = new Map();
   for (const key of getRedisKeysForRideVehicle(ride.vehicle_type)) {
     for (const item of await redis.georadius(key, ride.pickup_lng, ride.pickup_lat, maxSearch, 'km', 'WITHCOORD', 'WITHDIST')) {
-      const id = item[0], distKm = Number(item[1]), coords = item[2];
-      if (!declined.includes(id)) candMap.set(id, { distKm, lat: Number(coords[1]), lng: Number(coords[0]) });
+      const id = item[0], distKm = Number(item[1]), coords = item[2]; if (!declined.includes(id)) candMap.set(id, { distKm, lat: Number(coords[1]), lng: Number(coords[0]) });
     }
   }
   let sentCount = 0;
   for (const [driverId, info] of candMap.entries()) {
-    const elig = await checkDriverQueueEligibility(driverId, cfg);
-    if (!elig.eligible) continue;
+    const elig = await checkDriverQueueEligibility(driverId, cfg); if (!elig.eligible) continue;
     const dp = (await pool.query('SELECT pref_dest_active, pref_dest_lat, pref_dest_lng, due_suspended FROM driver_profiles WHERE user_id = $1', [driverId])).rows[0];
     if (dp?.due_suspended) continue;
     if (dp?.pref_dest_active && cfg.enable_driver_destination === 'true') {
       const dm = checkDestMatch(ride, dp, info.lat, info.lng, cfg);
       if (dm.isMatch) { io.to(`driver_${driverId}`).emit('new_ride_request', { ...ride, is_destination_match: true }); sentCount++; }
-    } else if (info.distKm <= radius) {
-      io.to(`driver_${driverId}`).emit('new_ride_request', ride); sentCount++;
-    }
+    } else if (info.distKm <= radius) { io.to(`driver_${driverId}`).emit('new_ride_request', ride); sentCount++; }
   }
   return sentCount;
 }
@@ -811,19 +797,12 @@ app.post('/api/rides/request', auth(['RIDER']), async (req, res) => {
   const { vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, promo_code, ride_type, meta_json, ride_scope, is_bidding, scheduled_at } = req.body;
   try {
     await pool.query("UPDATE rides SET status = 'EXPIRED' WHERE rider_id = $1 AND status = 'SEARCHING' AND is_bidding = FALSE AND created_at < NOW() - INTERVAL '30 seconds'", [req.user.id]);
-    if ((await pool.query("SELECT id FROM rides WHERE rider_id = $1 AND status IN ('SEARCHING','ACCEPTED','ARRIVED','STARTED') LIMIT 1", [req.user.id])).rows.length) {
-      return res.status(400).json({ error: 'You already have an active ride in progress' });
-    }
-    if ((await pool.query("SELECT id FROM rides WHERE rider_id = $1 AND status = 'COMPLETED' AND payment_method != 'CASH' AND payment_status = 'PENDING' LIMIT 1", [req.user.id])).rows.length) {
-      return res.status(400).json({ error: 'Please complete your pending digital payment first' });
-    }
-    const pm = (payment_method || 'CASH').toUpperCase();
-    let validPromo = null, validPromoId = null;
+    if ((await pool.query("SELECT id FROM rides WHERE rider_id = $1 AND status IN ('SEARCHING','ACCEPTED','ARRIVED','STARTED') LIMIT 1", [req.user.id])).rows.length) return res.status(400).json({ error: 'You already have an active ride in progress' });
+    if ((await pool.query("SELECT id FROM rides WHERE rider_id = $1 AND status = 'COMPLETED' AND payment_method != 'CASH' AND payment_status = 'PENDING' LIMIT 1", [req.user.id])).rows.length) return res.status(400).json({ error: 'Please complete your pending digital payment first' });
+    const pm = (payment_method || 'CASH').toUpperCase(); let validPromo = null, validPromoId = null;
     if (promo_code) {
       const pRes = await pool.query('SELECT id, code FROM rider_promos WHERE code = $1 AND is_active = TRUE AND used_count < usage_limit AND (expires_at IS NULL OR expires_at > NOW())', [promo_code.toUpperCase()]);
-      if (pRes.rows.length > 0 && (await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [pRes.rows[0].id, req.user.id])).rows.length === 0) {
-        validPromo = pRes.rows[0].code; validPromoId = pRes.rows[0].id;
-      }
+      if (pRes.rows.length > 0 && (await pool.query('SELECT 1 FROM promo_usages WHERE promo_id = $1 AND user_id = $2', [pRes.rows[0].id, req.user.id])).rows.length === 0) { validPromo = pRes.rows[0].code; validPromoId = pRes.rows[0].id; }
     }
     const surge = await computeSurgeAt(pickup_lat, pickup_lng), scope = ride_scope || (String(vehicle_type).endsWith('_IC') ? 'INTERCITY' : 'LOCAL'), ridePin = String(Math.floor(1000 + Math.random() * 9000));
     const ride = (await pool.query(`INSERT INTO rides (rider_id, vehicle_type, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, estimated_fare, payment_method, promo_code, ride_type, meta_json, ride_pin, surge_multiplier, surge_label, ride_scope, is_bidding, scheduled_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
@@ -841,40 +820,21 @@ app.put('/api/rides/:id/edit-route', auth(['RIDER']), async (req, res) => {
     const currentRide = rRes.rows[0];
     const estResult = await computeRouteAndEstimates({ pickup_lat: currentRide.pickup_lat, pickup_lng: currentRide.pickup_lng, drop_lat, drop_lng, stops, promo_code: currentRide.promo_code, ride_type: currentRide.ride_type, rider_id: req.user.id });
     let targetVt = currentRide.vehicle_type;
-    if (estResult.ride_scope === 'INTERCITY') {
-      if (targetVt === 'BIKE') targetVt = 'BIKE_IC'; else if (targetVt === 'CNG') targetVt = 'CNG_IC'; else if (targetVt === 'CAR' || targetVt === 'PREMIUM') targetVt = 'CAR_IC'; else if (targetVt === 'XL') targetVt = 'XL_IC';
-      else if ((targetVt.startsWith('AMB_') || targetVt.startsWith('TRK_')) && !targetVt.endsWith('_IC')) targetVt = `${targetVt}_IC`;
-    } else targetVt = targetVt.replace('_IC', '');
+    if (estResult.ride_scope === 'INTERCITY') { if (!targetVt.endsWith('_IC')) targetVt = targetVt === 'PREMIUM' ? 'CAR_IC' : `${targetVt}_IC`; } else targetVt = targetVt.replace('_IC', '');
     const chosen = estResult.estimates.find(e => e.vehicle_type === targetVt) || estResult.estimates[0];
-    const newFare = chosen ? chosen.estimated_fare : currentRide.estimated_fare;
-    const updated = (await pool.query(`UPDATE rides SET drop_lat=$1, drop_lng=$2, drop_address=$3, pickup_address=COALESCE($4,pickup_address), estimated_fare=$5, meta_json=$6, ride_scope=$7, vehicle_type=$8 WHERE id=$9 RETURNING *`,
-      [drop_lat, drop_lng, drop_address, pickup_address || null, newFare, JSON.stringify({ ...(currentRide.meta_json || {}), stops }), estResult.ride_scope, targetVt, currentRide.id])).rows[0];
-    if (updated.driver_id) io.to(`driver_${updated.driver_id}`).emit('ride_route_updated', { ride: updated, route_coords: estResult.route_coords, stops, new_fare: newFare });
+    const newFare = currentRide.is_bidding ? currentRide.estimated_fare : (chosen ? chosen.estimated_fare : currentRide.estimated_fare);
+    const propSt = currentRide.is_bidding ? 'ROUTE_CHANGED' : currentRide.fare_proposal_status;
+    const updated = (await pool.query(`UPDATE rides SET drop_lat=$1, drop_lng=$2, drop_address=$3, pickup_address=COALESCE($4,pickup_address), estimated_fare=$5, meta_json=$6, ride_scope=$7, vehicle_type=$8, fare_proposal_status=$9 WHERE id=$10 RETURNING *`,
+      [drop_lat, drop_lng, drop_address, pickup_address || null, newFare, JSON.stringify({ ...(currentRide.meta_json || {}), stops }), estResult.ride_scope, targetVt, propSt, currentRide.id])).rows[0];
+    if (updated.driver_id) io.to(`driver_${updated.driver_id}`).emit('ride_route_updated', { ride: updated, route_coords: estResult.route_coords, stops, new_fare: newFare, is_bidding: !!currentRide.is_bidding });
     io.to(`rider_${updated.rider_id}`).emit('ride_route_updated', { ride: updated, route_coords: estResult.route_coords, stops, new_fare: newFare });
     res.json({ ride: updated, route_coords: estResult.route_coords, new_fare: newFare });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/rides/:id/expire-search', auth(['RIDER']), async (req, res) => {
-  const r = (await pool.query("UPDATE rides SET status = 'EXPIRED' WHERE id = $1 AND rider_id = $2 AND status = 'SEARCHING' RETURNING *", [req.params.id, req.user.id])).rows[0];
-  if (r) io.emit('ride_offer_cancelled', { id: r.id });
-  res.json({ expired: !!r, ride: r || null });
-});
-
-app.post('/api/rides/:id/retry', auth(['RIDER']), async (req, res) => {
-  await redis.del(`ride:declined:${req.params.id}`);
-  const rRes = await pool.query("UPDATE rides SET status = 'SEARCHING', created_at = NOW() WHERE id = $1 AND rider_id = $2 AND status IN ('SEARCHING','EXPIRED') RETURNING *", [req.params.id, req.user.id]);
-  if (!rRes.rows.length) return res.status(404).json({ error: 'Not found' });
-  res.json({ ride: rRes.rows[0], notified_drivers: await broadcastRideToNextDrivers(rRes.rows[0]) });
-});
-
-app.post('/api/rides/:id/decline', auth(['DRIVER']), async (req, res) => {
-  await redis.sadd(`ride:declined:${req.params.id}`, req.user.id.toString());
-  await redis.expire(`ride:declined:${req.params.id}`, 3600);
-  const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '28 seconds')", [req.params.id]);
-  if (rRes.rows.length) await broadcastRideToNextDrivers(rRes.rows[0]);
-  res.json({ declined: true });
-});
+app.post('/api/rides/:id/expire-search', auth(['RIDER']), async (req, res) => { const r = (await pool.query("UPDATE rides SET status = 'EXPIRED' WHERE id = $1 AND rider_id = $2 AND status = 'SEARCHING' RETURNING *", [req.params.id, req.user.id])).rows[0]; if (r) io.emit('ride_offer_cancelled', { id: r.id }); res.json({ expired: !!r, ride: r || null }); });
+app.post('/api/rides/:id/retry', auth(['RIDER']), async (req, res) => { await redis.del(`ride:declined:${req.params.id}`); const rRes = await pool.query("UPDATE rides SET status = 'SEARCHING', created_at = NOW() WHERE id = $1 AND rider_id = $2 AND status IN ('SEARCHING','EXPIRED') RETURNING *", [req.params.id, req.user.id]); if (!rRes.rows.length) return res.status(404).json({ error: 'Not found' }); res.json({ ride: rRes.rows[0], notified_drivers: await broadcastRideToNextDrivers(rRes.rows[0]) }); });
+app.post('/api/rides/:id/decline', auth(['DRIVER']), async (req, res) => { await redis.sadd(`ride:declined:${req.params.id}`, req.user.id.toString()); await redis.expire(`ride:declined:${req.params.id}`, 3600); const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '28 seconds')", [req.params.id]); if (rRes.rows.length) await broadcastRideToNextDrivers(rRes.rows[0]); res.json({ declined: true }); });
 app.get('/api/rides/available', auth(['DRIVER']), async (req, res) => {
   try {
     let prof = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0];
@@ -887,16 +847,17 @@ app.get('/api/rides/available', auth(['DRIVER']), async (req, res) => {
 
     const allowedTypes = [];
     if (prof.vehicle_type === 'BIKE') allowedTypes.push('BIKE', 'BIKE_IC');
-    if (prof.vehicle_type === 'CNG') allowedTypes.push('CNG', 'CNG_IC');
-    if (prof.vehicle_type === 'CAR' || prof.vehicle_type === 'XL') {
+    else if (prof.vehicle_type === 'CNG') allowedTypes.push('CNG', 'CNG_IC');
+    else if (prof.vehicle_type === 'CAR' || prof.vehicle_type === 'XL') {
       if (prof.allow_go) allowedTypes.push('CAR', 'CAR_IC');
       if (prof.allow_premium) allowedTypes.push('PREMIUM', 'CAR_IC');
       if (prof.allow_xl || prof.vehicle_type === 'XL') allowedTypes.push('XL', 'XL_IC');
+    } else {
+      const cats = Array.isArray(prof.allowed_categories) && prof.allowed_categories.length ? prof.allowed_categories : [prof.vehicle_type];
+      cats.forEach((c) => allowedTypes.push(c, `${c}_IC`));
     }
-    if (!allowedTypes.length) allowedTypes.push(prof.vehicle_type, `${prof.vehicle_type}_IC`);
     const rides = await pool.query(`SELECT r.*, u.name AS rider_name, u.phone AS rider_phone FROM rides r JOIN users u ON r.rider_id = u.id WHERE r.status = 'SEARCHING' AND ((r.is_bidding = TRUE AND r.created_at >= NOW() - INTERVAL '5 minutes') OR r.created_at >= NOW() - INTERVAL '28 seconds') AND r.vehicle_type = ANY($1) ORDER BY r.created_at DESC LIMIT 20`, [allowedTypes]);
-    const maxRadius = Number(cfg.dispatch_radius_km || 5), checkLat = elig.isQueued ? elig.dropLat : dLat, checkLng = elig.isQueued ? elig.dropLng : dLng;
-    const filtered = [];
+    const maxRadius = Number(cfg.dispatch_radius_km || 5), checkLat = elig.isQueued ? elig.dropLat : dLat, checkLng = elig.isQueued ? elig.dropLng : dLng, filtered = [];
     for (const r of rides.rows) {
       if (await redis.sismember(`ride:declined:${r.id}`, req.user.id.toString())) continue;
       if (prof.pref_dest_active && cfg.enable_driver_destination === 'true') {
@@ -921,9 +882,7 @@ const RIDE_SELECT_SQL = `SELECT r.*, ru.name AS rider_name, ru.phone AS rider_ph
   FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id LEFT JOIN driver_profiles dp ON r.driver_id = dp.user_id`;
 
 app.get('/api/rides/my-active', auth(['RIDER', 'DRIVER']), async (req, res) => {
-  if (req.user.role === 'RIDER') {
-    await pool.query("UPDATE rides SET status = 'CANCELLED', cancel_reason = 'Search expired' WHERE rider_id = $1 AND status IN ('SEARCHING','EXPIRED') AND created_at < NOW() - INTERVAL '15 minutes'", [req.user.id]);
-  }
+  if (req.user.role === 'RIDER') await pool.query("UPDATE rides SET status = 'CANCELLED', cancel_reason = 'Search expired' WHERE rider_id = $1 AND status IN ('SEARCHING','EXPIRED') AND created_at < NOW() - INTERVAL '15 minutes'", [req.user.id]);
   const col = req.user.role === 'RIDER' ? 'r.rider_id' : 'r.driver_id';
   const statuses = req.user.role === 'RIDER' ? ['SEARCHING', 'EXPIRED', 'ACCEPTED', 'ARRIVED', 'STARTED'] : ['ACCEPTED', 'ARRIVED', 'STARTED'];
   const rows = (await pool.query(`${RIDE_SELECT_SQL} WHERE ${col} = $1 AND r.status = ANY($2) ORDER BY CASE WHEN r.status = 'STARTED' THEN 0 WHEN r.status = 'ARRIVED' THEN 1 ELSE 2 END, r.created_at ASC LIMIT 2`, [req.user.id, statuses])).rows;
@@ -939,19 +898,16 @@ app.get('/api/rides/my-active', auth(['RIDER', 'DRIVER']), async (req, res) => {
 
 app.post('/api/rides/:id/accept', auth(['DRIVER']), async (req, res) => {
   try {
-    let dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0];
-    dp = await syncDriverDestQuota(req.user.id, dp);
+    let dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [req.user.id])).rows[0]; dp = await syncDriverDestQuota(req.user.id, dp);
     if (!dp?.is_approved) return res.status(403).json({ error: 'Not verified' });
     if (dp?.due_suspended) return res.status(403).json({ error: 'Account suspended due to cash due limit' });
-    const cfg = await getSettingsMap();
-    const elig = await checkDriverQueueEligibility(req.user.id, cfg, req.body?.lat, req.body?.lng);
+    const cfg = await getSettingsMap(), elig = await checkDriverQueueEligibility(req.user.id, cfg, req.body?.lat, req.body?.lng);
     if (!elig.eligible) return res.status(400).json({ error: 'You already have an active trip!' });
     const result = await pool.query("UPDATE rides SET driver_id = $1, status = 'ACCEPTED', driver_arrived_at = NOW() WHERE id = $2 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '32 seconds') RETURNING *", [req.user.id, req.params.id]);
     if (!result.rows.length) return res.status(400).json({ error: 'Ride expired or already taken' });
     if (dp.pref_dest_active) await pool.query('UPDATE driver_profiles SET pref_dest_used_today = COALESCE(pref_dest_used_today, 0) + 1, pref_dest_active = FALSE, pref_dest_date = $1 WHERE user_id = $2', [getBDDateStr(), req.user.id]);
     const fullRide = (await pool.query(`${RIDE_SELECT_SQL} WHERE r.id = $1`, [req.params.id])).rows[0];
-    io.emit('ride_offer_cancelled', { id: fullRide.id });
-    io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
+    io.emit('ride_offer_cancelled', { id: fullRide.id }); io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
     res.json({ ride: fullRide, is_queued: !!elig.isQueued });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -975,10 +931,8 @@ app.post('/api/rides/:id/cancel', auth(['RIDER', 'DRIVER']), async (req, res) =>
   const reasonTxt = req.body?.reason ? `${req.user.role === 'DRIVER' ? 'Driver' : 'Rider'}: ${req.body.reason}` : `${req.user.role === 'DRIVER' ? 'Driver' : 'Rider'} cancelled`;
   const result = await pool.query(`UPDATE rides SET status = 'CANCELLED', cancel_reason = $1 WHERE id = $2 AND ${ownerCol} = $3 AND status IN ('SEARCHING','EXPIRED','ACCEPTED','ARRIVED') RETURNING *`, [reasonTxt, req.params.id, req.user.id]);
   if (!result.rows.length) return res.status(400).json({ error: 'Cannot cancel' });
-  const ride = result.rows[0];
-  io.emit('ride_offer_cancelled', { id: ride.id });
-  if (ride.driver_id) io.to(`driver_${ride.driver_id}`).emit('ride_cancelled', ride);
-  io.to(`rider_${ride.rider_id}`).emit('ride_cancelled', ride);
+  const ride = result.rows[0]; io.emit('ride_offer_cancelled', { id: ride.id });
+  if (ride.driver_id) io.to(`driver_${ride.driver_id}`).emit('ride_cancelled', ride); io.to(`rider_${ride.rider_id}`).emit('ride_cancelled', ride);
   res.json({ ride });
 });
 
@@ -997,10 +951,10 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
     if (req.body?.lat && req.body?.lng) await redis.rpush(`ride:gps:${ride.id}`, JSON.stringify({ lat: Number(req.body.lat), lng: Number(req.body.lng), accuracy: 15, timestamp: Date.now() }));
     const rawLogs = await redis.lrange(`ride:gps:${ride.id}`, 0, -1), actualKm = calculateActualDistanceKm(rawLogs.map((item) => JSON.parse(item)));
     const durationMin = Math.max(0.1, Number(((Date.now() - new Date(ride.started_at).getTime()) / 60000).toFixed(2)));
-    const rate = (await client.query('SELECT * FROM vehicle_rates WHERE vehicle_type = $1', [ride.vehicle_type])).rows[0];
+    const rate = (await client.query('SELECT * FROM vehicle_rates WHERE vehicle_type = $1', [ride.vehicle_type])).rows[0] || { base_fare: 500, per_km_rate: 40, per_min_rate: 4, min_fare: 1000, commission_percent: 10 };
     const mult = Number(ride.surge_multiplier || 1), baseFare = Number(rate.base_fare), distanceCharge = Number((actualKm * Number(rate.per_km_rate)).toFixed(2)), durationCharge = Number((durationMin * Number(rate.per_min_rate)).toFixed(2));
     const meterTotal = baseFare + distanceCharge + durationCharge + waitingCharge;
-    const subtotal = ride.is_bidding && Number(ride.estimated_fare) > 0 ? Number(ride.estimated_fare) : Math.round(Math.max(Number(rate.min_fare), meterTotal) * mult);
+    const subtotal = (ride.is_bidding || ride.ride_type === 'TRUCK_RETURN') && Number(ride.estimated_fare) > 0 ? Number(ride.estimated_fare) : Math.round(Math.max(Number(rate.min_fare), meterTotal) * mult);
     let promoDiscount = 0;
     if (ride.promo_code) {
       const promo = (await client.query('SELECT * FROM rider_promos WHERE code = $1', [ride.promo_code])).rows[0];
@@ -1019,10 +973,7 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
       await client.query('INSERT INTO wallet_transactions (user_id, ride_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5,$6)', [ride.driver_id, ride.id, 'RIDE_EARNING', driverEarning, currentBal, `${ride.payment_method} (#${ride.id})`]);
     }
     const maxDueLimit = Number(cfg.max_due_suspend_limit || 1000); let autoDueSuspended = false;
-    if (currentBal <= -maxDueLimit) {
-      autoDueSuspended = true; await client.query('UPDATE driver_profiles SET due_suspended = TRUE, is_online = FALSE WHERE user_id = $1', [ride.driver_id]);
-      for (const k of ALL_REDIS_VTYPES) await redis.zrem(`drivers:online:${k}`, ride.driver_id.toString());
-    }
+    if (currentBal <= -maxDueLimit) { autoDueSuspended = true; await client.query('UPDATE driver_profiles SET due_suspended = TRUE, is_online = FALSE WHERE user_id = $1', [ride.driver_id]); for (const k of ALL_REDIS_VTYPES) await redis.zrem(`drivers:online:${k}`, ride.driver_id.toString()); }
     const updatedMeta = { ...(ride.meta_json || {}), fare_breakdown: breakdown };
     const updatedRide = (await client.query(`UPDATE rides SET status = 'COMPLETED', actual_distance_km = $1, actual_duration_min = $2, promo_discount = $3, final_fare = $4, platform_commission = $5, driver_earning = $6, waiting_minutes = $7, waiting_charge = $8, meta_json = $9, completed_at = NOW(), payment_status = CASE WHEN payment_method = 'CASH' THEN 'PAID' ELSE 'PENDING' END WHERE id = $10 RETURNING *`, [actualKm, durationMin, promoDiscount, finalFare, commission, driverEarning, waitingMinutes, waitingCharge, JSON.stringify(updatedMeta), ride.id])).rows[0];
     const questRewards = [], activeQuests = (await client.query('SELECT * FROM driver_quests WHERE is_active = TRUE AND (start_time IS NULL OR start_time <= NOW()) AND (end_time IS NULL OR end_time >= NOW())')).rows;
@@ -1032,9 +983,11 @@ app.post('/api/rides/:id/complete', auth(['DRIVER']), async (req, res) => {
       if (Number(q.min_trip_fare || 0) > finalFare) continue;
       if (q.district_name && q.district_name !== 'ALL' && pickupDistrictName && !pickupDistrictName.toLowerCase().includes(q.district_name.toLowerCase())) continue;
       const { cycleIndex } = getQuestCycleInfo(q), exProg = (await client.query('SELECT * FROM driver_quest_progress WHERE quest_id = $1 AND driver_id = $2 AND COALESCE(cycle_index, 0) = $3 FOR UPDATE', [q.id, ride.driver_id, cycleIndex])).rows[0];
-      const prog = exProg ? (await client.query('UPDATE driver_quest_progress SET completed_trips = completed_trips + 1 WHERE id = $1 RETURNING *', [exProg.id])).rows[0] : (await client.query('INSERT INTO driver_quest_progress (quest_id, driver_id, cycle_index, completed_trips, is_claimed) VALUES ($1,$2,$3,1,FALSE) RETURNING *', [q.id, ride.driver_id, cycleIndex])).rows[0];
+      const prog = exProg ? (await client.query('UPDATE driver_quest_progress SET completed_trips = completed_trips + 1 WHERE quest_id = $1 AND driver_id = $2 AND COALESCE(cycle_index, 0) = $3 RETURNING *', [q.id, ride.driver_id, cycleIndex])).rows[0]
+        : (await client.query('INSERT INTO driver_quest_progress (quest_id, driver_id, cycle_index, completed_trips, is_claimed) VALUES ($1,$2,$3,1,FALSE) RETURNING *', [q.id, ride.driver_id, cycleIndex])).rows[0];
       if (!prog.is_claimed && Number(prog.completed_trips) >= Number(q.target_trips)) {
-        const bonus = Number(q.bonus_amount || 0); await client.query('UPDATE driver_quest_progress SET is_claimed = TRUE WHERE id = $1', [prog.id]);
+        const bonus = Number(q.bonus_amount || 0);
+        await client.query('UPDATE driver_quest_progress SET is_claimed = TRUE WHERE quest_id = $1 AND driver_id = $2 AND COALESCE(cycle_index, 0) = $3', [q.id, ride.driver_id, cycleIndex]);
         if (bonus > 0) { currentBal = Number((currentBal + bonus).toFixed(2)); await client.query('UPDATE wallets SET balance = balance + $1, total_earned = total_earned + $1 WHERE user_id = $2', [bonus, ride.driver_id]); await client.query('INSERT INTO wallet_transactions (user_id, ride_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5,$6)', [ride.driver_id, ride.id, 'QUEST_BONUS', bonus, currentBal, `Quest Bonus: ${q.title}`]); questRewards.push({ title: q.title, bonus_amount: bonus }); }
       }
     }
@@ -1085,6 +1038,7 @@ app.post('/api/driver/withdraw', auth(['DRIVER']), async (req, res) => { const {
 
 app.get('/api/admin/overview', auth(['ADMIN']), async (req, res) => {
   res.json({
+    me: { id: req.user.id, admin_role: req.user.admin_role, admin_permissions: req.user.admin_permissions },
     stats: (await pool.query(`SELECT COUNT(*) AS total_rides, COUNT(*) FILTER (WHERE status IN ('SEARCHING','ACCEPTED','ARRIVED','STARTED')) AS active_rides, COALESCE(SUM(final_fare),0) AS total_revenue, COALESCE(SUM(platform_commission),0) AS total_commission FROM rides`)).rows[0],
     rides: (await pool.query(`SELECT r.*, ru.name AS rider_name, du.name AS driver_name FROM rides r LEFT JOIN users ru ON r.rider_id = ru.id LEFT JOIN users du ON r.driver_id = du.id ORDER BY r.created_at DESC LIMIT 40`)).rows,
     rates: (await pool.query('SELECT * FROM vehicle_rates ORDER BY base_fare ASC')).rows,
@@ -1152,16 +1106,19 @@ io.on('connection', (socket) => {
   socket.on('join_room', ({ role, userId }) => socket.join(`${role.toLowerCase()}_${userId}`));
   socket.on('driver_location_update', async ({ driverId, vehicleType, lat, lng, accuracy, activeRideId, riderId, isStarted }) => {
     try { await redis.set(`driver:loc:${driverId}`, JSON.stringify({ lat, lng, ts: Date.now() }), 'EX', 120); } catch {}
+    let dp = null;
+    try { const cached = await redis.get(`driver:classes:${driverId}`); if (cached) dp = JSON.parse(cached); } catch {}
+    if (!dp) {
+      dp = (await pool.query('SELECT allow_go, allow_premium, allow_xl, allowed_categories FROM driver_profiles WHERE user_id = $1', [driverId])).rows[0];
+      if (dp) try { await redis.set(`driver:classes:${driverId}`, JSON.stringify(dp), 'EX', 60); } catch {}
+    }
     if (vehicleType === 'CAR' || vehicleType === 'XL') {
-      let dp = null;
-      try { const cached = await redis.get(`driver:classes:${driverId}`); if (cached) dp = JSON.parse(cached); } catch {}
-      if (!dp) {
-        dp = (await pool.query('SELECT allow_go, allow_premium, allow_xl FROM driver_profiles WHERE user_id = $1', [driverId])).rows[0];
-        if (dp) try { await redis.set(`driver:classes:${driverId}`, JSON.stringify(dp), 'EX', 60); } catch {}
-      }
       if (dp?.allow_go) await redis.geoadd('drivers:online:CAR', lng, lat, driverId.toString());
       if (dp?.allow_premium) await redis.geoadd('drivers:online:PREMIUM', lng, lat, driverId.toString());
       if (dp?.allow_xl || vehicleType === 'XL') await redis.geoadd('drivers:online:XL', lng, lat, driverId.toString());
+    } else if (String(vehicleType).startsWith('AMB_') || String(vehicleType).startsWith('TRK_')) {
+      const cats = Array.isArray(dp?.allowed_categories) && dp.allowed_categories.length ? dp.allowed_categories : [vehicleType];
+      for (const c of cats) await redis.geoadd(`drivers:online:${c}`, lng, lat, driverId.toString());
     } else await redis.geoadd(`drivers:online:${vehicleType}`, lng, lat, driverId.toString());
     if (riderId) io.to(`rider_${riderId}`).emit('driver_live_location', { lat, lng });
     if (activeRideId && isStarted) await redis.rpush(`ride:gps:${activeRideId}`, JSON.stringify({ lat, lng, accuracy, timestamp: Date.now() }));
