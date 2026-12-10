@@ -1,12 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, Modal, TouchableOpacity, TextInput, ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { StyleSheet, Text, View, Modal, TouchableOpacity, TextInput, ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import axios from 'axios';
 import { STRINGS } from './i18n';
 
+const AMB_ADDONS = ['Extra Oxygen Cylinder', 'Stretcher / Wheelchair', 'On-board Nurse / Paramedic'];
+const GOODS_CHIPS = ['House Shifting', 'Furniture', 'Electronics', 'Commercial Goods', 'Sand / Stone (Dump)'];
+
 export default function ServicesModal({
-  visible, mode, onClose, user, token, API, pickupAddress, lang, onStartRentalBook, onStartParcelBook
+  visible, mode, onClose, user, token, API, pickup, pickupAddress, lang,
+  onStartRentalBook, onStartParcelBook, onStartAmbulanceBook, onStartTruckBook
 }) {
   const insets = useSafeAreaInsets();
   const t = STRINGS[lang || 'en'];
@@ -16,58 +20,73 @@ export default function ServicesModal({
   const [leaveMode, setLeaveMode] = useState('NOW');
 
   const [parcelDir, setParcelDir] = useState('SENDING');
-  const [recName, setRecName] = useState('');
-  const [recPhone, setRecPhone] = useState('');
-  const [recBuilding, setRecBuilding] = useState('');
-  const [dropOpt, setDropOpt] = useState('Meet at curb');
-  const [parcelInstr, setParcelInstr] = useState('');
-  const [usePin, setUsePin] = useState(false);
+  const [recName, setRecName] = useState(''); const [recPhone, setRecPhone] = useState('');
+  const [recBuilding, setRecBuilding] = useState(''); const [dropOpt, setDropOpt] = useState('Meet at curb');
+  const [parcelInstr, setParcelInstr] = useState(''); const [usePin, setUsePin] = useState(false);
 
-  const [mVeh, setMVeh] = useState('Sedan Car (Go)');
-  const [mBrand, setMBrand] = useState('');
-  const [mPurpose, setMPurpose] = useState('Personal');
-  const [mDate, setMDate] = useState('');
-  const [mTime, setMTime] = useState('09:00 AM');
-  const [mDur, setMDur] = useState('30 Days / 1 Month');
-  const [mFuel, setMFuel] = useState('Without Fuel');
-  const [mBudget, setMBudget] = useState('');
-  const [mPhone, setMPhone] = useState(user?.phone || '');
-  const [mEmail, setMEmail] = useState(user?.email || '');
-  const [mLoc, setMLoc] = useState(pickupAddress || '');
-  const [mNotes, setMNotes] = useState('');
+  const [mVeh, setMVeh] = useState('Sedan Car (Go)'); const [mBrand, setMBrand] = useState('');
+  const [mPurpose, setMPurpose] = useState('Personal'); const [mDate, setMDate] = useState('');
+  const [mTime, setMTime] = useState('09:00 AM'); const [mDur, setMDur] = useState('30 Days / 1 Month');
+  const [mFuel, setMFuel] = useState('Without Fuel'); const [mBudget, setMBudget] = useState('');
+  const [mPhone, setMPhone] = useState(user?.phone || ''); const [mEmail, setMEmail] = useState(user?.email || '');
+  const [mLoc, setMLoc] = useState(pickupAddress || ''); const [mNotes, setMNotes] = useState('');
   const [myRentals, setMyRentals] = useState([]);
+
+  const [ambAddons, setAmbAddons] = useState([]);
+  const [ambHospital, setAmbHospital] = useState(null);
+  const [ambBidding, setAmbBidding] = useState(false);
+  const [partnerHospitals, setPartnerHospitals] = useState([]);
+
+  const [trkTab, setTrkTab] = useState('BOOK');
+  const [goodsType, setGoodsType] = useState('House Shifting');
+  const [helpersCount, setHelpersCount] = useState(0);
+  const [trkScheduleMode, setTrkScheduleMode] = useState('NOW');
+  const [trkScheduleTime, setTrkScheduleTime] = useState('Tonight 10:30 PM');
+  const [trkBidding, setTrkBidding] = useState(false);
+  const [returnTrips, setReturnTrips] = useState([]);
 
   const loadMyRentals = () => {
     if (!token) return;
-    axios.get(`${API}/api/monthly-rentals/my`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => setMyRentals(r.data.rentals || []))
-      .catch(() => {});
+    axios.get(`${API}/api/monthly-rentals/my`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => setMyRentals(r.data.rentals || [])).catch(() => {});
+  };
+  const loadPartnerHospitals = () => {
+    axios.get(`${API}/api/public/blood-hospitals`, { params: { lat: pickup?.lat || 23.8103, lng: pickup?.lng || 90.4125, radius_km: 50 } })
+      .then((r) => setPartnerHospitals((r.data.hospitals || []).filter((h) => h.is_verified).slice(0, 8))).catch(() => {});
+  };
+  const loadReturnTrips = () => {
+    axios.get(`${API}/api/truck/return-trips`).then((r) => setReturnTrips(r.data.return_trips || [])).catch(() => {});
   };
 
   useEffect(() => {
     if (!visible) return;
-    if (user) {
-      if (!mPhone) setMPhone(user.phone || '');
-      if (!mEmail) setMEmail(user.email || '');
-    }
+    if (user) { if (!mPhone) setMPhone(user.phone || ''); if (!mEmail) setMEmail(user.email || ''); }
     if (!mLoc && pickupAddress) setMLoc(pickupAddress);
     if (mode === 'MONTHLY') loadMyRentals();
+    if (mode === 'AMBULANCE') loadPartnerHospitals();
+    if (mode === 'TRUCK') loadReturnTrips();
   }, [visible, mode, user?.id]);
 
   const submitMonthly = async () => {
-    if (!mBrand || !mDate || !mBudget || !mPhone) {
-      return Alert.alert('Required', bn ? 'গাড়ির ব্র্যান্ড, তারিখ, প্রস্তাবিত ভাড়া এবং মোবাইল নম্বর দিন' : 'Fill brand/model, date, fare & phone');
-    }
+    if (!mBrand || !mDate || !mBudget || !mPhone) return Alert.alert('Required', bn ? 'গাড়ির ব্র্যান্ড, তারিখ, ভাড়া এবং মোবাইল নম্বর দিন' : 'Fill brand/model, date, fare & phone');
     setLoading(true);
     try {
       await axios.post(`${API}/api/monthly-rentals`, {
         vehicle_type: mVeh, brand_model: mBrand, purpose: mPurpose, start_date: mDate, start_time: mTime,
         duration_text: mDur, fuel_option: mFuel, offered_budget: Number(mBudget), phone: mPhone, email: mEmail, location: mLoc, notes: mNotes
       }, { headers: { Authorization: `Bearer ${token}` } });
-      setMBrand(''); setMBudget(''); setMNotes('');
-      loadMyRentals();
-      Alert.alert('Submitted', bn ? 'রিকোয়েস্ট জমা হয়েছে! আমাদের টিম শীঘ্রই যোগাযোগ করবে।' : 'Request submitted! Our team will contact you soon.');
+      setMBrand(''); setMBudget(''); setMNotes(''); loadMyRentals();
+      Alert.alert('Submitted', bn ? 'রিকোয়েস্ট জমা হয়েছে!' : 'Request submitted!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+
+  const bookReturnTrip = async (rt) => {
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/truck/return-trips/${rt.id}/book`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      loadReturnTrips();
+      Alert.alert(bn ? 'বুকিং সম্পন্ন' : 'Booked!', `${rt.driver_name} (${rt.driver_phone}) - ৳${rt.discount_fare}`);
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Could not book'); }
     setLoading(false);
   };
 
@@ -76,6 +95,137 @@ export default function ServicesModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.container, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {mode === 'AMBULANCE' && (
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled">
+            <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+              <View style={styles.emgBadge}><MaterialCommunityIcons name="ambulance" size={28} color="#fff" /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 22, fontWeight: '900', color: '#0F172A' }}>{bn ? 'ইমার্জেন্সি অ্যাম্বুলেন্স' : 'Emergency Ambulance'}</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>Basic, AC, ICU, NICU, Freezing & VIP • Local & Intercity</Text>
+              </View>
+            </View>
+
+            <Text style={[styles.lbl, { marginTop: 18 }]}>{bn ? 'অতিরিক্ত সুবিধা (Add-ons)' : 'Medical Add-ons (Optional)'}</Text>
+            {AMB_ADDONS.map((ad) => {
+              const sel = ambAddons.includes(ad);
+              return (
+                <TouchableOpacity key={ad} style={styles.checkRow} onPress={() => setAmbAddons(sel ? ambAddons.filter((x) => x !== ad) : [...ambAddons, ad])}>
+                  <Ionicons name={sel ? 'checkbox' : 'square-outline'} size={22} color={sel ? '#e11d48' : '#64748b'} />
+                  <Text style={{ fontWeight: '700', fontSize: 14, color: '#0F172A' }}>{ad}</Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            {partnerHospitals.length > 0 && (
+              <>
+                <Text style={[styles.lbl, { marginTop: 14 }]}>{bn ? 'পার্টনার হাসপাতাল (সরাসরি ইমার্জেন্সি গেটে যান)' : 'Partner Hospital Emergency Gate (Optional)'}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                  {partnerHospitals.map((h) => {
+                    const sel = ambHospital?.id === h.id;
+                    return (
+                      <TouchableOpacity key={h.id} style={[styles.hospChip, sel && { backgroundColor: '#0F172A', borderColor: '#00D2B8' }]} onPress={() => setAmbHospital(sel ? null : h)}>
+                        <Text style={{ fontWeight: '800', fontSize: 12, color: sel ? '#00D2B8' : '#0F172A' }}>🏥 {h.name}</Text>
+                        <Text style={{ fontSize: 10, color: sel ? '#A3E635' : '#64748b' }}>{h.distance_km} km • ICU: {h.avail_icu || 0}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
+
+            <View style={styles.pinRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: '800', color: '#0F172A' }}>{bn ? 'ড্রাইভার বিডিং চালু করবেন? (ঐচ্ছিক)' : 'Allow Driver Fare Bidding? (Optional)'}</Text>
+                <Text style={{ fontSize: 11, color: '#64748b' }}>{bn ? 'বন্ধ থাকলে সাধারণ রাইড-শেয়ারিংয়ের মতো ফিক্সড/মিটার ভাড়ায় চলবে।' : 'Keep OFF for instant fixed/meter ride-sharing fare.'}</Text>
+              </View>
+              <Switch value={ambBidding} onValueChange={setAmbBidding} trackColor={{ true: '#e11d48' }} />
+            </View>
+
+            <TouchableOpacity style={[styles.navyBtn, { backgroundColor: '#e11d48' }]} onPress={() => { onClose(); onStartAmbulanceBook({ addons: ambAddons, hospital: ambHospital, isBidding: ambBidding }); }}>
+              <Text style={[styles.navyBtnTxt, { color: '#fff' }]}>{ambHospital ? `${bn ? 'হাসপাতাল সিলেক্ট করে এগোন' : 'Proceed to'} (${ambHospital.name})` : (bn ? 'পিকআপ ও গন্তব্য দিন →' : 'Select Pickup & Destination →')}</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        )}
+
+        {mode === 'TRUCK' && (
+          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled">
+            <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
+            <Text style={styles.bigTitle}>🚚 {bn ? 'ট্রাক ও মালামাল পরিবহন' : 'Truck & Commercial Cargo'}</Text>
+
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              <TouchableOpacity onPress={() => setTrkTab('BOOK')} style={[styles.chip, trkTab === 'BOOK' && { backgroundColor: '#0F172A' }]}>
+                <Text style={{ fontWeight: '800', color: trkTab === 'BOOK' ? '#A3E635' : '#0F172A' }}>{bn ? 'নতুন ট্রাক বুক' : 'Book Truck'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { setTrkTab('RETURN'); loadReturnTrips(); }} style={[styles.chip, trkTab === 'RETURN' && { backgroundColor: '#0F172A' }]}>
+                <Text style={{ fontWeight: '800', color: trkTab === 'RETURN' ? '#00D2B8' : '#0F172A' }}>🔄 {bn ? `ফেরত গাড়ি (${returnTrips.length})` : `Return Trips (${returnTrips.length})`}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {trkTab === 'BOOK' ? (
+              <>
+                <Text style={styles.lbl}>{bn ? 'মালামালের ধরন' : 'Goods / Cargo Type'}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                  {GOODS_CHIPS.map((gc) => (
+                    <TouchableOpacity key={gc} onPress={() => setGoodsType(gc)} style={[styles.chipPill, { marginRight: 6 }, goodsType === gc && { backgroundColor: '#0F172A' }]}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: goodsType === gc ? '#A3E635' : '#0F172A' }}>{gc}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <TextInput style={styles.input} value={goodsType} onChangeText={setGoodsType} placeholder="e.g. House Shifting / Cement" />
+
+                <Text style={styles.lbl}>{bn ? 'কতজন লেবার / হেল্পার লাগবে?' : 'Need Labor / Helpers?'}</Text>
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+                  {[0, 1, 2, 3, 4].map((n) => (
+                    <TouchableOpacity key={n} onPress={() => setHelpersCount(n)} style={[styles.chip, helpersCount === n && { backgroundColor: '#0F172A' }]}>
+                      <Text style={{ fontWeight: '900', color: helpersCount === n ? '#00D2B8' : '#0F172A' }}>{n === 0 ? 'None' : `${n}`}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.lbl}>{bn ? 'কখন লাগবে?' : 'When do you need it?'}</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  {[{ k: 'NOW', l: bn ? 'এখনই (Instant)' : 'Instant (Now)' }, { k: 'LATER', l: bn ? 'সিডিউল (তারিখ/সময়)' : 'Scheduled' }].map((m) => (
+                    <TouchableOpacity key={m.k} onPress={() => setTrkScheduleMode(m.k)} style={[styles.chip, trkScheduleMode === m.k && { backgroundColor: '#0F172A' }]}>
+                      <Text style={{ fontWeight: '800', color: trkScheduleMode === m.k ? '#A3E635' : '#0F172A' }}>{m.l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {trkScheduleMode === 'LATER' && <TextInput style={styles.input} placeholder="e.g. 12 Dec, 10:30 PM" value={trkScheduleTime} onChangeText={setTrkScheduleTime} />}
+
+                <View style={styles.pinRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>{bn ? 'ড্রাইভার বিডিং মোড (ড্রাম ট্রাক/অফার)' : 'Driver Bidding Mode (Drum / Custom)'}</Text>
+                    <Text style={{ fontSize: 11, color: '#64748b' }}>{bn ? 'বন্ধ রাখলে সরাসরি রাইড-শেয়ারিং রেটে চলবে; অন করলে ড্রাইভাররা ভাড়া বিড করবে।' : 'OFF = Direct fixed/meter rate; ON = Drivers bid fares.'}</Text>
+                  </View>
+                  <Switch value={trkBidding} onValueChange={setTrkBidding} trackColor={{ true: '#00D2B8' }} />
+                </View>
+
+                <TouchableOpacity style={styles.navyBtn} onPress={() => { onClose(); onStartTruckBook({ goods_type: goodsType, helpers: helpersCount, scheduled_at: trkScheduleMode === 'LATER' ? trkScheduleTime : null, isBidding: trkBidding }); }}>
+                  <Text style={styles.navyBtnTxt}>{bn ? 'পিকআপ ও গন্তব্য দিন →' : 'Select Pickup & Destination →'}</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                {returnTrips.map((rt) => (
+                  <View key={rt.id} style={styles.reqCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontWeight: '900', fontSize: 15, color: '#0F172A', flex: 1 }}>{rt.from_address} → {rt.to_address}</Text>
+                      <Text style={{ fontWeight: '900', fontSize: 17, color: '#059669' }}>৳{rt.discount_fare}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700', marginTop: 2 }}>{rt.vehicle_type} • {rt.driver_name} (★ {rt.rating || '5.0'})</Text>
+                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>⏰ {rt.departure_time} {rt.note ? `• ${rt.note}` : ''}</Text>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                      <TouchableOpacity style={[styles.chip, { backgroundColor: '#A3E635', paddingVertical: 9 }]} onPress={() => Linking.openURL(`tel:${rt.driver_phone}`)}><Text style={{ fontWeight: '900', color: '#0F172A' }}>📞 Call</Text></TouchableOpacity>
+                      <TouchableOpacity style={[styles.chip, { backgroundColor: '#0F172A', paddingVertical: 9 }]} onPress={() => bookReturnTrip(rt)} disabled={loading}><Text style={{ fontWeight: '900', color: '#00D2B8' }}>{bn ? 'বুক করুন' : 'Book Discount'}</Text></TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+                {returnTrips.length === 0 && <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>{bn ? 'এই মুহূর্তে কোনো খালি ফেরত ট্রাক নেই' : 'No open return trips right now.'}</Text>}
+              </>
+            )}
+          </ScrollView>
+        )}
         {mode === 'RENTAL' && (
           <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
@@ -170,15 +320,10 @@ export default function ServicesModal({
 
             {myRentals.length > 0 && (
               <View style={{ marginBottom: 30 }}>
-                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>
-                  {bn ? 'আমার মাসিক ভাড়ার রিকোয়েস্টসমূহ' : 'My Monthly Rental Requests'}
-                </Text>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>{bn ? 'আমার মাসিক ভাড়ার রিকোয়েস্টসমূহ' : 'My Monthly Rental Requests'}</Text>
                 {myRentals.map((mr) => (
                   <View key={mr.id} style={styles.reqCard}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type} • {mr.brand_model}</Text>
-                      <Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : mr.status === 'CANCELLED' ? '#e11d48' : '#d97706' }}>{mr.status}</Text>
-                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type} • {mr.brand_model}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : mr.status === 'CANCELLED' ? '#e11d48' : '#d97706' }}>{mr.status}</Text></View>
                     <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{mr.start_date} • {mr.duration_text} • ৳{mr.offered_budget}</Text>
                   </View>
                 ))}
@@ -200,8 +345,11 @@ const styles = StyleSheet.create({
   chip: { flex: 1, backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, alignItems: 'center' },
   lbl: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
   input: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 14 },
-  pinRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 14, borderRadius: 14, marginBottom: 14 },
+  pinRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 14, borderRadius: 14, marginBottom: 14, gap: 10, borderWidth: 1, borderColor: '#e2e8f0' },
   navyBtn: { backgroundColor: '#0F172A', padding: 16, borderRadius: 14, alignItems: 'center', marginBottom: 24 },
   navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 },
-  reqCard: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 8 }
+  reqCard: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 8 },
+  emgBadge: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#e11d48', alignItems: 'center', justifyContent: 'center' },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#f1f5f9' },
+  hospChip: { backgroundColor: '#f8fafc', padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: '#e2e8f0', marginRight: 8, minWidth: 160 }
 });
