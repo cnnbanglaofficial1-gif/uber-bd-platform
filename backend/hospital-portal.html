@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zoddir Hospital & Blood Bank Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0F172A] text-slate-100 min-h-screen font-sans">
+
+  <!-- LOGIN / SIGNUP -->
+  <div id="hAuthBox" class="max-w-md mx-auto mt-10 p-6 bg-slate-900 rounded-3xl border border-slate-800 shadow-2xl space-y-4">
+    <div class="text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-[#0F172A] border border-rose-500 flex items-center justify-center mb-2">
+        <span class="text-2xl">🏥</span>
+      </div>
+      <h1 class="text-xl font-black text-white">Zoddir Hospital & Blood Portal</h1>
+      <p class="text-xs text-slate-400 mt-1">ব্লাড ব্যাংক, লাইভ ICU/NICU ও ডাক্তার অ্যাপয়েন্টমেন্ট পোর্টাল</p>
+    </div>
+    <div class="flex gap-2 bg-slate-800 p-1 rounded-xl text-xs font-bold">
+      <button onclick="setAuthMode(false)" id="btnModeLogin" class="flex-1 py-2 rounded-lg bg-[#00D2B8] text-[#0F172A]">লগইন</button>
+      <button onclick="setAuthMode(true)" id="btnModeReg" class="flex-1 py-2 rounded-lg text-slate-300">নতুন সাইনআপ</button>
+    </div>
+    <div id="regFields" class="hidden space-y-2.5 text-xs">
+      <input id="ha_name" placeholder="হাসপাতাল / ব্লাড ব্যাংকের নাম *" class="w-full p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="ha_addr" placeholder="পূর্ণ ঠিকানা *" class="w-full p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="ha_ephone" placeholder="ইমার্জেন্সি কল নম্বর" class="w-full p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="ha_lat" value="23.8103" placeholder="Lat" class="p-3 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="ha_lng" value="90.4125" placeholder="Lng" class="p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      </div>
+      <button onclick="useGpsForAuth()" class="w-full bg-slate-800 border border-slate-700 py-2 rounded-xl text-[#00D2B8] font-bold">📍 বর্তমান GPS লোকেশন নিন</button>
+    </div>
+    <div class="space-y-2.5 text-xs">
+      <input id="ha_phone" placeholder="মোবাইল নম্বর *" class="w-full p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="ha_pass" type="password" placeholder="পাসওয়ার্ড *" class="w-full p-3 rounded-xl bg-slate-800 border border-slate-700" />
+      <button onclick="submitHospitalAuth()" class="w-full bg-[#00D2B8] text-[#0F172A] font-black py-3.5 rounded-xl text-sm">প্রবেশ করুন</button>
+      <p id="ha_msg" class="text-center text-rose-400 font-bold"></p>
+    </div>
+  </div>
+
+  <!-- PORTAL DASHBOARD -->
+  <div id="hDashBox" class="hidden max-w-5xl mx-auto p-4 space-y-4">
+    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 flex flex-wrap justify-between items-center gap-3">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 id="hd_name" class="text-lg font-black text-white">Hospital</h1>
+          <span id="hd_badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black"></span>
+        </div>
+        <p id="hd_sub" class="text-xs text-slate-400 mt-0.5"></p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="loadHospitalMe()" class="bg-slate-800 px-3 py-2 rounded-xl text-xs font-bold">🔄 রিফ্রেশ</button>
+        <button onclick="hLogout()" class="bg-rose-600/20 text-rose-400 px-3 py-2 rounded-xl text-xs font-bold">লগআউট</button>
+      </div>
+    </div>
+
+    <!-- VERIFICATION / STALE ALERTS -->
+    <div id="unverifiedAlert" class="hidden bg-amber-950/60 border border-amber-500/60 p-3.5 rounded-2xl text-xs text-amber-200">
+      <b>⚠️ Unverified অ্যাকাউন্ট:</b> বর্তমানে আপনি শুধু <b>Blood Bank স্টক</b> আপডেট করতে পারবেন এবং কাস্টমাররাও শুধু রক্তের তথ্য দেখবে। মেইন অ্যাডমিন থেকে <b>Verified</b> চালু করলে Live Beds, ICU/NICU, ডাক্তার এবং অ্যাপয়েন্টমেন্ট ফিচার আনলক হবে।
+    </div>
+    <div id="staleAlert" class="hidden bg-rose-950/60 border border-rose-500/60 p-3 rounded-2xl text-xs text-rose-200 font-bold">
+      ⏰ রিমাইন্ডার: ৬ ঘণ্টার বেশি সময় ধরে রক্তের স্টক আপডেট করা হয়নি! অনুগ্রহ করে স্টক আপডেট করুন।
+    </div>
+
+    <!-- NAV TABS -->
+    <div class="flex overflow-x-auto gap-2 pb-1 text-xs font-extrabold">
+      <button onclick="showHTab('BLOOD')" id="ht_BLOOD" class="hTabBtn px-4 py-2.5 rounded-xl bg-rose-600 text-white whitespace-nowrap">🩸 Blood Bank স্টক</button>
+      <button onclick="showHTab('BEDS')" id="ht_BEDS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🛏️ লাইভ Bed, ICU ও NICU</button>
+      <button onclick="showHTab('DOCTORS')" id="ht_DOCTORS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">👨‍⚕️ ডাক্তার (Online/Offline)</button>
+      <button onclick="showHTab('APPOINTMENTS')" id="ht_APPOINTMENTS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">📋 অ্যাপয়েন্টমেন্ট লিস্ট</button>
+    </div>
+
+    <!-- BLOOD BANK SECTION (ALWAYS AVAILABLE) -->
+    <div id="hsec_BLOOD" class="hSec space-y-4 text-xs">
+      <div class="bg-slate-900 p-4 rounded-2xl border border-rose-500/40 space-y-3">
+        <h2 class="font-extrabold text-rose-400 text-sm">🩸 নতুন/আপডেট Blood Group যোগ করুন (বয়সসহ)</h2>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+          <select id="b_group" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
+            <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+            <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+          </select>
+          <select id="b_comp" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
+            <option value="WHOLE">Whole Blood</option>
+            <option value="PLATELETS">Platelets</option>
+            <option value="PLASMA">Plasma</option>
+          </select>
+          <input id="b_bags" type="number" min="0" value="5" placeholder="ব্যাগ সংখ্যা" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" />
+          <select id="b_age" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700">
+            <option value="0">Fresh (এখনই সংগৃহীত)</option>
+            <option value="6">৬ ঘণ্টা আগে</option>
+            <option value="12">১২ ঘণ্টা আগে</option>
+            <option value="24">১ দিন (২৪ ঘণ্টা) আগে</option>
+            <option value="48">২ দিন আগে</option>
+            <option value="72">৩ দিন আগে</option>
+            <option value="120">৫ দিন আগে</option>
+          </select>
+          <button onclick="saveBloodRow()" class="bg-rose-600 text-white font-black rounded-xl py-2.5">+ স্টক সেভ করুন</button>
+        </div>
+      </div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+        <h3 class="font-extrabold text-[#00D2B8] text-sm mb-3">📊 বর্তমান ব্লাড স্টক (+ / - দিয়ে দ্রুত আপডেট করুন)</h3>
+        <div id="bloodGrid" class="grid md:grid-cols-4 gap-3"></div>
+      </div>
+    </div>
+
+    <!-- VERIFIED ONLY: BEDS, ICU, NICU -->
+    <div id="hsec_BEDS" class="hSec hidden bg-slate-900 p-4 rounded-2xl border border-[#00D2B8]/40 space-y-4 text-xs">
+      <h2 class="font-extrabold text-[#00D2B8] text-sm">🛏️ লাইভ শয্যা (Beds), ICU, NICU ও CCU আপডেট</h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-white">🛏️ General Beds</b><div>খালি: <input id="bd_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="bd_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-rose-400">🏥 ICU Beds</b><div>খালি: <input id="icu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="icu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-[#00D2B8]">👶 NICU Beds</b><div>খালি: <input id="nicu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="nicu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-amber-400">❤️ CCU Beds</b><div>খালি: <input id="ccu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="ccu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+      </div>
+      <div class="grid md:grid-cols-4 gap-2">
+        <input id="hd_addr_in" placeholder="ঠিকানা" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="hd_ephone_in" placeholder="ইমার্জেন্সি ফোন" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        <button onclick="useGpsForBeds()" class="bg-slate-800 border border-[#00D2B8] text-[#00D2B8] font-bold rounded-xl py-2">📍 GPS আপডেট</button>
+        <input id="hd_lat_in" placeholder="Lat" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="hd_lng_in" placeholder="Lng" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+      </div>
+      <button onclick="saveBeds()" class="bg-[#00D2B8] text-[#0F172A] font-black px-6 py-3 rounded-xl">💾 লাইভ শয্যা ও তথ্য সেভ করুন</button>
+    </div>
+
+    <!-- VERIFIED ONLY: DOCTORS -->
+    <div id="hsec_DOCTORS" class="hSec hidden space-y-4 text-xs">
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+        <h2 class="font-extrabold text-[#A3E635] text-sm">👨‍⚕️ নতুন ডাক্তার যোগ করুন (ছবি ও চেম্বার সময়সহ)</h2>
+        <div class="grid md:grid-cols-3 gap-2">
+          <input id="dr_name" placeholder="ডাক্তারের নাম (যেমন: ডা. করিম)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_spec" placeholder="বিভাগ (যেমন: Medicine / Cardiologist)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_qual" placeholder="ডিগ্রি (MBBS, FCPS)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_fee" type="number" value="800" placeholder="ভিজিট ফি (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_sched" placeholder="চেম্বার সময় (বিকেল ৫টা - রাত ৯টা)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <div class="flex items-center gap-2">
+            <input type="file" id="dr_photo_file" accept="image/*" onchange="encodeDocPhoto(this)" class="text-[11px] w-full" />
+            <input type="hidden" id="dr_photo_b64" />
+          </div>
+        </div>
+        <button onclick="addDoctor()" class="bg-[#A3E635] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ ডাক্তার যোগ করুন</button>
+      </div>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+        <h3 class="font-extrabold text-white text-sm mb-3">ডাক্তার তালিকা (হাসপাতালে থাকলে Online / বেরিয়ে গেলে Offline করুন)</h3>
+        <div id="doctorsGrid" class="grid md:grid-cols-2 gap-3"></div>
+      </div>
+    </div>
+
+    <!-- VERIFIED ONLY: APPOINTMENTS -->
+    <div id="hsec_APPOINTMENTS" class="hSec hidden bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
+      <h2 class="font-extrabold text-[#00D2B8] text-sm">📋 রোগীদের অ্যাপয়েন্টমেন্ট তালিকা</h2>
+      <div id="appointmentsList" class="space-y-2"></div>
+    </div>
+  </div>
+  <script>
+  const API = 'https://uber-bd-platform.onrender.com';
+  let hToken = localStorage.getItem('zoddir_hospital_token') || '';
+  let isReg = false, curHospital = null;
+
+  if (hToken) loadHospitalMe();
+
+  function setAuthMode(reg) {
+    isReg = reg;
+    document.getElementById('regFields').classList.toggle('hidden', !reg);
+    document.getElementById('btnModeLogin').className = !reg ? 'flex-1 py-2 rounded-lg bg-[#00D2B8] text-[#0F172A]' : 'flex-1 py-2 rounded-lg text-slate-300';
+    document.getElementById('btnModeReg').className = reg ? 'flex-1 py-2 rounded-lg bg-[#00D2B8] text-[#0F172A]' : 'flex-1 py-2 rounded-lg text-slate-300';
+  }
+
+  function useGpsForAuth() {
+    navigator.geolocation?.getCurrentPosition((pos) => {
+      document.getElementById('ha_lat').value = pos.coords.latitude.toFixed(5);
+      document.getElementById('ha_lng').value = pos.coords.longitude.toFixed(5);
+    }, () => alert('GPS অনুমতি দিন'));
+  }
+
+  function useGpsForBeds() {
+    navigator.geolocation?.getCurrentPosition((pos) => {
+      document.getElementById('hd_lat_in').value = pos.coords.latitude.toFixed(5);
+      document.getElementById('hd_lng_in').value = pos.coords.longitude.toFixed(5);
+    }, () => alert('GPS অনুমতি দিন'));
+  }
+
+  async function submitHospitalAuth() {
+    const phone = document.getElementById('ha_phone').value.trim(), password = document.getElementById('ha_pass').value.trim();
+    if (!phone || !password) return (document.getElementById('ha_msg').innerText = 'মোবাইল ও পাসওয়ার্ড দিন');
+    const body = isReg ? {
+      name: document.getElementById('ha_name').value.trim(), address: document.getElementById('ha_addr').value.trim(),
+      emergency_phone: document.getElementById('ha_ephone').value.trim(), lat: document.getElementById('ha_lat').value,
+      lng: document.getElementById('ha_lng').value, phone, password
+    } : { phone, password };
+    const r = await fetch(`${API}/api/hospital/${isReg ? 'register' : 'login'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) return (document.getElementById('ha_msg').innerText = d.error || 'ব্যর্থ হয়েছে');
+    hToken = d.token; localStorage.setItem('zoddir_hospital_token', hToken);
+    loadHospitalMe();
+  }
+
+  function hLogout() { localStorage.removeItem('zoddir_hospital_token'); location.reload(); }
+
+  function showHTab(k) {
+    document.querySelectorAll('.hSec').forEach(el => el.classList.add('hidden'));
+    document.getElementById(`hsec_${k}`).classList.remove('hidden');
+    document.querySelectorAll('.hTabBtn').forEach(b => {
+      if (!b.classList.contains('hidden')) b.className = 'hTabBtn px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap';
+    });
+    document.getElementById(`ht_${k}`).className = `hTabBtn px-4 py-2.5 rounded-xl ${k === 'BLOOD' ? 'bg-rose-600 text-white' : 'bg-[#00D2B8] text-[#0F172A]'} whitespace-nowrap`;
+  }
+
+  function formatAge(dtStr) {
+    if (!dtStr) return 'Fresh';
+    const hrs = Math.max(0, Math.floor((Date.now() - new Date(dtStr).getTime()) / 3600000));
+    if (hrs < 1) return 'এইমাত্র / Fresh';
+    if (hrs < 24) return `${hrs} ঘণ্টা আগে`;
+    return `${Math.floor(hrs / 24)} দিন (${hrs % 24} ঘ.) আগে`;
+  }
+
+  async function loadHospitalMe() {
+    const r = await fetch(`${API}/api/hospital/me?t=${Date.now()}`, { headers: { Authorization: `Bearer ${hToken}` } });
+    if (r.status === 401 || r.status === 403) return hLogout();
+    const d = await r.json();
+    curHospital = d.hospital;
+    document.getElementById('hAuthBox').classList.add('hidden');
+    document.getElementById('hDashBox').classList.remove('hidden');
+    document.getElementById('hd_name').innerText = curHospital.name;
+    document.getElementById('hd_sub').innerText = `📍 ${curHospital.address || '-'} • 📞 ${curHospital.phone}`;
+
+    const verified = !!curHospital.is_verified;
+    const badge = document.getElementById('hd_badge');
+    badge.innerText = verified ? '✓ VERIFIED HOSPITAL' : 'UNVERIFIED (Blood Only)';
+    badge.className = verified ? 'px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#00D2B8] text-[#0F172A]' : 'px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-900 text-amber-300';
+    document.getElementById('unverifiedAlert').classList.toggle('hidden', verified);
+    ['ht_BEDS', 'ht_DOCTORS', 'ht_APPOINTMENTS'].forEach(id => document.getElementById(id).classList.toggle('hidden', !verified));
+
+    const lastUpd = curHospital.last_stock_update ? new Date(curHospital.last_stock_update).getTime() : 0;
+    document.getElementById('staleAlert').classList.toggle('hidden', lastUpd > 0 && (Date.now() - lastUpd) < 6 * 3600000);
+
+    document.getElementById('bloodGrid').innerHTML = (d.stocks || []).map(s => `
+      <div class="bg-slate-800 p-3.5 rounded-2xl border ${s.bags > 0 ? 'border-rose-500/50' : 'border-slate-700'} space-y-2">
+        <div class="flex justify-between items-center">
+          <span class="text-lg font-black text-rose-400">${s.blood_group}</span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-[10px] font-bold text-[#00D2B8]">${s.component}</span>
+        </div>
+        <div class="text-2xl font-black text-white">${s.bags} <span class="text-xs font-normal text-slate-400">ব্যাগ</span></div>
+        <div class="text-[11px] text-amber-300">🩸 বয়স: ${formatAge(s.collected_at)}</div>
+        <div class="text-[10px] text-slate-400">আপডেট: ${formatAge(s.updated_at)}</div>
+        <div class="flex gap-2 pt-1">
+          <button onclick="adjBlood('${s.blood_group}','${s.component}',-1)" class="flex-1 bg-slate-900 hover:bg-rose-900 py-1.5 rounded-lg font-black text-sm">-</button>
+          <button onclick="adjBlood('${s.blood_group}','${s.component}',1)" class="flex-1 bg-rose-600 py-1.5 rounded-lg font-black text-sm text-white">+</button>
+        </div>
+      </div>
+    `).join('') || '<p class="text-slate-500 col-span-4">এখনো কোনো ব্লাড গ্রুপ যোগ করা হয়নি। উপরে থেকে যোগ করুন।</p>';
+
+    if (verified) {
+      document.getElementById('bd_av').value = curHospital.avail_beds || 0; document.getElementById('bd_tot').value = curHospital.total_beds || 0;
+      document.getElementById('icu_av').value = curHospital.avail_icu || 0; document.getElementById('icu_tot').value = curHospital.total_icu || 0;
+      document.getElementById('nicu_av').value = curHospital.avail_nicu || 0; document.getElementById('nicu_tot').value = curHospital.total_nicu || 0;
+      document.getElementById('ccu_av').value = curHospital.avail_ccu || 0; document.getElementById('ccu_tot').value = curHospital.total_ccu || 0;
+      document.getElementById('hd_addr_in').value = curHospital.address || ''; document.getElementById('hd_ephone_in').value = curHospital.emergency_phone || '';
+      document.getElementById('hd_lat_in').value = curHospital.lat || 23.8103; document.getElementById('hd_lng_in').value = curHospital.lng || 90.4125;
+
+      document.getElementById('doctorsGrid').innerHTML = (d.doctors || []).map(doc => `
+        <div class="bg-slate-800 p-3 rounded-2xl border border-slate-700 flex items-center gap-3">
+          ${doc.photo_url ? `<img src="${doc.photo_url}" class="w-14 h-14 rounded-full object-cover border-2 ${doc.is_online ? 'border-[#A3E635]' : 'border-rose-500'}" />` : `<div class="w-14 h-14 rounded-full bg-slate-900 flex items-center justify-center text-xl">👨‍⚕️</div>`}
+          <div class="flex-1">
+            <div class="font-extrabold text-white text-sm">${doc.name}</div>
+            <div class="text-[#00D2B8] font-bold">${doc.specialty} • ${doc.qualification || ''}</div>
+            <div class="text-slate-300">ফি: ৳${doc.fee} • ${doc.schedule_text || ''}</div>
+            <div class="flex gap-2 mt-2">
+              <button onclick="toggleDocOnline(${doc.id})" class="px-3 py-1 rounded-lg font-extrabold ${doc.is_online ? 'bg-emerald-600 text-white' : 'bg-rose-700 text-white'}">${doc.is_online ? '🟢 Online (চেম্বারে)' : '🔴 Offline (বেরিয়ে গেছেন)'}</button>
+              <button onclick="delDoctor(${doc.id})" class="px-2.5 py-1 rounded-lg bg-slate-900 text-rose-400">🗑️</button>
+            </div>
+          </div>
+        </div>
+      `).join('') || '<p class="text-slate-500">কোনো ডাক্তার যোগ করা হয়নি</p>';
+
+      document.getElementById('appointmentsList').innerHTML = (d.appointments || []).map(ap => `
+        <div class="bg-slate-800 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <div class="font-extrabold text-white">${ap.patient_name} (${ap.patient_phone})</div>
+            <div class="text-[#00D2B8]">ডাক্তার: ${ap.doctor_name || '-'} (${ap.specialty || ''}) • তারিখ: ${ap.appointment_date}</div>
+            ${ap.notes ? `<div class="text-slate-400">নোট: ${ap.notes}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded font-bold bg-slate-900 text-[#A3E635]">${ap.status}</span>
+            <button onclick="setApptStatus(${ap.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">✅ Confirm</button>
+            <button onclick="setApptStatus(${ap.id},'COMPLETED')" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">🏁 Done</button>
+            <button onclick="setApptStatus(${ap.id},'CANCELLED')" class="bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">❌</button>
+          </div>
+        </div>
+      `).join('') || '<p class="text-slate-500">কোনো অ্যাপয়েন্টমেন্ট নেই</p>';
+    }
+  }
+
+  async function saveBloodRow() {
+    await fetch(`${API}/api/hospital/blood`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ blood_group: document.getElementById('b_group').value, component: document.getElementById('b_comp').value, bags: Number(document.getElementById('b_bags').value || 0), age_hours: Number(document.getElementById('b_age').value || 0) }) });
+    loadHospitalMe();
+  }
+  async function adjBlood(blood_group, component, delta) {
+    await fetch(`${API}/api/hospital/blood`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ blood_group, component, delta }) });
+    loadHospitalMe();
+  }
+  async function saveBeds() {
+    await fetch(`${API}/api/hospital/beds`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({
+      avail_beds: document.getElementById('bd_av').value, total_beds: document.getElementById('bd_tot').value,
+      avail_icu: document.getElementById('icu_av').value, total_icu: document.getElementById('icu_tot').value,
+      avail_nicu: document.getElementById('nicu_av').value, total_nicu: document.getElementById('nicu_tot').value,
+      avail_ccu: document.getElementById('ccu_av').value, total_ccu: document.getElementById('ccu_tot').value,
+      address: document.getElementById('hd_addr_in').value, emergency_phone: document.getElementById('hd_ephone_in').value,
+      lat: document.getElementById('hd_lat_in').value, lng: document.getElementById('hd_lng_in').value
+    }) });
+    alert('শয্যা ও তথ্য আপডেট হয়েছে! ✅'); loadHospitalMe();
+  }
+  function encodeDocPhoto(input) {
+    const f = input.files[0]; if (!f) return;
+    const img = new Image(), r = new FileReader();
+    r.onload = () => { img.src = r.result; };
+    img.onload = () => {
+      const c = document.createElement('canvas'), max = 260, sc = Math.min(1, max / Math.max(img.width, img.height));
+      c.width = img.width * sc; c.height = img.height * sc;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      document.getElementById('dr_photo_b64').value = c.toDataURL('image/jpeg', 0.7);
+    };
+    r.readAsDataURL(f);
+  }
+  async function addDoctor() {
+    const name = document.getElementById('dr_name').value.trim(); if (!name) return alert('ডাক্তারের নাম দিন');
+    await fetch(`${API}/api/hospital/doctors`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ name, specialty: document.getElementById('dr_spec').value.trim(), qualification: document.getElementById('dr_qual').value.trim(), fee: document.getElementById('dr_fee').value, schedule_text: document.getElementById('dr_sched').value.trim(), photo_url: document.getElementById('dr_photo_b64').value || null }) });
+    ['dr_name','dr_spec','dr_qual','dr_sched','dr_photo_b64'].forEach(id => document.getElementById(id).value = '');
+    loadHospitalMe();
+  }
+  async function toggleDocOnline(id) { await fetch(`${API}/api/hospital/doctors/${id}/toggle`, { method: 'PUT', headers: { Authorization: `Bearer ${hToken}` } }); loadHospitalMe(); }
+  async function delDoctor(id) { if (!confirm('ডাক্তার মুছে ফেলবেন?')) return; await fetch(`${API}/api/hospital/doctors/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${hToken}` } }); loadHospitalMe(); }
+  async function setApptStatus(id, status) { await fetch(`${API}/api/hospital/appointments/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ status }) }); loadHospitalMe(); }
+  </script>
+</body>
+</html>
