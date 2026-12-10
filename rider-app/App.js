@@ -157,6 +157,7 @@ function RiderMainApp() {
   const [parcelMeta, setParcelMeta] = useState(null);
   const [ambMeta, setAmbMeta] = useState(null); const [truckMeta, setTruckMeta] = useState(null);
   const [isBidding, setIsBidding] = useState(false); const [incomingBids, setIncomingBids] = useState([]);
+  const [fareProposal, setFareProposal] = useState(null);
 
   const [routeCoords, setRouteCoords] = useState([]); const routeCoordsRef = useRef([]);
   const lastLiveRouteRef = useRef({ key: '', lat: 0, lng: 0, time: 0 }); const lastPollHashRef = useRef('');
@@ -331,6 +332,12 @@ function RiderMainApp() {
         showToast('New Driver Bid!', `${data.bid.name} offered ৳${data.bid.bid_amount}`, 'cash', '#A3E635');
       }
     });
+    socket.on('fare_proposed', (data) => {
+      if (data?.ride && activeRideRef.current?.id === data.ride.id) {
+        setFareProposal(data);
+        try { Vibration.vibrate([0, 300, 150, 300]); } catch {}
+      }
+    });
     socket.on('ride_accepted', (r) => { setActiveRide(r); setIncomingBids([]); setStage('ACTIVE'); showToast('Driver Assigned', r.driver_finishing_prev ? `${r.driver_name} is finishing a nearby trip.` : `${r.driver_name} is on the way.`, 'car-sport', '#00D2B8'); });
     socket.on('driver_arrived', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); try { Vibration.vibrate([0, 400, 200, 400]); } catch {} showToast('Driver Arrived', 'Driver waiting at pickup.', 'location', '#A3E635'); });
     socket.on('ride_started', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); showToast('Trip Started', 'Live tracking active.', 'navigate', '#00D2B8'); });
@@ -372,7 +379,7 @@ function RiderMainApp() {
   const resetToHome = () => {
     setActiveRide(null); setCancelStep(0); setStage('MAIN'); clearSearchPlan();
     setDriverLoc(null); setRideType('RIDE'); setRideScope('LOCAL'); setParcelMeta(null);
-    setAmbMeta(null); setTruckMeta(null); setIsBidding(false); setIncomingBids([]);
+    setAmbMeta(null); setTruckMeta(null); setIsBidding(false); setIncomingBids([]); setFareProposal(null);
     setMidTripEditModal(false); setPriceChangeConfirm(null);
     lastLiveRouteRef.current = { key: '', lat: 0, lng: 0, time: 0 }; lastPollHashRef.current = ''; loadHistory();
   };
@@ -396,8 +403,11 @@ function RiderMainApp() {
     if (!webId) return Alert.alert('Google Setup Needed', bn ? 'অ্যাডমিন প্যানেলের Settings থেকে Google Web Client ID যোগ করুন।' : 'Admin needs to add Google Web Client ID in Settings.');
     setLoading(true);
     try {
-      gs.configure({ webClientId: webId }); await gs.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      const resp = await gs.signIn(), idToken = resp?.data?.idToken || resp?.idToken;
+      gs.configure({ webClientId: webId });
+      await gs.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      try { await gs.signOut(); } catch {}
+      const resp = await gs.signIn();
+      const idToken = resp?.data?.idToken || resp?.idToken;
       if (!idToken) throw new Error('Could not get Google ID Token');
       const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'RIDER' });
       if (res.data.needs_completion) { setGIdToken(idToken); setGName(res.data.google_profile?.name || ''); setGPhone(''); setGFinishModal(true); }
@@ -528,6 +538,17 @@ function RiderMainApp() {
     setLoading(false);
   };
 
+  const respondFareProposal = async (accept) => {
+    if (!activeRide) return; setLoading(true);
+    try {
+      const res = await axios.post(`${API}/api/rides/${activeRide.id}/respond-fare`, { accept }, { headers: { Authorization: `Bearer ${token}` } });
+      setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride }));
+      setFareProposal(null);
+      showToast(accept ? 'Fare Accepted' : 'Fare Kept', accept ? `New Fare: BDT ${res.data.ride?.estimated_fare}` : 'Previous fare retained', accept ? 'checkmark-circle' : 'close-circle');
+    } catch { Alert.alert('Error', 'Action failed'); }
+    setLoading(false);
+  };
+
   const retryFindDriver = async () => { if (!activeRide) return; setLoading(true); try { const res = await axios.post(`${API}/api/rides/${activeRide.id}/retry`, {}, { headers: { Authorization: `Bearer ${token}` } }); setActiveRide(res.data.ride); setSearchElapsed(0); } catch {} setLoading(false); };
   const cancelWithReason = async (reason) => { if (!activeRide) return; setLoading(true); try { await axios.post(`${API}/api/rides/${activeRide.id}/cancel`, { reason }, { headers: { Authorization: `Bearer ${token}` } }); resetToHome(); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Cancel failed'); } setLoading(false); };
   const submitReview = async () => { if (revRating > 0 && completedReceipt?.id) { try { await axios.post(`${API}/api/rides/${completedReceipt.id}/review`, { rating: revRating, tags: revTags.join(', '), comment: revComment }, { headers: { Authorization: `Bearer ${token}` } }); } catch {} } setCompletedReceipt(null); resetToHome(); };
@@ -567,7 +588,9 @@ function RiderMainApp() {
   const filteredEstimates = estimates.filter((e) => {
     if (rideType === 'RENTAL') return ['CAR', 'PREMIUM', 'XL'].includes(e.vehicle_type);
     if (rideType === 'PARCEL') return ['BIKE', 'CAR', 'BIKE_IC', 'CAR_IC'].includes(e.vehicle_type);
-    return true;
+    if (rideType === 'AMBULANCE') return e.vehicle_type.startsWith('AMB_');
+    if (rideType === 'TRUCK') return e.vehicle_type.startsWith('TRK_');
+    return !e.vehicle_type.startsWith('AMB_') && !e.vehicle_type.startsWith('TRK_');
   });
   const timerTxt = `${String(Math.floor(tripSec / 60)).padStart(2, '0')}:${String(tripSec % 60).padStart(2, '0')}`;
 
@@ -689,7 +712,7 @@ function RiderMainApp() {
             {(rideType === 'TRUCK' || rideType === 'AMBULANCE') && (
               <View style={styles.bidToggleBar}>
                 <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A', flex: 1 }}>
-                  {isBidding ? (bn ? '🔨 বিডিং মোড চালু (ড্রাইভার ভাড়া অফার করবে)' : '🔨 Driver Bidding Mode ON') : (bn ? '⚡ সরাসরি রাইড-শেয়ারিং রেট (Bidding বন্ধ)' : '⚡ Direct Ride-Sharing Fare')}
+                  {isBidding ? (bn ? 'বিডিং মোড চালু (ড্রাইভার ভাড়া অফার করবে)' : 'Driver Bidding Mode ON') : (bn ? 'সরাসরি রাইড-শেয়ারিং রেট (Bidding বন্ধ)' : 'Direct Ride-Sharing Fare')}
                 </Text>
                 <Switch value={isBidding} onValueChange={setIsBidding} trackColor={{ true: '#00D2B8' }} />
               </View>
@@ -718,7 +741,7 @@ function RiderMainApp() {
             {activeRide.status === 'SEARCHING' && (
               activeRide.is_bidding ? (
                 <View style={{ gap: 8 }}>
-                  <Text style={{ fontSize: 18, fontWeight: '900', textAlign: 'center', color: '#0F172A' }}>🔨 {bn ? 'ড্রাইভারদের ভাড়ার অফার (Bids)' : 'Incoming Driver Bids'}</Text>
+                  <Text style={{ fontSize: 18, fontWeight: '900', textAlign: 'center', color: '#0F172A' }}>{bn ? 'ড্রাইভারদের ভাড়ার অফার (Bids)' : 'Incoming Driver Bids'}</Text>
                   <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center' }}>Est. ৳{displayFare} • {incomingBids.length} {bn ? 'টি অফার এসেছে' : 'offers received'}</Text>
                   <ProgressBar />
                   <ScrollView style={{ maxHeight: 190 }}>
@@ -784,8 +807,32 @@ function RiderMainApp() {
           </View>
         )}
 
+        {/* FARE PROPOSAL MODAL */}
+        <Modal visible={!!fareProposal} transparent animationType="fade">
+          <View style={styles.modalBg}>
+            <View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}>
+              <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                <View style={[styles.toastIconCircle, { backgroundColor: '#F59E0B' }]}><Ionicons name="cash" size={22} color="#0F172A" /></View>
+                <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', marginTop: 8 }}>{bn ? 'ড্রাইভারের নতুন ভাড়ার প্রস্তাব' : 'Driver Proposed New Fare'}</Text>
+                <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center', marginTop: 4 }}>
+                  {bn ? `রুট বা স্টপ পরিবর্তনের কারণে ড্রাইভার নতুন ভাড়া ৳${fareProposal?.proposed_fare} প্রস্তাব করেছেন।` : `Driver proposed BDT ${fareProposal?.proposed_fare} due to route/stop changes.`}
+                </Text>
+                <Text style={{ fontSize: 32, fontWeight: '900', color: '#059669', marginVertical: 8 }}>BDT {fareProposal?.proposed_fare}</Text>
+              </View>
+              <View style={{ gap: 8 }}>
+                <TouchableOpacity style={[styles.navyBtn, { backgroundColor: '#00D2B8' }]} onPress={() => respondFareProposal(true)} disabled={loading}>
+                  <Text style={[styles.navyBtnTxt, { color: '#0F172A' }]}>{bn ? 'ভাড়া গ্রহণ করুন (Accept)' : 'Accept New Fare'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.cancelRedBtn} onPress={() => respondFareProposal(false)} disabled={loading}>
+                  <Text style={{ color: '#e11d48', fontWeight: '800' }}>{bn ? 'আগের ভাড়া বহাল রাখুন' : 'Decline (Keep Old Fare)'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
         <Modal visible={midTripEditModal} transparent animationType="slide"><View style={styles.modalBg}><View style={[styles.cancelCard, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom + 12, 20) }]}><View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}><Text style={{ fontSize: 18, fontWeight: '800' }}>Edit destination / stops</Text><TouchableOpacity onPress={() => setMidTripEditModal(false)}><Ionicons name="close" size={24} /></TouchableOpacity></View><ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="none"><Text style={styles.lbl}>Destination</Text><TextInput style={styles.authInput} value={midDropQuery} onFocus={() => setMidActiveField('MID_DROP')} onChangeText={(tx) => searchPlace(tx, 'MID_DROP')} placeholder="Change destination" />{midStops.map((st, i) => <View key={i} style={{ marginBottom: 8 }}><Text style={styles.lbl}>Stop {i + 1}</Text><View style={{ flexDirection: 'row', gap: 8 }}><TextInput style={[styles.authInput, { flex: 1, marginBottom: 0 }]} value={st.query} onFocus={() => setMidActiveField(`MID_STOP_${i}`)} onChangeText={(tx) => searchPlace(tx, `MID_STOP_${i}`)} placeholder={`Stop ${i + 1}`} /><TouchableOpacity style={styles.removeStopBtn} onPress={() => setMidStops(midStops.filter((_, idx) => idx !== i))}><Ionicons name="trash" size={18} color="#e11d48" /></TouchableOpacity></View></View>)}{midStops.length < 5 && <TouchableOpacity style={styles.addStopBtn} onPress={() => setMidStops([...midStops, { lat: null, lng: null, address: '', query: '' }])}><Ionicons name="add" size={18} color="#00D2B8" /><Text style={{ fontWeight: '800', color: '#00D2B8' }}>Add a stop (+)</Text></TouchableOpacity>}{searchResults.map((item, i) => <TouchableOpacity key={i} style={styles.placeRow} onPress={() => applySelectedLocation({ lat: item.lat, lng: item.lng }, item.name)}><View style={styles.placeIcon}><Ionicons name="location" size={16} color="#0F172A" /></View><View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 14 }}>{item.name}</Text><Text style={{ color: '#64748b', fontSize: 11 }}>{item.subtitle}</Text></View></TouchableOpacity>)}<TouchableOpacity style={[styles.navyBtn, { marginTop: 14 }]} onPress={previewMidTripChanges} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Done (Recalculate Price)</Text>}</TouchableOpacity></ScrollView></View></View></Modal>
-        <Modal visible={!!priceChangeConfirm} transparent animationType="fade"><View style={styles.modalBg}><View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}><Text style={{ fontSize: 22, fontWeight: '900', marginBottom: 8 }}>Your price has changed</Text><Text style={{ fontSize: 14, color: '#475569' }}>New estimated price: <Text style={{ fontWeight: '900', color: '#0F172A' }}>BDT {priceChangeConfirm?.newFare}</Text></Text><View style={{ gap: 8, marginTop: 16 }}><TouchableOpacity style={styles.navyBtn} onPress={confirmMidTripUpdate} disabled={loading}><Text style={styles.navyBtnTxt}>Confirm</Text></TouchableOpacity><TouchableOpacity style={[styles.grayPillBtn, { paddingVertical: 14 }]} onPress={() => setPriceChangeConfirm(null)}><Text style={{ fontWeight: '800' }}>Cancel</Text></TouchableOpacity></View></View></View></Modal>
+        <Modal visible={!!priceChangeConfirm} transparent animationType="fade"><View style={styles.modalBg}><View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}><Text style={{ fontSize: 22, fontWeight: '900', marginBottom: 8 }}>Your price has changed</Text><Text style={{ fontSize: 14, color: '#475569' }}>New estimated price: <Text style={{ fontWeight: '900', color: '#0F172A' }}>BDT {priceChangeConfirm?.newFare}</Text></Text><View style={{ gap: 8, marginTop: 16 }}><TouchableOpacity style={styles.navyBtn} onPress={confirmMidTripUpdate} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Confirm</Text>}</TouchableOpacity><TouchableOpacity style={[styles.grayPillBtn, { paddingVertical: 14 }]} onPress={() => setPriceChangeConfirm(null)}><Text style={{ fontWeight: '800' }}>Cancel</Text></TouchableOpacity></View></View></View></Modal>
         <Modal visible={cancelStep > 0} transparent animationType="slide"><View style={styles.modalBg}><View style={[styles.cancelCard, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>{cancelStep === 1 ? (<><Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.cancelQ}</Text><TouchableOpacity style={styles.cancelRedBtn} onPress={() => setCancelStep(2)}><Text style={{ color: '#e11d48', fontWeight: '800' }}>{t.yesCancel}</Text></TouchableOpacity><TouchableOpacity style={{ padding: 14, alignItems: 'center' }} onPress={() => setCancelStep(0)}><Text style={{ fontWeight: '800' }}>{t.noBtn}</Text></TouchableOpacity></>) : (<><Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 12 }}>{t.whyCancel}</Text>{['Wait time too long', 'Driver asked to cancel', 'Other'].map((r) => <TouchableOpacity key={r} style={styles.reasonRow} onPress={() => cancelWithReason(r)}><Text style={{ fontWeight: '600' }}>{r}</Text></TouchableOpacity>)}<TouchableOpacity style={[styles.navyBtn, { marginTop: 12 }]} onPress={() => setCancelStep(0)}><Text style={styles.navyBtnTxt}>{t.keepRide}</Text></TouchableOpacity></>)}</View></View></Modal>
         <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={(u) => { setUser(u); saveSession(token, u); }} onLogout={clearSession} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={(c) => { setPromoCode(c); if (drop) openChooseRide(pickup, drop, dropAddress); }} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
         <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
@@ -952,7 +999,7 @@ function RiderMainApp() {
         </ScrollView></View></View>
       </Modal>
 
-      <ServicesModal visible={!!serviceModal} mode={serviceModal} onClose={() => setServiceModal(null)} user={user} token={token} API={API} pickup={pickup} pickupAddress={pickupAddress} lang={lang}
+      <ServicesModal visible={!!serviceModal} mode={serviceModal} onClose={() => setServiceModal(null)} user={user} token={token} API={API} pickup={pickup} pickupAddress={pickupAddress} lang={lang} pubSettings={pubSettings}
         onStartRentalBook={(hrs) => { clearSearchPlan(); setRideType('RENTAL'); setRentalHours(hrs); openChooseRide(pickup, { lat: pickup.lat + 0.015, lng: pickup.lng + 0.015 }, `${hrs} Hr Package (${hrs * 15} km)`, 'CAR', 'RENTAL', hrs); }}
         onStartParcelBook={(meta) => { clearSearchPlan(); setRideType('PARCEL'); setParcelMeta(meta); setSelectedVehicle('BIKE'); setStage('PLAN'); }}
         onStartAmbulanceBook={(meta) => {
