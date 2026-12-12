@@ -1,31 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet, Text, View, Modal, TouchableOpacity, TextInput,
-  ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform, Linking
+  ScrollView, Switch, Alert, ActivityIndicator, KeyboardAvoidingView, Platform
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import axios from 'axios';
 import { STRINGS } from './i18n';
 
-const AMB_ADDONS = [
-  { id: 'Extra Oxygen Cylinder', label: 'Extra Oxygen Cylinder', icon: 'gas-cylinder' },
-  { id: 'Stretcher / Wheelchair', label: 'Stretcher / Wheelchair', icon: 'wheelchair' },
-  { id: 'On-board Nurse / Paramedic', label: 'On-board Nurse / Paramedic', icon: 'medical-bag' }
-];
-
 const GOODS_CHIPS = ['House Shifting', 'Furniture', 'Electronics', 'Commercial Goods', 'Sand / Stone (Dump)'];
+const RENT_TRUCK_CATS = [
+  'Mini Pickup 7ft (1T Open)', 'Mini Covered 7ft (1T)', 'Medium Pickup 9-12ft (2T)',
+  'Covered Van 12-16ft (5T)', 'Heavy Covered 16-23ft (10T)', 'Open Truck 14-16ft (5T)',
+  'Heavy Open 18-23ft (15T)', 'Freezer / Refrigerated Van', 'Dump / Drum Truck'
+];
 
 export default function ServicesModal({
   visible, mode, onClose, user, token, API, pickup, pickupAddress, lang, pubSettings = {},
   onStartRentalBook, onStartParcelBook, onStartAmbulanceBook, onStartTruckBook
 }) {
   const insets = useSafeAreaInsets();
-  const t = STRINGS[lang || 'en'];
-  const bn = lang === 'bn';
+  const t = STRINGS[lang || 'en'], bn = lang === 'bn';
   const [loading, setLoading] = useState(false);
   const [hours, setHours] = useState(1);
-  const [leaveMode, setLeaveMode] = useState('NOW');
 
   const [parcelDir, setParcelDir] = useState('SENDING');
   const [recName, setRecName] = useState(''); const [recPhone, setRecPhone] = useState('');
@@ -48,10 +45,32 @@ export default function ServicesModal({
   const [trkTab, setTrkTab] = useState('BOOK');
   const [goodsType, setGoodsType] = useState('House Shifting');
   const [helpersCount, setHelpersCount] = useState(0);
-  const [trkScheduleMode, setTrkScheduleMode] = useState('NOW');
-  const [trkScheduleTime, setTrkScheduleTime] = useState('Tonight 10:30 PM');
+  const [pickupFloor, setPickupFloor] = useState('0');
+  const [dropFloor, setDropFloor] = useState('0');
+  const [elevatorAvail, setElevatorAvail] = useState(true);
   const [trkBidding, setTrkBidding] = useState(false);
-  const [returnTrips, setReturnTrips] = useState([]);
+
+  const [rentTruckType, setRentTruckType] = useState(RENT_TRUCK_CATS[0]);
+  const [rentUnit, setRentUnit] = useState('Days');
+  const [rentQty, setRentQty] = useState('7');
+  const [rentDate, setRentDate] = useState('');
+  const [rentLoc, setRentLoc] = useState(pickupAddress || '');
+  const [rentBudget, setRentBudget] = useState('');
+  const [rentNotes, setRentNotes] = useState('');
+
+  const ambRates = pubSettings.ambulance_addon_rates || {};
+  const AMB_ADDONS = [
+    { id: 'Extra Wheelchair', label: 'Extra Wheelchair', icon: 'wheelchair', loc: ambRates.wheelchair?.local ?? 300, ic: ambRates.wheelchair?.intercity ?? 500 },
+    { id: 'Oxygen Cylinder', label: 'Oxygen Cylinder', icon: 'gas-cylinder', loc: ambRates.oxygen?.local ?? 600, ic: ambRates.oxygen?.intercity ?? 1200 },
+    { id: 'Onboard Paramedic/Nurse', label: 'Onboard Paramedic / Nurse', icon: 'medical-bag', loc: ambRates.nurse?.local ?? 1200, ic: ambRates.nurse?.intercity ?? 2200 },
+    { id: 'Onboard Doctor', label: 'Onboard Doctor (Critical Care)', icon: 'doctor', loc: ambRates.doctor?.local ?? 3000, ic: ambRates.doctor?.intercity ?? 5000 }
+  ];
+
+  const laborRates = pubSettings.truck_labor_rates || {};
+  const baseLaborRate = Number(laborRates.base_per_labor ?? 700);
+  const stairRate = Number(laborRates.stair_surcharge_per_floor_per_labor ?? 100);
+  const totalFloors = elevatorAvail ? 0 : (Math.max(0, Number(pickupFloor || 0)) + Math.max(0, Number(dropFloor || 0)));
+  const liveLaborTotal = helpersCount > 0 ? (helpersCount * baseLaborRate) + (helpersCount * totalFloors * stairRate) : 0;
 
   const loadMyRentals = () => {
     if (!token) return;
@@ -59,23 +78,20 @@ export default function ServicesModal({
   };
   const loadPartnerHospitals = () => {
     axios.get(`${API}/api/public/blood-hospitals`, { params: { lat: pickup?.lat || 23.8103, lng: pickup?.lng || 90.4125, radius_km: 50 } })
-      .then((r) => setPartnerHospitals((r.data.hospitals || []).filter((h) => h.is_verified).slice(0, 8))).catch(() => {});
-  };
-  const loadReturnTrips = () => {
-    axios.get(`${API}/api/truck/return-trips`).then((r) => setReturnTrips(r.data.return_trips || [])).catch(() => {});
+      .then((r) => setPartnerHospitals((r.data.hospitals || []).filter((h) => h.is_verified && (h.org_type || 'HOSPITAL') === 'HOSPITAL').slice(0, 8))).catch(() => {});
   };
 
   useEffect(() => {
     if (!visible) return;
     if (user) { if (!mPhone) setMPhone(user.phone || ''); if (!mEmail) setMEmail(user.email || ''); }
     if (!mLoc && pickupAddress) setMLoc(pickupAddress);
-    if (mode === 'MONTHLY') loadMyRentals();
+    if (!rentLoc && pickupAddress) setRentLoc(pickupAddress);
+    if (mode === 'MONTHLY' || mode === 'TRUCK') loadMyRentals();
     if (mode === 'AMBULANCE') loadPartnerHospitals();
-    if (mode === 'TRUCK') loadReturnTrips();
   }, [visible, mode, user?.id]);
 
   const submitMonthly = async () => {
-    if (!mBrand || !mDate || !mBudget || !mPhone) return Alert.alert('Required', bn ? 'গাড়ির ব্র্যান্ড, তারিখ, প্রস্তাবিত ভাড়া এবং মোবাইল দিন' : 'Fill details & phone');
+    if (!mBrand || !mDate || !mBudget || !mPhone) return Alert.alert('Required', bn ? 'গাড়ির ব্র্যান্ড, তারিখ, ভাড়া ও মোবাইল দিন' : 'Fill details & phone');
     setLoading(true);
     try {
       await axios.post(`${API}/api/monthly-rentals`, {
@@ -83,31 +99,22 @@ export default function ServicesModal({
         duration_text: mDur, fuel_option: mFuel, offered_budget: Number(mBudget), phone: mPhone, email: mEmail, location: mLoc, notes: mNotes
       }, { headers: { Authorization: `Bearer ${token}` } });
       setMBrand(''); setMBudget(''); setMNotes(''); loadMyRentals();
-      Alert.alert('Submitted', bn ? 'মাসিক ভাড়ার রিকোয়েস্ট জমা হয়েছে!' : 'Request submitted!');
+      Alert.alert('Submitted', bn ? 'রিকোয়েস্ট জমা হয়েছে!' : 'Request submitted!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
 
-  const callSupportForReturnTrip = (rt) => {
-    const carePhone = pubSettings.support_phone || '01700000000';
-    Alert.alert(
-      bn ? 'Zoddir হেল্পলাইনে কল' : 'Call Zoddir Helpline',
-      bn ? `Return Trip #${rt.id} (${rt.from_address} → ${rt.to_address}) এর নিরাপত্তা ও বুকিং সহায়তার জন্য Zoddir কাস্টমার কেয়ারে কল করতে চান?`
-         : `Call Zoddir Helpline (${carePhone}) to book Return Trip #${rt.id} with verified discount & support?`,
-      [
-        { text: bn ? 'বাতিল' : 'Cancel', style: 'cancel' },
-        { text: bn ? 'কল করুন' : 'Call Now', onPress: () => Linking.openURL(`tel:${carePhone}`) }
-      ]
-    );
-  };
-
-  const bookReturnTripOfficial = async (rt) => {
+  const submitTruckRent = async () => {
+    if (!rentQty || !rentDate.trim() || !rentLoc.trim()) return Alert.alert('Required', bn ? 'মেয়াদ, তারিখ এবং লোকেশন দিন' : 'Enter duration, start date & location');
     setLoading(true);
     try {
-      const res = await axios.post(`${API}/api/truck/return-trips/${rt.id}/book`, {}, { headers: { Authorization: `Bearer ${token}` } });
-      loadReturnTrips();
-      Alert.alert(bn ? 'বুকিং সম্পন্ন' : 'Trip Booked!', bn ? `আপনার Return Trip সফলভাবে বুক হয়েছে। চালকের নাম: ${rt.driver_name} (ভাড়া: ৳${rt.discount_fare})` : `Booked! Driver: ${rt.driver_name} (Fare: ৳${rt.discount_fare})`);
-    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Could not book trip'); }
+      await axios.post(`${API}/api/truck/rent-request`, {
+        vehicle_type: rentTruckType, duration_text: `${rentQty} ${rentUnit}`, start_date: rentDate.trim(),
+        location: rentLoc.trim(), budget: Number(rentBudget || 0), notes: rentNotes.trim()
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      setRentBudget(''); setRentNotes(''); loadMyRentals();
+      Alert.alert(bn ? 'রিকোয়েস্ট জমা হয়েছে' : 'Truck Rent Submitted', bn ? 'আমাদের কাস্টমার কেয়ার টিম শীঘ্রই আপনার সাথে যোগাযোগ করবে!' : 'Our customer care team will contact you shortly!');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
 
@@ -127,14 +134,17 @@ export default function ServicesModal({
               </View>
             </View>
 
-            <Text style={[styles.lbl, { marginTop: 18 }]}>{bn ? 'মেডিকেল সুবিধা নির্বাচন করুন (ঐচ্ছিক)' : 'Medical Add-ons (Optional)'}</Text>
+            <Text style={[styles.lbl, { marginTop: 18 }]}>{bn ? 'মেডিকেল Add-ons (একাধিক সিলেক্ট করা যাবে)' : 'Medical Add-ons (Multi-Select)'}</Text>
             {AMB_ADDONS.map((ad) => {
               const sel = ambAddons.includes(ad.id);
               return (
                 <TouchableOpacity key={ad.id} style={styles.checkRow} onPress={() => setAmbAddons(sel ? ambAddons.filter((x) => x !== ad.id) : [...ambAddons, ad.id])}>
-                  <MaterialCommunityIcons name={ad.icon} size={20} color={sel ? '#e11d48' : '#64748b'} />
-                  <Text style={{ fontWeight: '700', fontSize: 14, color: '#0F172A', flex: 1 }}>{ad.label}</Text>
-                  <Ionicons name={sel ? 'checkbox' : 'square-outline'} size={22} color={sel ? '#e11d48' : '#94a3b8'} />
+                  <MaterialCommunityIcons name={ad.icon} size={22} color={sel ? '#e11d48' : '#64748b'} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '800', fontSize: 14, color: '#0F172A' }}>{ad.label}</Text>
+                    <Text style={{ fontSize: 11, color: '#059669', fontWeight: '700' }}>Local: ৳{ad.loc} • Intercity: ৳{ad.ic}</Text>
+                  </View>
+                  <Ionicons name={sel ? 'checkbox' : 'square-outline'} size={24} color={sel ? '#e11d48' : '#94a3b8'} />
                 </TouchableOpacity>
               );
             })}
@@ -162,17 +172,22 @@ export default function ServicesModal({
             <View style={styles.pinRow}>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: '800', color: '#0F172A' }}>{bn ? 'ড্রাইভার বিডিং চালু করবেন? (ঐচ্ছিক)' : 'Driver Fare Bidding (Optional)'}</Text>
-                <Text style={{ fontSize: 11, color: '#64748b' }}>{bn ? 'বন্ধ রাখলে মিটার/ফিক্সড রেটে সরাসরি অ্যাম্বুলেন্স আসবে।' : 'Keep OFF for instant fixed/meter ride-sharing fare.'}</Text>
+                <Text style={{ fontSize: 11, color: '#64748b' }}>{bn ? 'বন্ধ রাখলে মিটার/ফিক্সড রেটে সরাসরি অ্যাম্বুলেন্স আসবে।' : 'Keep OFF for instant fixed/meter fare.'}</Text>
               </View>
               <Switch value={ambBidding} onValueChange={setAmbBidding} trackColor={{ true: '#e11d48' }} />
             </View>
 
-            <TouchableOpacity style={[styles.navyBtn, { backgroundColor: '#e11d48' }]} onPress={() => { onClose(); onStartAmbulanceBook({ addons: ambAddons, hospital: ambHospital, isBidding: ambBidding }); }}>
+            <TouchableOpacity style={[styles.navyBtn, { backgroundColor: '#e11d48' }]} onPress={() => {
+              if (ambAddons.some((a) => a.includes('Oxygen') || a.includes('Nurse') || a.includes('Doctor'))) {
+                Alert.alert(bn ? 'ভেরিফিকেশন নোটিশ' : 'Medical Verification', bn ? 'অক্সিজেন, নার্স বা ডাক্তার চাহিদা নিশ্চিত করতে আমাদের সাপোর্ট টিম কনফার্মেশন কল দেবে।' : 'Support will verify Oxygen/Nurse/Doctor requirement with you.');
+              }
+              onClose();
+              onStartAmbulanceBook({ addons: ambAddons, hospital: ambHospital, isBidding: ambBidding });
+            }}>
               <Text style={[styles.navyBtnTxt, { color: '#fff' }]}>{ambHospital ? `${bn ? 'হাসপাতাল গন্তব্য নিশ্চিত করুন' : 'Proceed to'} (${ambHospital.name})` : (bn ? 'পিকআপ ও গন্তব্য দিন →' : 'Select Pickup & Destination →')}</Text>
             </TouchableOpacity>
           </ScrollView>
         )}
-
         {mode === 'TRUCK' && (
           <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
@@ -180,16 +195,16 @@ export default function ServicesModal({
               <View style={[styles.emgBadge, { backgroundColor: '#f59e0b' }]}><MaterialCommunityIcons name="truck-fast" size={28} color="#0F172A" /></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.bigTitle}>{bn ? 'ট্রাক ও মালামাল পরিবহন' : 'Truck & Commercial Cargo'}</Text>
-                <Text style={{ fontSize: 12, color: '#64748b' }}>Pickup, Covered Van, Open Truck, Freezer & Dump Truck</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>Pickup, Covered, Open, Freezer & Dump Truck</Text>
               </View>
             </View>
 
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
               <TouchableOpacity onPress={() => setTrkTab('BOOK')} style={[styles.chip, trkTab === 'BOOK' && { backgroundColor: '#0F172A' }]}>
-                <Text style={{ fontWeight: '800', color: trkTab === 'BOOK' ? '#A3E635' : '#0F172A' }}>{bn ? 'নতুন ট্রাক বুক' : 'Book Truck'}</Text>
+                <Text style={{ fontWeight: '800', color: trkTab === 'BOOK' ? '#A3E635' : '#0F172A' }}>{bn ? 'নতুন ট্রিপ বুক' : 'Book Trip'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => { setTrkTab('RETURN'); loadReturnTrips(); }} style={[styles.chip, trkTab === 'RETURN' && { backgroundColor: '#0F172A' }]}>
-                <Text style={{ fontWeight: '800', color: trkTab === 'RETURN' ? '#00D2B8' : '#0F172A' }}>{bn ? `খালি ফেরত গাড়ি (${returnTrips.length})` : `Return Trips (${returnTrips.length})`}</Text>
+              <TouchableOpacity onPress={() => { setTrkTab('RENT'); loadMyRentals(); }} style={[styles.chip, trkTab === 'RENT' && { backgroundColor: '#0F172A' }]}>
+                <Text style={{ fontWeight: '800', color: trkTab === 'RENT' ? '#00D2B8' : '#0F172A' }}>{bn ? 'Truck Rent (দিন/মাস ভাড়া)' : 'Truck Rent (Days/Months)'}</Text>
               </TouchableOpacity>
             </View>
 
@@ -205,24 +220,38 @@ export default function ServicesModal({
                 </ScrollView>
                 <TextInput style={styles.input} value={goodsType} onChangeText={setGoodsType} placeholder="e.g. House Shifting / Cement" />
 
-                <Text style={styles.lbl}>{bn ? 'কতজন লেবার / হেল্পার লাগবে?' : 'Need Labor / Helpers?'}</Text>
+                <Text style={styles.lbl}>{bn ? 'কতজন লেবার / হেল্পার লাগবে?' : 'Labor / Helpers'} (৳{baseLaborRate}/জন)</Text>
                 <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
-                  {[{ v: 0, l: 'None' }, { v: 1, l: '1' }, { v: 2, l: '2' }, { v: 3, l: '3' }, { v: 4, l: '4+' }].map((n) => (
+                  {[{ v: 0, l: 'None' }, { v: 1, l: '1' }, { v: 2, l: '2' }, { v: 3, l: '3' }, { v: 4, l: '4' }].map((n) => (
                     <TouchableOpacity key={n.v} onPress={() => setHelpersCount(n.v)} style={[styles.chipHelper, helpersCount === n.v && { backgroundColor: '#0F172A' }]}>
                       <Text style={{ fontWeight: '900', fontSize: 13, color: helpersCount === n.v ? '#00D2B8' : '#0F172A' }}>{n.l}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
 
-                <Text style={styles.lbl}>{bn ? 'কখন লাগবে?' : 'When do you need it?'}</Text>
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-                  {[{ k: 'NOW', l: bn ? 'এখনই (Instant)' : 'Instant (Now)' }, { k: 'LATER', l: bn ? 'সিডিউল (তারিখ/সময়)' : 'Scheduled' }].map((m) => (
-                    <TouchableOpacity key={m.k} onPress={() => setTrkScheduleMode(m.k)} style={[styles.chip, trkScheduleMode === m.k && { backgroundColor: '#0F172A' }]}>
-                      <Text style={{ fontWeight: '800', color: trkScheduleMode === m.k ? '#A3E635' : '#0F172A' }}>{m.l}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                {trkScheduleMode === 'LATER' && <TextInput style={styles.input} placeholder="e.g. 12 Dec, 10:30 PM" value={trkScheduleTime} onChangeText={setTrkScheduleTime} />}
+                {helpersCount >= 1 && (
+                  <View style={styles.floorCalcBox}>
+                    <Text style={{ fontWeight: '900', color: '#0F172A', marginBottom: 8 }}>{bn ? 'ফ্লোর ও লিফট ক্যালকুলেটর' : 'Floor & Elevator Calculator'}</Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>Pickup Floor</Text>
+                        <TextInput style={[styles.input, { backgroundColor: '#fff', marginBottom: 6 }]} keyboardType="numeric" value={pickupFloor} onChangeText={setPickupFloor} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>Drop-off Floor</Text>
+                        <TextInput style={[styles.input, { backgroundColor: '#fff', marginBottom: 6 }]} keyboardType="numeric" value={dropFloor} onChangeText={setDropFloor} />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 4 }}>
+                      <Text style={{ fontWeight: '800', fontSize: 13, color: '#0F172A' }}>{bn ? 'লিফট সুবিধা আছে? (Yes / No)' : 'Elevator Available? (Yes / No)'}</Text>
+                      <Switch value={elevatorAvail} onValueChange={setElevatorAvail} trackColor={{ true: '#00D2B8' }} />
+                    </View>
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#059669', marginTop: 4 }}>
+                      {bn ? `মোট লেবার খরচ: ৳${liveLaborTotal}` : `Total Labor Cost: BDT ${liveLaborTotal}`}
+                      {!elevatorAvail && totalFloors > 0 ? ` (৳${stairRate}/floor/labor included)` : ' (Ground/Elevator rate)'}
+                    </Text>
+                  </View>
+                )}
 
                 <View style={styles.pinRow}>
                   <View style={{ flex: 1 }}>
@@ -232,35 +261,58 @@ export default function ServicesModal({
                   <Switch value={trkBidding} onValueChange={setTrkBidding} trackColor={{ true: '#00D2B8' }} />
                 </View>
 
-                <TouchableOpacity style={styles.navyBtn} onPress={() => { onClose(); onStartTruckBook({ goods_type: goodsType, helpers: helpersCount, scheduled_at: trkScheduleMode === 'LATER' ? trkScheduleTime : null, isBidding: trkBidding }); }}>
+                <TouchableOpacity style={styles.navyBtn} onPress={() => {
+                  onClose();
+                  onStartTruckBook({
+                    goods_type: goodsType, helpers: helpersCount,
+                    pickup_floor: Number(pickupFloor || 0), drop_floor: Number(dropFloor || 0),
+                    elevator_available: elevatorAvail, isBidding: trkBidding
+                  });
+                }}>
                   <Text style={styles.navyBtnTxt}>{bn ? 'পিকআপ ও গন্তব্য দিন →' : 'Select Pickup & Destination →'}</Text>
                 </TouchableOpacity>
               </>
             ) : (
               <>
-                {returnTrips.map((rt) => (
-                  <View key={rt.id} style={styles.reqCard}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={{ fontWeight: '900', fontSize: 15, color: '#0F172A', flex: 1 }}>{rt.from_address} → {rt.to_address}</Text>
-                      <Text style={{ fontWeight: '900', fontSize: 17, color: '#059669' }}>৳{rt.discount_fare}</Text>
-                    </View>
-                    <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700', marginTop: 2 }}>{rt.vehicle_type} • {rt.driver_name} (★ {rt.rating || '5.0'})</Text>
-                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>⏰ {rt.departure_time} {rt.note ? `• ${rt.note}` : ''}</Text>
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                      <TouchableOpacity style={[styles.chip, { backgroundColor: '#A3E635', paddingVertical: 10 }]} onPress={() => callSupportForReturnTrip(rt)}>
-                        <Text style={{ fontWeight: '900', color: '#0F172A' }}>📞 হেল্পলাইনে কল</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={[styles.chip, { backgroundColor: '#0F172A', paddingVertical: 10 }]} onPress={() => bookReturnTripOfficial(rt)} disabled={loading}>
-                        <Text style={{ fontWeight: '900', color: '#00D2B8' }}>{bn ? 'বুক করুন' : 'Book Discount'}</Text>
-                      </TouchableOpacity>
-                    </View>
+                <Text style={styles.lbl}>{bn ? 'কোন ধরনের ট্রাক ভাড়া নিতে চান?' : 'Select Truck Category *'}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                  {RENT_TRUCK_CATS.map((tc) => (
+                    <TouchableOpacity key={tc} onPress={() => setRentTruckType(tc)} style={[styles.chipPill, rentTruckType === tc && { backgroundColor: '#0F172A' }]}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: rentTruckType === tc ? '#A3E635' : '#0F172A' }}>{tc}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.lbl}>{bn ? 'কত দিন বা মাসের জন্য লাগবে?' : 'Duration (Days or Months) *'}</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} keyboardType="numeric" value={rentQty} onChangeText={setRentQty} placeholder="7" />
+                  {['Days', 'Months'].map((u) => (
+                    <TouchableOpacity key={u} onPress={() => setRentUnit(u)} style={[styles.chip, { flex: 0.7 }, rentUnit === u && { backgroundColor: '#0F172A' }]}>
+                      <Text style={{ fontWeight: '800', color: rentUnit === u ? '#00D2B8' : '#0F172A' }}>{u}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.lbl}>{bn ? 'কবে থেকে লাগবে? *' : 'Start Date *'}</Text>
+                <TextInput style={styles.input} placeholder="e.g. 15 Dec 2026" value={rentDate} onChangeText={setRentDate} />
+                <Text style={styles.lbl}>{bn ? 'কোন লোকেশনের জন্য লাগবে? *' : 'Location *'}</Text>
+                <TextInput style={styles.input} placeholder="e.g. Tejgaon, Dhaka" value={rentLoc} onChangeText={setRentLoc} />
+                <Text style={styles.lbl}>{bn ? 'প্রস্তাবিত বাজেট (৳ - ঐচ্ছিক)' : 'Offered Budget (BDT - Optional)'}</Text>
+                <TextInput style={styles.input} keyboardType="numeric" placeholder="e.g. 25000" value={rentBudget} onChangeText={setRentBudget} />
+                <Text style={styles.lbl}>{bn ? 'অতিরিক্ত বিবরণ' : 'Notes (Optional)'}</Text>
+                <TextInput style={styles.input} placeholder="Goods type / shift timing..." value={rentNotes} onChangeText={setRentNotes} />
+                <TouchableOpacity style={styles.navyBtn} onPress={submitTruckRent} disabled={loading}>
+                  {loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'Truck Rent রিকোয়েস্ট পাঠান' : 'Submit Truck Rent Request'}</Text>}
+                </TouchableOpacity>
+                {myRentals.filter((m) => m.purpose === 'Commercial Cargo Rent').map((mr) => (
+                  <View key={mr.id} style={styles.reqCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : '#d97706' }}>{mr.status}</Text></View>
+                    <Text style={{ fontSize: 12, color: '#475569' }}>{mr.start_date} • {mr.duration_text} • {mr.location}</Text>
                   </View>
                 ))}
-                {returnTrips.length === 0 && <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 30 }}>{bn ? 'এই মুহূর্তে কোনো খালি ফেরত ট্রাক নেই' : 'No open return trips right now.'}</Text>}
               </>
             )}
           </ScrollView>
         )}
+
         {mode === 'RENTAL' && (
           <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
@@ -272,15 +324,8 @@ export default function ServicesModal({
               <View style={{ alignItems: 'center' }}><Text style={{ fontSize: 34, fontWeight: '900' }}>{hours} hr</Text><Text style={{ color: '#00D2B8', fontWeight: '700' }}>{hours * 15} km included</Text></View>
               <TouchableOpacity style={styles.circleBtn} onPress={() => setHours(Math.min(12, hours + 1))}><Ionicons name="add" size={24} color="#0F172A" /></TouchableOpacity>
             </View>
-            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'center', marginVertical: 20 }}>
-              {[{ k: 'NOW', l: t.leaveNow }, { k: 'LATER', l: t.leaveLater }].map((m) => (
-                <TouchableOpacity key={m.k} onPress={() => setLeaveMode(m.k)} style={[styles.chipPill, leaveMode === m.k && { backgroundColor: '#0F172A' }]}>
-                  <Text style={{ color: leaveMode === m.k ? '#00D2B8' : '#0F172A', fontWeight: '800' }}>{m.l}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TouchableOpacity style={styles.navyBtn} onPress={() => { onClose(); onStartRentalBook(hours); }}>
-              <Text style={styles.navyBtnTxt}>{t.chooseTripBtn} ({hours} hr • {hours * 15} km)</Text>
+            <TouchableOpacity style={[styles.navyBtn, { marginTop: 20 }]} onPress={() => { onClose(); onStartRentalBook(hours); }}>
+              <Text style={styles.navyBtnTxt}>{bn ? 'পিকআপ ও গন্তব্য লোকেশন সেট করুন →' : `Set Pickup & Destination (${hours} hr) →`}</Text>
             </TouchableOpacity>
           </ScrollView>
         )}
@@ -289,31 +334,15 @@ export default function ServicesModal({
           <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
             <TouchableOpacity onPress={onClose}><Ionicons name="arrow-back" size={26} color="#0F172A" /></TouchableOpacity>
             <Text style={styles.bigTitle}>{t.parcelTitle}</Text>
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-              {[{ k: 'SENDING', l: t.imSending }, { k: 'RECEIVING', l: t.imReceiving }].map((d) => (
-                <TouchableOpacity key={d.k} onPress={() => setParcelDir(d.k)} style={[styles.chip, parcelDir === d.k && { borderColor: '#0F172A', borderWidth: 2 }]}><Text style={{ fontWeight: '800' }}>{d.l}</Text></TouchableOpacity>
-              ))}
-            </View>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>{[{ k: 'SENDING', l: t.imSending }, { k: 'RECEIVING', l: t.imReceiving }].map((d) => <TouchableOpacity key={d.k} onPress={() => setParcelDir(d.k)} style={[styles.chip, parcelDir === d.k && { borderColor: '#0F172A', borderWidth: 2 }]}><Text style={{ fontWeight: '800' }}>{d.l}</Text></TouchableOpacity>)}</View>
             <Text style={styles.lbl}>{t.recName}</Text><TextInput style={styles.input} value={recName} onChangeText={setRecName} />
             <Text style={styles.lbl}>{t.recPhone}</Text><TextInput style={styles.input} keyboardType="phone-pad" value={recPhone} onChangeText={setRecPhone} />
             <Text style={styles.lbl}>{t.building}</Text><TextInput style={styles.input} value={recBuilding} onChangeText={setRecBuilding} />
             <Text style={styles.lbl}>{t.dropOpts}</Text>
-            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
-              {['Meet at curb', 'Leave in lobby', 'Meet at door'].map((o) => (
-                <TouchableOpacity key={o} onPress={() => setDropOpt(o)} style={[styles.chipPill, dropOpt === o && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 11, fontWeight: '700', color: dropOpt === o ? '#00D2B8' : '#0F172A' }}>{o}</Text></TouchableOpacity>
-              ))}
-            </View>
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>{['Meet at curb', 'Leave in lobby', 'Meet at door'].map((o) => <TouchableOpacity key={o} onPress={() => setDropOpt(o)} style={[styles.chipPill, dropOpt === o && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 11, fontWeight: '700', color: dropOpt === o ? '#00D2B8' : '#0F172A' }}>{o}</Text></TouchableOpacity>)}</View>
             <Text style={styles.lbl}>{t.instr}</Text><TextInput style={styles.input} value={parcelInstr} onChangeText={setParcelInstr} />
-            <View style={styles.pinRow}>
-              <View style={{ flex: 1 }}><Text style={{ fontWeight: '800' }}>{t.pinConf}</Text><Text style={{ fontSize: 11, color: '#64748b' }}>{t.pinSub}</Text></View>
-              <Switch value={usePin} onValueChange={setUsePin} trackColor={{ true: '#00D2B8' }} />
-            </View>
-            <TouchableOpacity style={styles.navyBtn} onPress={() => {
-              if (!recName || !recPhone) return Alert.alert('Required', 'Enter recipient name & phone');
-              const pin = usePin ? String(Math.floor(1000 + Math.random() * 9000)) : null;
-              onClose();
-              onStartParcelBook({ direction: parcelDir, recipient_name: recName, recipient_phone: recPhone, building: recBuilding, drop_option: dropOpt, instructions: parcelInstr, pin_code: pin });
-            }}><Text style={styles.navyBtnTxt}>{t.selectDropBtn}</Text></TouchableOpacity>
+            <View style={styles.pinRow}><View style={{ flex: 1 }}><Text style={{ fontWeight: '800' }}>{t.pinConf}</Text><Text style={{ fontSize: 11, color: '#64748b' }}>{t.pinSub}</Text></View><Switch value={usePin} onValueChange={setUsePin} trackColor={{ true: '#00D2B8' }} /></View>
+            <TouchableOpacity style={styles.navyBtn} onPress={() => { if (!recName || !recPhone) return Alert.alert('Required', 'Enter recipient name & phone'); const pin = usePin ? String(Math.floor(1000 + Math.random() * 9000)) : null; onClose(); onStartParcelBook({ direction: parcelDir, recipient_name: recName, recipient_phone: recPhone, building: recBuilding, drop_option: dropOpt, instructions: parcelInstr, pin_code: pin }); }}><Text style={styles.navyBtnTxt}>{t.selectDropBtn}</Text></TouchableOpacity>
           </ScrollView>
         )}
 
@@ -323,47 +352,19 @@ export default function ServicesModal({
             <Text style={styles.bigTitle}>{t.monthlyFormTitle}</Text>
             <Text style={{ color: '#64748b', marginBottom: 14 }}>{t.monthlyFormSub}</Text>
             <Text style={styles.lbl}>{t.vehTypeLbl}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-              {['Sedan Car (Go)', 'Premium Sedan', 'Noah XL (7-Seat)', 'HiAce (12-Seat)'].map((v) => (
-                <TouchableOpacity key={v} onPress={() => setMVeh(v)} style={[styles.chipPill, mVeh === v && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 12, fontWeight: '700', color: mVeh === v ? '#00D2B8' : '#0F172A' }}>{v}</Text></TouchableOpacity>
-              ))}
-            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>{['Sedan Car (Go)', 'Premium Sedan', 'Noah XL (7-Seat)', 'HiAce (12-Seat)'].map((v) => <TouchableOpacity key={v} onPress={() => setMVeh(v)} style={[styles.chipPill, mVeh === v && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 12, fontWeight: '700', color: mVeh === v ? '#00D2B8' : '#0F172A' }}>{v}</Text></TouchableOpacity>)}</View>
             <Text style={styles.lbl}>{t.brandLbl}</Text><TextInput style={styles.input} placeholder="Toyota Premio / Noah" value={mBrand} onChangeText={setMBrand} />
-            <Text style={styles.lbl}>{t.purposeLbl}</Text>
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-              {['Personal', 'Business'].map((p) => (
-                <TouchableOpacity key={p} onPress={() => setMPurpose(p)} style={[styles.chip, mPurpose === p && { backgroundColor: '#0F172A' }]}><Text style={{ fontWeight: '800', color: mPurpose === p ? '#A3E635' : '#0F172A' }}>{p}</Text></TouchableOpacity>
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}><Text style={styles.lbl}>{t.dateLbl}</Text><TextInput style={styles.input} placeholder="10 Dec 2026" value={mDate} onChangeText={setMDate} /></View>
-              <View style={{ flex: 1 }}><Text style={styles.lbl}>{t.timeLbl}</Text><TextInput style={styles.input} value={mTime} onChangeText={setMTime} /></View>
-            </View>
+            <Text style={styles.lbl}>{t.purposeLbl}</Text><View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>{['Personal', 'Business'].map((p) => <TouchableOpacity key={p} onPress={() => setMPurpose(p)} style={[styles.chip, mPurpose === p && { backgroundColor: '#0F172A' }]}><Text style={{ fontWeight: '800', color: mPurpose === p ? '#A3E635' : '#0F172A' }}>{p}</Text></TouchableOpacity>)}</View>
+            <View style={{ flexDirection: 'row', gap: 8 }}><View style={{ flex: 1 }}><Text style={styles.lbl}>{t.dateLbl}</Text><TextInput style={styles.input} placeholder="10 Dec 2026" value={mDate} onChangeText={setMDate} /></View><View style={{ flex: 1 }}><Text style={styles.lbl}>{t.timeLbl}</Text><TextInput style={styles.input} value={mTime} onChangeText={setMTime} /></View></View>
             <Text style={styles.lbl}>{t.durLbl}</Text><TextInput style={styles.input} value={mDur} onChangeText={setMDur} />
-            <Text style={styles.lbl}>{t.fuelLbl}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-              {['Without Fuel', 'With Fuel & All Expense'].map((f) => (
-                <TouchableOpacity key={f} onPress={() => setMFuel(f)} style={[styles.chip, mFuel === f && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 12, fontWeight: '800', color: mFuel === f ? '#00D2B8' : '#0F172A' }}>{f}</Text></TouchableOpacity>
-              ))}
-            </View>
+            <Text style={styles.lbl}>{t.fuelLbl}</Text><View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>{['Without Fuel', 'With Fuel & All Expense'].map((f) => <TouchableOpacity key={f} onPress={() => setMFuel(f)} style={[styles.chip, mFuel === f && { backgroundColor: '#0F172A' }]}><Text style={{ fontSize: 12, fontWeight: '800', color: mFuel === f ? '#00D2B8' : '#0F172A' }}>{f}</Text></TouchableOpacity>)}</View>
             <Text style={styles.lbl}>{t.budgetLbl}</Text><TextInput style={styles.input} keyboardType="numeric" placeholder="45000" value={mBudget} onChangeText={setMBudget} />
             <Text style={styles.lbl}>{t.mobilePh}</Text><TextInput style={styles.input} keyboardType="phone-pad" value={mPhone} onChangeText={setMPhone} />
             <Text style={styles.lbl}>Email</Text><TextInput style={styles.input} keyboardType="email-address" value={mEmail} onChangeText={setMEmail} />
             <Text style={styles.lbl}>{t.locLbl}</Text><TextInput style={styles.input} value={mLoc} onChangeText={setMLoc} />
             <Text style={styles.lbl}>{t.notesLbl}</Text><TextInput style={styles.input} value={mNotes} onChangeText={setMNotes} />
             <TouchableOpacity style={styles.navyBtn} onPress={submitMonthly} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.submitMonthlyBtn}</Text>}</TouchableOpacity>
-
-            {myRentals.length > 0 && (
-              <View style={{ marginBottom: 30 }}>
-                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>{bn ? 'আমার মাসিক ভাড়ার রিকোয়েস্টসমূহ' : 'My Monthly Rental Requests'}</Text>
-                {myRentals.map((mr) => (
-                  <View key={mr.id} style={styles.reqCard}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type} • {mr.brand_model}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : mr.status === 'CANCELLED' ? '#e11d48' : '#d97706' }}>{mr.status}</Text></View>
-                    <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{mr.start_date} • {mr.duration_text} • ৳{mr.offered_budget}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
+            {myRentals.filter((m) => m.purpose !== 'Commercial Cargo Rent').map((mr) => <View key={mr.id} style={styles.reqCard}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800' }}>{mr.vehicle_type} • {mr.brand_model}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : '#d97706' }}>{mr.status}</Text></View><Text style={{ fontSize: 12, color: '#475569' }}>{mr.start_date} • ৳{mr.offered_budget}</Text></View>)}
           </ScrollView>
         )}
       </KeyboardAvoidingView>
@@ -372,15 +373,14 @@ export default function ServicesModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  bigTitle: { fontSize: 22, fontWeight: '900', color: '#0F172A' },
+  container: { flex: 1, backgroundColor: '#fff' }, bigTitle: { fontSize: 22, fontWeight: '900', color: '#0F172A' },
   hourRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', marginVertical: 14 },
   circleBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
   chipPill: { backgroundColor: '#f1f5f9', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
   chip: { flex: 1, backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   chipHelper: { width: 54, height: 46, backgroundColor: '#f1f5f9', borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  lbl: { fontSize: 12, fontWeight: '800', color: '#334155', marginBottom: 6 },
-  input: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 14 },
+  floorCalcBox: { backgroundColor: '#f0fdfa', padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: '#00D2B8', marginBottom: 12 },
+  lbl: { fontSize: 12, fontWeight: '800', color: '#334155', marginBottom: 6 }, input: { backgroundColor: '#f1f5f9', padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 14 },
   pinRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 14, borderRadius: 14, marginBottom: 14, gap: 10, borderWidth: 1, borderColor: '#e2e8f0' },
   navyBtn: { backgroundColor: '#0F172A', padding: 16, borderRadius: 14, alignItems: 'center', marginBottom: 24 },
   navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 },
