@@ -68,8 +68,7 @@ export default function DriverMenus({
   recordOnTrip, setRecordOnTrip, onOpenSafety, onOpenSupport
 }) {
   const insets = useSafeAreaInsets();
-  const t = STRINGS[lang || 'en'];
-  const bn = lang === 'bn';
+  const t = STRINGS[lang || 'en'], bn = lang === 'bn';
   const dp = user?.driverProfile || {};
   const [loading, setLoading] = useState(false);
   const [pubSettings, setPubSettings] = useState({});
@@ -99,18 +98,9 @@ export default function DriverMenus({
   const [earnTab, setEarnTab] = useState('DAILY'); const [earnDetail, setEarnDetail] = useState({ daily: [], trips: [] });
   const [refInfo, setRefInfo] = useState({ config: {}, referred_drivers: [] });
 
-  const [returnTrips, setReturnTrips] = useState([]);
-  const [rtFrom, setRtFrom] = useState(''); const [rtTo, setRtTo] = useState('');
-  const [rtTime, setRtTime] = useState('Today 10:00 PM'); const [rtFare, setRtFare] = useState(''); const [rtNote, setRtNote] = useState('');
-
-  const bg = nightMode ? '#0F172A' : '#fff';
-  const cardBg = nightMode ? '#1E293B' : '#f8fafc';
-  const inpBg = nightMode ? '#1E293B' : '#f1f5f9';
-  const txt = nightMode ? '#F8FAFC' : '#0F172A';
-  const subTxt = nightMode ? '#94A3B8' : '#64748b';
-  const bdr = nightMode ? '#334155' : '#e2e8f0';
-
-  const loadReturnTrips = () => { axios.get(`${API}/api/truck/return-trips`).then((r) => setReturnTrips(r.data.return_trips || [])).catch(() => {}); };
+  const bg = nightMode ? '#0F172A' : '#fff', cardBg = nightMode ? '#1E293B' : '#f8fafc';
+  const inpBg = nightMode ? '#1E293B' : '#f1f5f9', txt = nightMode ? '#F8FAFC' : '#0F172A';
+  const subTxt = nightMode ? '#94A3B8' : '#64748b', bdr = nightMode ? '#334155' : '#e2e8f0';
 
   useEffect(() => {
     if (!screen) return;
@@ -124,7 +114,6 @@ export default function DriverMenus({
     }).catch(() => {});
     if (screen === 'EARNINGS_DETAIL' && token) axios.get(`${API}/api/driver/earnings-detail`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => setEarnDetail(r.data)).catch(() => {});
     if (screen === 'REFER' && token) axios.get(`${API}/api/driver/referral-status`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => setRefInfo(r.data)).catch(() => {});
-    if (screen === 'RETURN_TRIPS') loadReturnTrips();
   }, [screen]);
 
   useEffect(() => {
@@ -192,8 +181,6 @@ export default function DriverMenus({
 
   const submitWithdraw = async () => { if (!wAmount || !wNumber) return Alert.alert('Required', 'Enter amount & number'); setLoading(true); try { await axios.post(`${API}/api/driver/withdraw`, { amount: Number(wAmount), method: wMethod, account_number: wNumber }, { headers: { Authorization: `Bearer ${token}` } }); Alert.alert('Success', 'Withdraw request sent!'); setWAmount(''); onReloadWallet(); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
   const submitDuePay = async () => { if (!dueAmount || !dueTrx) return Alert.alert('Required', 'Enter amount & TrxID'); setLoading(true); try { await axios.post(`${API}/api/driver/pay-due`, { amount: Number(dueAmount), method: dueMethod, trx_id: dueTrx }, { headers: { Authorization: `Bearer ${token}` } }); Alert.alert('Submitted', 'Payment submitted!'); setDueTrx(''); onReloadWallet(); setScreen('WALLET'); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
-  const postReturnTrip = async () => { if (!rtFrom.trim() || !rtTo.trim() || !rtFare) return Alert.alert('Required', 'Enter route and discount fare'); setLoading(true); try { await axios.post(`${API}/api/truck/return-trips`, { from_address: rtFrom.trim(), to_address: rtTo.trim(), departure_time: rtTime.trim(), discount_fare: Number(rtFare), note: rtNote.trim() }, { headers: { Authorization: `Bearer ${token}` } }); setRtFrom(''); setRtTo(''); setRtFare(''); setRtNote(''); loadReturnTrips(); Alert.alert('Posted', 'Return trip posted!'); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
-  const deleteReturnTrip = async (id) => { try { await axios.delete(`${API}/api/truck/return-trips/${id}`, { headers: { Authorization: `Bearer ${token}` } }); loadReturnTrips(); } catch {} };
 
   if (!screen) return null;
   const refCatKey = getDocCategoryKey(dp.vehicle_type);
@@ -209,7 +196,6 @@ export default function DriverMenus({
             {[
               { lbl: bn ? 'প্রোফাইল ও ফোন/ইমেইল পরিবর্তন' : 'Profile, Phone & Email', sub: `${user?.phone || ''} • ${user?.email || 'Add email'}`, icon: 'account-edit', to: 'PROFILE' },
               { lbl: t.vehicles, sub: `${dp.vehicle_model || fullVehLbl} • ${dp.plate_number || ''}`, icon: 'car-cog', to: 'VEHICLES' },
-              ...(String(dp.vehicle_type || '').startsWith('TRK_') ? [{ lbl: bn ? 'Return Trip (খালি ফেরত গাড়ি)' : 'Return Trips (Empty Truck)', sub: bn ? 'ডিসকাউন্টে ফিরতি ট্রিপ পোস্ট করুন' : 'Post discounted return route', icon: 'truck-delivery', to: 'RETURN_TRIPS' }] : []),
               { lbl: t.documents, sub: `${reqDocs.length} required`, icon: 'file-document-check', to: 'DOCUMENTS' },
               { lbl: bn ? 'ওয়ালেট, bKash/Nagad ও বাংলা QR' : 'Wallet, bKash/Nagad & Bangla QR', sub: `Bal: ৳${wallet.balance}`, icon: 'qrcode-scan', to: 'WALLET' },
               { lbl: 'Safety Hub (999 & Audio)', sub: 'Emergency & Recording', icon: 'shield-check', fn: () => { onClose(); onOpenSafety(); } },
@@ -223,33 +209,6 @@ export default function DriverMenus({
               </TouchableOpacity>
             ))}
             <TouchableOpacity style={{ padding: 20 }} onPress={() => { onClose(); onLogout(); }}><Text style={{ color: '#e11d48', fontSize: 17, fontWeight: '800' }}>{t.signOut}</Text></TouchableOpacity>
-          </ScrollView>
-        )}
-
-        {screen === 'RETURN_TRIPS' && (
-          <ScrollView style={{ flex: 1, padding: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
-            <TouchableOpacity onPress={() => setScreen('ACCOUNT')}><Ionicons name="arrow-back" size={24} color={txt} /></TouchableOpacity>
-            <Text style={{ fontSize: 24, fontWeight: '900', marginTop: 10, color: txt }}>{bn ? 'Return Trip পোস্ট করুন' : 'Post Return Trip'}</Text>
-            <Text style={{ fontSize: 12, color: subTxt, marginBottom: 14 }}>{bn ? 'খালি গাড়ি ফেরত যাওয়ার পথে ডিসকাউন্ট ভাড়ায় মালামাল নিন' : 'Post discounted return route'}</Text>
-            <Text style={[styles.lbl, { color: subTxt }]}>{bn ? 'কোন জেলা/এলাকা থেকে?' : 'From Location *'}</Text>
-            <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholderTextColor={subTxt} placeholder="e.g. Chattogram GEC" value={rtFrom} onChangeText={setRtFrom} />
-            <Text style={[styles.lbl, { color: subTxt }]}>{bn ? 'কোন জেলা/এলাকায় ফিরবেন?' : 'To Destination *'}</Text>
-            <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholderTextColor={subTxt} placeholder="e.g. Dhaka Tejgaon" value={rtTo} onChangeText={setRtTo} />
-            <Text style={[styles.lbl, { color: subTxt }]}>{bn ? 'কখন রওনা হবেন?' : 'Departure Time'}</Text>
-            <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholderTextColor={subTxt} value={rtTime} onChangeText={setRtTime} />
-            <Text style={[styles.lbl, { color: subTxt }]}>{bn ? 'ডিসকাউন্ট ভাড়া (৳)' : 'Discounted Fare (BDT) *'}</Text>
-            <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholderTextColor={subTxt} keyboardType="numeric" placeholder="5500" value={rtFare} onChangeText={setRtFare} />
-            <Text style={[styles.lbl, { color: subTxt }]}>{bn ? 'অতিরিক্ত তথ্য (ঐচ্ছিক)' : 'Note (Optional)'}</Text>
-            <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholderTextColor={subTxt} placeholder="Open / Covered, max tons..." value={rtNote} onChangeText={setRtNote} />
-            <TouchableOpacity style={styles.navyBtn} onPress={postReturnTrip} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'Return Trip পোস্ট করুন' : 'Publish Return Trip'}</Text>}</TouchableOpacity>
-            <Text style={{ fontSize: 15, fontWeight: '800', marginBottom: 8, color: txt }}>{bn ? 'সক্রিয় Return Trips' : 'Open Return Trips'}</Text>
-            {returnTrips.map((rt) => (
-              <View key={rt.id} style={[styles.tripHistCard, { backgroundColor: cardBg, borderColor: bdr }]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={{ fontWeight: '900', color: txt, flex: 1 }}>{rt.from_address} → {rt.to_address}</Text><Text style={{ fontWeight: '900', color: '#10b981' }}>৳{rt.discount_fare}</Text></View>
-                <Text style={{ fontSize: 12, color: subTxt, marginTop: 2 }}>{getFullVehicleName(rt.vehicle_type)} • {rt.departure_time}</Text>
-                {rt.driver_id === user?.id && <TouchableOpacity onPress={() => deleteReturnTrip(rt.id)} style={{ marginTop: 6, alignSelf: 'flex-end' }}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 12 }}>Delete</Text></TouchableOpacity>}
-              </View>
-            ))}
           </ScrollView>
         )}
 
@@ -292,8 +251,7 @@ export default function DriverMenus({
             <Text style={{ fontSize: 22, fontWeight: '800', marginTop: 14, color: txt }}>{fullVehLbl}</Text>
             <Text style={{ fontSize: 13, color: subTxt, marginTop: 4, marginBottom: 16 }}>Required documents (Pending until Admin approves):</Text>
             {reqDocs.map((docName) => {
-              const hasImg = !!docsMap[docName];
-              const stObj = dp.docs_status_json?.[docName] || {};
+              const hasImg = !!docsMap[docName], stObj = dp.docs_status_json?.[docName] || {};
               const st = !hasImg ? 'MISSING' : (stObj.status || (dp.is_approved ? 'APPROVED' : 'PENDING'));
               const stColor = st === 'APPROVED' ? '#10b981' : st === 'REJECTED' ? '#e11d48' : st === 'PENDING' ? '#f59e0b' : '#00D2B8';
               const stLabel = st === 'APPROVED' ? 'Approved' : st === 'REJECTED' ? `Rejected: ${stObj.reason || 'Not valid'} (Tap to Re-upload)` : st === 'PENDING' ? 'Pending Admin Approval' : 'Tap to Upload';
@@ -377,9 +335,7 @@ export default function DriverMenus({
               <Text style={[styles.lbl, { color: subTxt }]}>Full Name</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} value={pName} onChangeText={setPName} />
               <Text style={[styles.lbl, { color: subTxt }]}>Mobile Number</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="phone-pad" value={pPhone} onChangeText={setPPhone} />
               <Text style={[styles.lbl, { color: subTxt }]}>Email Address</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="email-address" autoCapitalize="none" value={pEmail} onChangeText={setPEmail} />
-              <TouchableOpacity style={[styles.grayBtn, { backgroundColor: cardBg, borderWidth: 1, borderColor: '#00D2B8', marginTop: 0, marginBottom: 12 }]} onPress={relinkGoogle} disabled={loading}>
-                <Text style={{ fontWeight: '900', color: '#00D2B8' }}>🔗 {bn ? 'Google অ্যাকাউন্ট লিংক / পরিবর্তন করুন' : 'Link / Switch Google Account'}</Text>
-              </TouchableOpacity>
+              <TouchableOpacity style={[styles.grayBtn, { backgroundColor: cardBg, borderWidth: 1, borderColor: '#00D2B8', marginTop: 0, marginBottom: 12 }]} onPress={relinkGoogle} disabled={loading}><Text style={{ fontWeight: '900', color: '#00D2B8' }}>🔗 {bn ? 'Google অ্যাকাউন্ট লিংক / পরিবর্তন করুন' : 'Link / Switch Google Account'}</Text></TouchableOpacity>
               <Text style={[styles.lbl, { color: subTxt }]}>Personal bKash</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="phone-pad" value={pBkash} onChangeText={setPBkash} />
               <Text style={[styles.lbl, { color: subTxt }]}>Personal Nagad</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="phone-pad" value={pNagad} onChangeText={setPNagad} />
               <TouchableOpacity style={styles.navyBtn} onPress={() => saveAll()} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>Save Profile Changes</Text>}</TouchableOpacity>
@@ -420,8 +376,7 @@ const styles = StyleSheet.create({
   menuTxt: { fontSize: 16, fontWeight: '700' }, menuSub: { fontSize: 12 },
   addVehBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#00D2B8', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
   vehCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16, borderWidth: 1.5, borderColor: '#00D2B8' },
-  chip: { flex: 1, padding: 12, borderRadius: 10, alignItems: 'center' },
-  miniPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, marginRight: 8 },
+  chip: { flex: 1, padding: 12, borderRadius: 10, alignItems: 'center' }, miniPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, marginRight: 8 },
   lbl: { fontSize: 13, fontWeight: '700', marginBottom: 4 }, input: { padding: 13, borderRadius: 12, marginBottom: 12, fontSize: 15 },
   navyBtn: { backgroundColor: '#0F172A', padding: 15, borderRadius: 14, alignItems: 'center', marginTop: 8, marginBottom: 16, borderWidth: 1, borderColor: '#00D2B8' },
   navyBtnTxt: { color: '#00D2B8', fontWeight: '800', fontSize: 15 }, grayBtn: { padding: 15, borderRadius: 12, alignItems: 'center', marginTop: 12 },

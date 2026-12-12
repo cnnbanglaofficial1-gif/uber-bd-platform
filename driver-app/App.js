@@ -182,7 +182,7 @@ function DriverMainApp() {
   const [gExistingVehicles, setGExistingVehicles] = useState([]); const [loading, setLoading] = useState(false);
 
   const [gFinishModal, setGFinishModal] = useState(false); const [gIdToken, setGIdToken] = useState('');
-  const [gName, setGName] = useState(''); const [gPhone, setGPhone] = useState(''); const [gVehicle, setGVehicle] = useState('BIKE');
+  const [gName, setGName] = useState(''); const [gEmail, setGEmail] = useState(''); const [gPhone, setGPhone] = useState(''); const [gVehicle, setGVehicle] = useState('BIKE');
   const [gPlate, setGPlate] = useState(''); const [gVehDropOpen, setGVehDropOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const showToast = (title, msg, iconName = 'checkmark-circle') => { setToast({ title, msg, iconName }); setTimeout(() => setToast(null), 4000); };
@@ -403,7 +403,6 @@ function DriverMainApp() {
     });
     socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
     socket.on('bid_accepted', (ride) => { stopRingtone(); FloatingBubble?.hideRideOffer?.(); setActiveRide(ride); setAvailableRides([]); setSkippedIds([]); showToast('Bid Accepted!', 'Rider chose your bid!', 'checkmark-circle'); });
-    socket.on('return_trip_booked', () => showToast('Return Trip Booked!', 'A rider booked your empty return truck!', 'checkmark-circle'));
     socket.on('fare_proposal_responded', (d) => {
       if (d?.ride) setActiveRide((prev) => ({ ...(prev || {}), ...d.ride }));
       showToast(d?.accepted ? 'Fare Approved!' : 'Fare Declined', d?.accepted ? `Rider accepted new fare ৳${d.ride?.estimated_fare}` : 'Rider kept original fare', d?.accepted ? 'checkmark-circle' : 'close-circle');
@@ -450,10 +449,7 @@ function DriverMainApp() {
         if (allowOffers) {
           const curLoc = driverLocRef.current, av = await axios.get(`${API}/api/rides/available?lat=${curLoc.lat}&lng=${curLoc.lng}`, { headers: { Authorization: `Bearer ${token}` } });
           const fetched = av.data.rides || []; setAvailableRides((prev) => (JSON.stringify(prev.map(x => x.id)) === JSON.stringify(fetched.map(x => x.id)) ? prev : fetched));
-          if (fetched.length) {
-            triggerRidePopup(fetched[0]);
-            if (appStateRef.current !== 'active') showOverlayOfferNow(fetched[0]);
-          }
+          if (fetched.length) { triggerRidePopup(fetched[0]); if (appStateRef.current !== 'active') showOverlayOfferNow(fetched[0]); }
         } else setAvailableRides((prev) => (prev.length ? [] : prev));
       } catch {}
     };
@@ -478,9 +474,12 @@ function DriverMainApp() {
     setLoading(false);
   };
 
-  const handleGoogleAuth = async (chosenVehicle = null) => {
+  const handleGoogleAuth = async (chosenVehicle = null, isRegMode = false) => {
     const gs = getGoogleSignin();
-    if (!gs) return Alert.alert('APK Required', bn ? 'Google Sign-In শুধু EAS Build করা আসল APK-তে কাজ করে।' : 'Google Sign-In works in the built APK (not Expo Go).');
+    if (!gs) {
+      if (isRegMode) { setIsRegister(true); return; }
+      return Alert.alert('APK Required', bn ? 'Google Sign-In শুধু EAS Build করা আসল APK-তে কাজ করে।' : 'Google Sign-In works in the built APK (not Expo Go).');
+    }
     const webId = pubSettings.google_web_client_id;
     if (!webId) return Alert.alert('Google Setup Needed', bn ? 'অ্যাডমিন প্যানেলের Settings থেকে Google Web Client ID যোগ করুন।' : 'Admin needs to add Google Web Client ID in Settings.');
     setLoading(true);
@@ -492,14 +491,15 @@ function DriverMainApp() {
         const resp = await gs.signIn(); idToken = resp?.data?.idToken || resp?.idToken;
         if (!idToken) throw new Error('Could not get Google ID Token'); setGIdToken(idToken);
       }
-      const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'DRIVER', vehicle_type: chosenVehicle || undefined, mode: (!chosenVehicle && isRegister) ? 'REGISTER' : 'LOGIN' });
+      const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'DRIVER', vehicle_type: chosenVehicle || undefined, mode: (isRegMode || (!chosenVehicle && isRegister)) ? 'REGISTER' : 'LOGIN' });
       if (res.data.choose_vehicle) { setGMultiVehicles(res.data.vehicles); setLoading(false); return; }
       setGMultiVehicles([]);
       if (res.data.needs_completion) {
         const exList = res.data.existing_vehicles || [];
         setGExistingVehicles(exList);
         const firstFree = VEHICLE_CHOICES.find((v) => !exList.includes(v.key))?.key || 'BIKE';
-        setGVehicle(firstFree); setGName(res.data.google_profile?.name || ''); setGPhone(''); setGPlate(''); setGFinishModal(true);
+        setGVehicle(firstFree); setGName(res.data.google_profile?.name || ''); setGEmail(res.data.google_profile?.email || '');
+        setGPhone(''); setGPlate(''); setGFinishModal(true);
       } else {
         setToken(res.data.token); setUser(res.data.user); setIsOnline(!!res.data.user?.driverProfile?.is_online);
         await saveSession(res.data.token, res.data.user);
@@ -510,6 +510,7 @@ function DriverMainApp() {
 
   const submitGoogleFinish = async () => {
     if (!gName.trim() || !gPhone.trim()) return Alert.alert('Required', bn ? 'আপনার নাম ও মোবাইল নম্বর দিন' : 'Enter your full name and mobile number');
+    if (gExistingVehicles.includes(gVehicle)) return Alert.alert('Already Registered', bn ? 'এই ইমেইলে এই ক্যাটাগরি আগেই খোলা আছে। অন্য ক্যাটাগরি সিলেক্ট করুন।' : 'Category already registered under this Google email.');
     setLoading(true);
     try {
       const formattedPhone = gPhone.startsWith('+') ? gPhone.trim() : `${country.code}${gPhone.trim().replace(/^0+/, '')}`;
@@ -631,64 +632,44 @@ function DriverMainApp() {
           <TextInput style={[styles.input, { marginTop: 12 }]} placeholder={t.passPh} secureTextEntry value={password} onChangeText={setPassword} />
           {!isRegister && <TouchableOpacity onPress={() => setForgotOpen(true)} style={{ alignSelf: 'flex-end', marginBottom: 8 }}><Text style={{ color: '#00D2B8', fontWeight: '700', fontSize: 13 }}>{t.forgotPass}</Text></TouchableOpacity>}
           {multiVehicles.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
-              <Text style={{ fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>{bn ? 'কোন গাড়ির ID-তে লগইন করবেন বেছে নিন:' : 'Select Vehicle ID:'}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {multiVehicles.map((mv) => (
-                  <TouchableOpacity key={mv} style={styles.vGridChip} onPress={() => handleAuth(mv)}>
-                    <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 12, textAlign: 'center' }} numberOfLines={2}>{getFullVehicleName(mv)}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+            <View style={{ marginBottom: 12 }}><Text style={{ fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>{bn ? 'কোন গাড়ির ID-তে লগইন করবেন বেছে নিন:' : 'Select Vehicle ID:'}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{multiVehicles.map((mv) => <TouchableOpacity key={mv} style={styles.vGridChip} onPress={() => handleAuth(mv)}><Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 12, textAlign: 'center' }} numberOfLines={2}>{getFullVehicleName(mv)}</Text></TouchableOpacity>)}</View></View>
           )}
           {gMultiVehicles.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
-              <Text style={{ fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>{bn ? 'Google অ্যাকাউন্টের গাড়ির ID বেছে নিন:' : 'Select Vehicle ID:'}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {gMultiVehicles.map((mv) => (
-                  <TouchableOpacity key={mv} style={[styles.vGridChip, { backgroundColor: '#A3E635' }]} onPress={() => handleGoogleAuth(mv)}>
-                    <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 12, textAlign: 'center' }} numberOfLines={2}>{getFullVehicleName(mv)}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+            <View style={{ marginBottom: 12 }}><Text style={{ fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>{bn ? 'Google অ্যাকাউন্টের গাড়ির ID বেছে নিন:' : 'Select Vehicle ID:'}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{gMultiVehicles.map((mv) => <TouchableOpacity key={mv} style={[styles.vGridChip, { backgroundColor: '#A3E635' }]} onPress={() => handleGoogleAuth(mv)}><Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 12, textAlign: 'center' }} numberOfLines={2}>{getFullVehicleName(mv)}</Text></TouchableOpacity>)}</View></View>
           )}
           <TouchableOpacity style={styles.navyBtn} onPress={() => handleAuth()} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{isRegister ? t.regBtn : t.loginBtn}</Text>}</TouchableOpacity>
           <View style={styles.orRow}><View style={styles.orLine} /><Text style={{ color: '#94a3b8', fontSize: 12, fontWeight: '700' }}>or</Text><View style={styles.orLine} /></View>
-          <TouchableOpacity style={styles.googleBtn} onPress={() => handleGoogleAuth()} disabled={loading}><View style={styles.googleG}><Text style={{ fontWeight: '900', fontSize: 15, color: '#EA4335' }}>G</Text></View><Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{isRegister ? (bn ? 'Google দিয়ে রেজিস্ট্রেশন করুন' : 'Sign Up with Google') : (bn ? 'Google দিয়ে চালিয়ে যান' : 'Continue with Google')}</Text></TouchableOpacity>
-          <TouchableOpacity onPress={() => { setIsRegister(!isRegister); setMultiVehicles([]); setGMultiVehicles([]); }} style={{ marginTop: 16, alignItems: 'center', marginBottom: 30 }}><Text style={{ color: '#00D2B8', fontWeight: '800' }}>{isRegister ? t.haveAcc : t.newAcc}</Text></TouchableOpacity>
+          <TouchableOpacity style={styles.googleBtn} onPress={() => handleGoogleAuth(null, false)} disabled={loading}><View style={styles.googleG}><Text style={{ fontWeight: '900', fontSize: 15, color: '#EA4335' }}>G</Text></View><Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A' }}>{bn ? 'Google দিয়ে চালিয়ে যান' : 'Continue with Google'}</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { if (isRegister) setIsRegister(false); else handleGoogleAuth(null, true); }} style={{ marginTop: 16, alignItems: 'center', marginBottom: 30 }}><Text style={{ color: '#00D2B8', fontWeight: '800' }}>{isRegister ? t.haveAcc : t.newAcc}</Text></TouchableOpacity>
         </ScrollView>
 
         <Modal visible={vehDropOpen || gVehDropOpen} transparent animationType="fade">
-          <View style={styles.modalBg}>
-            <View style={[styles.receiptCard, { maxHeight: '80%' }]}>
-              <Text style={{ fontSize: 18, fontWeight: '900', color: '#0F172A', marginBottom: 10 }}>{bn ? 'গাড়ি / অ্যাম্বুলেন্স / ট্রাক ক্যাটাগরি' : 'Select Category'}</Text>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {['Ride-Sharing', 'Emergency Ambulance', 'Truck & Cargo'].map((grp) => (
-                  <View key={grp} style={{ marginBottom: 10 }}>
-                    <Text style={{ fontSize: 11, fontWeight: '900', color: '#00D2B8', backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, marginBottom: 4 }}>{grp}</Text>
-                    {VEHICLE_CHOICES.filter((vc) => vc.group === grp).map((vc) => {
-                      const curV = gVehDropOpen ? gVehicle : regVehicle;
-                      const alreadyOwned = gVehDropOpen && gExistingVehicles.includes(vc.key);
-                      return (
-                        <TouchableOpacity key={vc.key} disabled={alreadyOwned} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 1, borderColor: '#f1f5f9', opacity: alreadyOwned ? 0.45 : 1 }} onPress={() => { if (gVehDropOpen) { setGVehicle(vc.key); setGVehDropOpen(false); } else { setRegVehicle(vc.key); setVehDropOpen(false); } }}>
-                          <View style={{ flex: 1 }}><Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>{vc.label}</Text>{alreadyOwned && <Text style={{ fontSize: 10, color: '#059669', fontWeight: '800' }}>Already Registered</Text>}</View>
-                          <Ionicons name={curV === vc.key ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={curV === vc.key ? '#00D2B8' : '#cbd5e1'} />
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                ))}
-              </ScrollView>
-              <TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => { setVehDropOpen(false); setGVehDropOpen(false); }}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity>
-            </View>
-          </View>
+          <View style={styles.modalBg}><View style={[styles.receiptCard, { maxHeight: '80%' }]}>
+            <Text style={{ fontSize: 18, fontWeight: '900', color: '#0F172A', marginBottom: 10 }}>{bn ? 'গাড়ি / অ্যাম্বুলেন্স / ট্রাক ক্যাটাগরি' : 'Select Category'}</Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {['Ride-Sharing', 'Emergency Ambulance', 'Truck & Cargo'].map((grp) => (
+                <View key={grp} style={{ marginBottom: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '900', color: '#00D2B8', backgroundColor: '#0F172A', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, marginBottom: 4 }}>{grp}</Text>
+                  {VEHICLE_CHOICES.filter((vc) => vc.group === grp).map((vc) => {
+                    const curV = gVehDropOpen ? gVehicle : regVehicle, alreadyOwned = gVehDropOpen && gExistingVehicles.includes(vc.key);
+                    return (
+                      <TouchableOpacity key={vc.key} disabled={alreadyOwned} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 1, borderColor: '#f1f5f9', opacity: alreadyOwned ? 0.45 : 1 }} onPress={() => { if (gVehDropOpen) { setGVehicle(vc.key); setGVehDropOpen(false); } else { setRegVehicle(vc.key); setVehDropOpen(false); } }}>
+                        <View style={{ flex: 1 }}><Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>{vc.label}</Text>{alreadyOwned && <Text style={{ fontSize: 10, color: '#059669', fontWeight: '800' }}>Already Registered</Text>}</View>
+                        <Ionicons name={curV === vc.key ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={curV === vc.key ? '#00D2B8' : '#cbd5e1'} />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => { setVehDropOpen(false); setGVehDropOpen(false); }}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity>
+          </View></View>
         </Modal>
 
         <Modal visible={gFinishModal} transparent animationType="slide">
           <View style={styles.modalBg}><View style={styles.receiptCard}>
-            <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A' }}>{bn ? 'ড্রাইভার তথ্য সম্পূর্ণ করুন' : 'Complete Driver Profile'}</Text>
+            <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A' }}>{bn ? 'ড্রাইভার রেজিস্ট্রেশন সম্পূর্ণ করুন' : 'Complete Driver Sign Up'}</Text>
+            {!!gEmail && <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800', marginTop: 4 }}>{gEmail}</Text>}
             <TextInput style={[styles.input, { marginTop: 10 }]} placeholder={t.fullName} value={gName} onChangeText={setGName} />
             <View style={[styles.phoneRow, { marginBottom: 12 }]}><TouchableOpacity style={styles.flagBox} onPress={() => setCountryModal(true)}><Text style={{ fontSize: 14, fontWeight: '800' }}>{country.flag} {country.code}</Text></TouchableOpacity><TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholder={t.mobilePh} keyboardType="phone-pad" value={gPhone} onChangeText={setGPhone} /></View>
             <TouchableOpacity style={styles.dropdownBox} onPress={() => setGVehDropOpen(true)}><Text style={{ fontWeight: '800', fontSize: 14, color: '#0F172A', flex: 1 }} numberOfLines={1}>{getFullVehicleName(gVehicle)}</Text><Ionicons name="chevron-down" size={20} color="#0F172A" /></TouchableOpacity>
@@ -726,18 +707,13 @@ function DriverMainApp() {
         <View style={{ flex: 1 }}>
           {(!isVerified || isDueSuspended) && !activeRide ? (
             <ScrollView style={{ flex: 1, paddingTop: TOP_PAD }} keyboardShouldPersistTaps="handled">
-              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 18 }}>
-                <TouchableOpacity style={styles.roundIcon} onPress={() => setMenuScreen('ACCOUNT')}><Ionicons name="settings-outline" size={20} color="#0F172A" /></TouchableOpacity>
-              </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 18 }}><TouchableOpacity style={styles.roundIcon} onPress={() => setMenuScreen('ACCOUNT')}><Ionicons name="settings-outline" size={20} color="#0F172A" /></TouchableOpacity></View>
               <View style={{ padding: 20 }}>
                 <Text style={{ fontSize: 28, fontWeight: '900', color: themeTxt }}>{t.cannotOnline}</Text>
                 <View style={styles.alertBox}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
                     <Ionicons name="warning" size={22} color="#dc2626" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontWeight: '800', fontSize: 16, color: '#0F172A' }}>{isDueSuspended ? (bn ? 'Due সীমা অতিক্রম — আইডি সাসপেন্ড' : 'Due Limit Exceeded (Suspended)') : t.reqAction}</Text>
-                      <Text style={{ fontSize: 12, color: '#dc2626' }}>{isDueSuspended ? (bn ? `আপনার Due: ৳${Math.abs(Number(wallet.balance || 0)).toFixed(0)}` : `Wallet Due: ৳${Math.abs(Number(wallet.balance || 0)).toFixed(0)}`) : t.resolveFirst}</Text>
-                    </View>
+                    <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 16, color: '#0F172A' }}>{isDueSuspended ? (bn ? 'Due সীমা অতিক্রম — আইডি সাসপেন্ড' : 'Due Limit Exceeded (Suspended)') : t.reqAction}</Text><Text style={{ fontSize: 12, color: '#dc2626' }}>{isDueSuspended ? (bn ? `আপনার Due: ৳${Math.abs(Number(wallet.balance || 0)).toFixed(0)}` : `Wallet Due: ৳${Math.abs(Number(wallet.balance || 0)).toFixed(0)}`) : t.resolveFirst}</Text></View>
                   </View>
                   {isDueSuspended ? (
                     <TouchableOpacity style={styles.actionRow} onPress={() => setMenuScreen('PAY_DUE')}><View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15, color: '#e11d48' }}>Pay Due to Zoddir</Text><Text style={{ fontSize: 12, color: '#64748b' }}>Min ৳{pubSettings.min_due_reactivate_pay || 500} to auto-reactivate</Text></View><Ionicons name="chevron-forward" size={20} color="#e11d48" /></TouchableOpacity>
@@ -790,12 +766,12 @@ function DriverMainApp() {
                       <TouchableOpacity style={styles.offerCloseBtn} onPress={() => declineRide(currentOffer.id)}><Ionicons name="close" size={20} color="#CBD5E1" /></TouchableOpacity>
                     </View>
                     <Text style={styles.offerFare}>Est. ৳ {currentOffer.estimated_fare} BDT</Text>
-                    <View style={styles.offerMetaRow}><PaymentLogo method={currentOffer.payment_method} size={22} /><Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '700', flex: 1 }}>{currentOffer.rider_name || 'Rider'} • ★ {currentOffer.rider_rating || '4.9'} {currentOffer.scheduled_at ? `• ${currentOffer.scheduled_at}` : ''}</Text></View>
+                    <View style={styles.offerMetaRow}><PaymentLogo method={currentOffer.payment_method} size={22} /><Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '700', flex: 1 }}>{currentOffer.rider_name || 'Rider'} • ★ {currentOffer.rider_rating || '4.9'} {Number(offerMeta.addons_cost) > 0 ? `• +৳${offerMeta.addons_cost} Add-ons` : ''}</Text></View>
                     {(offerMeta.addons?.length > 0 || offerMeta.hospital_name || offerMeta.goods_type || offerMeta.helpers > 0) && (
                       <View style={{ backgroundColor: '#0F172A', borderWidth: 1, borderColor: '#334155', padding: 8, borderRadius: 10, marginTop: 6 }}>
                         {offerMeta.hospital_name ? <Text style={{ color: '#fb7185', fontSize: 11, fontWeight: '800' }}>Hospital: {offerMeta.hospital_name}</Text> : null}
                         {offerMeta.addons?.length > 0 ? <Text style={{ color: '#00D2B8', fontSize: 11, fontWeight: '800' }}>Add-ons: {offerMeta.addons.join(', ')}</Text> : null}
-                        {offerMeta.goods_type ? <Text style={{ color: '#A3E635', fontSize: 11, fontWeight: '800' }}>Goods: {offerMeta.goods_type} {offerMeta.helpers > 0 ? `• Helpers: ${offerMeta.helpers}` : ''}</Text> : null}
+                        {offerMeta.goods_type ? <Text style={{ color: '#A3E635', fontSize: 11, fontWeight: '800' }}>Goods: {offerMeta.goods_type} {offerMeta.helpers > 0 ? `• Labor: ${offerMeta.helpers} (Fl: ${offerMeta.pickup_floor || 0}→${offerMeta.drop_floor || 0}, Lift: ${offerMeta.elevator_available ? 'Yes' : 'No'})` : ''}</Text> : null}
                       </View>
                     )}
                     <View style={styles.offerRouteBox}>
@@ -821,23 +797,16 @@ function DriverMainApp() {
                       <View style={styles.stepRow}>{[{ s: 'ACCEPTED', lbl: '1. Pickup' }, { s: 'ARRIVED', lbl: '2. Arrived' }, { s: 'STARTED', lbl: '3. On Trip' }].map((st) => { const cur = activeRide.status === st.s; return <View key={st.s} style={[styles.stepPill, { backgroundColor: cur ? '#0F172A' : subCardBg }]}><Text style={{ fontSize: 11, fontWeight: '800', color: cur ? '#00D2B8' : subTxt }}>{st.lbl}</Text></View>; })}</View>
                       {activeRide.status === 'ARRIVED' && <View style={styles.waitTimerBar}><View><Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 12 }}>{waitSec <= graceSec ? `Free Waiting (${Math.floor((graceSec - waitSec) / 60)}m left)` : `Waiting Fee: +৳${curWaitingFee}`}</Text></View><Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{String(Math.floor(waitSec / 60)).padStart(2, '0')}:{String(waitSec % 60).padStart(2, '0')}</Text></View>}
                       {activeRide.status === 'STARTED' && <View style={styles.liveTimerBar}><Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 12 }}>{isTripRecording ? 'REC • ' : ''}{getFullVehicleName(activeRide.vehicle_type)}</Text><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 16 }}>{timerTxt}</Text></View>}
-
                       {activeRide.is_bidding && (
                         <View style={{ backgroundColor: '#0F172A', padding: 10, borderRadius: 12, borderWidth: 1, borderColor: activeRide.fare_proposal_status === 'ROUTE_CHANGED' ? '#F59E0B' : '#334155', gap: 6 }}>
-                          <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 11 }}>
-                            {activeRide.fare_proposal_status === 'ROUTE_CHANGED' ? 'Rider updated route/stops! Propose updated fare:' : activeRide.fare_proposal_status === 'PENDING' ? `Proposed ৳${activeRide.proposed_fare} (Waiting Rider)` : 'Need to update Bidding Fare?'}
-                          </Text>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <TextInput style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 8, backgroundColor: '#1E293B', color: '#fff' }]} placeholder="New Fare ৳" placeholderTextColor="#64748b" keyboardType="numeric" value={proposeAmt} onChangeText={setProposeAmt} />
-                            <TouchableOpacity style={{ backgroundColor: '#00D2B8', paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center' }} onPress={proposeUpdatedFare}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>Send Fare</Text></TouchableOpacity>
-                          </View>
+                          <Text style={{ color: '#A3E635', fontWeight: '800', fontSize: 11 }}>{activeRide.fare_proposal_status === 'ROUTE_CHANGED' ? 'Rider updated route/stops! Propose updated fare:' : activeRide.fare_proposal_status === 'PENDING' ? `Proposed ৳${activeRide.proposed_fare} (Waiting Rider)` : 'Need to update Bidding Fare?'}</Text>
+                          <View style={{ flexDirection: 'row', gap: 8 }}><TextInput style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 8, backgroundColor: '#1E293B', color: '#fff' }]} placeholder="New Fare ৳" placeholderTextColor="#64748b" keyboardType="numeric" value={proposeAmt} onChangeText={setProposeAmt} /><TouchableOpacity style={{ backgroundColor: '#00D2B8', paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center' }} onPress={proposeUpdatedFare}><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 12 }}>Send Fare</Text></TouchableOpacity></View>
                         </View>
                       )}
-
                       <View style={[styles.riderStrip, { backgroundColor: subCardBg, borderColor: bdr }]}>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontWeight: '800', fontSize: 16, color: themeTxt }}>{activeRide.rider_name || 'Rider'} • {getFullVehicleName(activeRide.vehicle_type)}</Text>
-                          {(activeMeta.hospital_name || activeMeta.addons?.length > 0 || activeMeta.goods_type) && <Text style={{ fontSize: 11, color: '#10b981', fontWeight: '800', marginTop: 2 }}>{activeMeta.hospital_name ? `${activeMeta.hospital_name} ` : ''}{activeMeta.addons?.length ? `+ ${activeMeta.addons.join(', ')} ` : ''}{activeMeta.goods_type ? `${activeMeta.goods_type} (Helpers: ${activeMeta.helpers || 0})` : ''}</Text>}
+                          {(activeMeta.hospital_name || activeMeta.addons?.length > 0 || activeMeta.goods_type || Number(activeMeta.addons_cost) > 0) && <Text style={{ fontSize: 11, color: '#10b981', fontWeight: '800', marginTop: 2 }}>{activeMeta.hospital_name ? `${activeMeta.hospital_name} ` : ''}{activeMeta.addons?.length ? `+ ${activeMeta.addons.join(', ')} ` : ''}{activeMeta.goods_type ? `${activeMeta.goods_type} (Labor: ${activeMeta.helpers || 0}, Lift: ${activeMeta.elevator_available ? 'Yes' : 'No'}) ` : ''}{Number(activeMeta.addons_cost) > 0 ? `[+৳${activeMeta.addons_cost}]` : ''}</Text>}
                           <View style={styles.routeIconRow}><View style={styles.dotTeal} /><Text style={{ fontSize: 12, color: '#10b981', fontWeight: '700', flex: 1 }} numberOfLines={2}>Pickup: {activeRide.pickup_address}</Text></View>
                           {activeStops.map((st, idx) => <View key={idx} style={styles.routeIconRow}><View style={styles.stopBadgeSmall}><Text style={{ color: '#A3E635', fontSize: 9, fontWeight: '900' }}>{idx + 1}</Text></View><Text style={{ fontSize: 12, color: themeTxt, fontWeight: '700', flex: 1 }} numberOfLines={1}>{st.address}</Text></View>)}
                           <View style={styles.routeIconRow}><View style={styles.sqNavy} /><Text style={{ fontSize: 12, color: themeTxt, fontWeight: '800', flex: 1 }} numberOfLines={2}>Drop: {activeRide.drop_address}</Text></View>
@@ -873,6 +842,7 @@ function DriverMainApp() {
                 <View style={styles.questTopBadges}>
                   <View style={styles.questBadgePill}><MaterialCommunityIcons name={q.repeat_mode === 'AUTO_REFRESH' ? 'autorenew' : 'calendar-clock'} size={13} color="#00D2B8" /><Text style={{ fontSize: 11, color: '#0F172A', fontWeight: '800' }}>{q.repeat_mode === 'AUTO_REFRESH' ? `Every ${q.duration_days || 1}d` : `${q.duration_days || 1}-Day`}</Text></View>
                   <View style={[styles.questBadgePill, { backgroundColor: '#0F172A' }]}><Ionicons name="location-sharp" size={12} color="#A3E635" /><Text style={{ fontSize: 11, color: '#FFFFFF', fontWeight: '800' }}>{q.district_name || 'ALL'}</Text></View>
+                  {q.target_vehicle_type && q.target_vehicle_type !== 'ALL' && <View style={[styles.questBadgePill, { backgroundColor: '#00D2B8' }]}><Text style={{ fontSize: 10, color: '#0F172A', fontWeight: '900' }}>{getFullVehicleName(q.target_vehicle_type)}</Text></View>}
                 </View>
                 <Text style={{ fontSize: 17, fontWeight: '900', marginTop: 6, color: themeTxt }}>{q.title}</Text>
                 <Text style={{ fontSize: 13, color: '#10b981', fontWeight: '800', marginTop: 4 }}>Bonus: ৳{q.bonus_amount} • {q.completed_trips}/{q.target_trips} trips {q.is_claimed ? '• Claimed' : ''}</Text>
@@ -921,7 +891,6 @@ function DriverMainApp() {
             <View style={{ flex: 1 }}><Text style={{ fontSize: 22, fontWeight: '800', color: themeTxt }}>{user.name}</Text><Text style={{ fontSize: 12, color: '#00D2B8', fontWeight: '800' }}>{fullVehLbl} • ★ {dp.rating || '5.00'}</Text></View>
           </TouchableOpacity>
           {[
-            ...(String(dp.vehicle_type || '').startsWith('TRK_') ? [{ lbl: bn ? 'Return Trip (খালি ফেরত গাড়ি)' : 'Post Return Trip (Empty Truck)', fn: () => setMenuScreen('RETURN_TRIPS') }] : []),
             { lbl: t.referEarn, fn: () => setMenuScreen('REFER') },
             { lbl: 'Safety Hub (999 & Audio)', fn: () => setSsModal('SAFETY') },
             { lbl: 'Contact Support', fn: () => setSsModal('SUPPORT') },
@@ -964,7 +933,7 @@ function DriverMainApp() {
       <Modal visible={!!tripReceipt} transparent animationType="fade">
         <View style={styles.modalBg}><View style={[styles.receiptCard, { maxHeight: '90%' }]}><ScrollView showsVerticalScrollIndicator={false}>
           <View style={{ alignItems: 'center', marginBottom: 10 }}><View style={styles.receiptBadge}><Ionicons name="checkmark-done" size={32} color="#0F172A" /></View><Text style={{ fontSize: 22, fontWeight: '900', marginTop: 6 }}>{t.tripDone}</Text><Text style={{ fontSize: 32, fontWeight: '900', color: '#00D2B8', marginTop: 2 }}>+৳{tripReceipt?.driver_earning}</Text></View>
-          <View style={styles.breakdownCard}><View style={styles.receiptRow}><Text style={styles.recLbl}>Base Fare</Text><Text style={styles.recVal}>৳{fb.base_fare || 0}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Distance ({tripReceipt?.actual_distance_km || 0} km)</Text><Text style={styles.recVal}>৳{fb.distance_charge || 0}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Duration ({tripReceipt?.actual_duration_min || 0}m)</Text><Text style={[styles.recVal, { color: '#00D2B8' }]}>+৳{fb.duration_charge || 0}</Text></View><View style={[styles.receiptRow, { borderTopWidth: 1, borderColor: '#e2e8f0', marginTop: 4, paddingTop: 4 }]}><Text style={{ fontWeight: '800' }}>Total Fare</Text><Text style={{ fontWeight: '900' }}>৳{tripReceipt?.final_fare}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Commission</Text><Text style={[styles.recVal, { color: '#e11d48' }]}>-৳{tripReceipt?.platform_commission}</Text></View></View>
+          <View style={styles.breakdownCard}><View style={styles.receiptRow}><Text style={styles.recLbl}>Base Fare</Text><Text style={styles.recVal}>৳{fb.base_fare || 0}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Distance ({tripReceipt?.actual_distance_km || 0} km)</Text><Text style={styles.recVal}>৳{fb.distance_charge || 0}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Duration ({tripReceipt?.actual_duration_min || 0}m)</Text><Text style={[styles.recVal, { color: '#00D2B8' }]}>+৳{fb.duration_charge || 0}</Text></View>{Number(fb.addons_cost) > 0 && <View style={styles.receiptRow}><Text style={styles.recLbl}>Add-ons / Labor</Text><Text style={[styles.recVal, { color: '#10b981' }]}>+৳{fb.addons_cost}</Text></View>}<View style={[styles.receiptRow, { borderTopWidth: 1, borderColor: '#e2e8f0', marginTop: 4, paddingTop: 4 }]}><Text style={{ fontWeight: '800' }}>Total Fare</Text><Text style={{ fontWeight: '900' }}>৳{tripReceipt?.final_fare}</Text></View><View style={styles.receiptRow}><Text style={styles.recLbl}>Commission</Text><Text style={[styles.recVal, { color: '#e11d48' }]}>-৳{tripReceipt?.platform_commission}</Text></View></View>
           <TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => setTripReceipt(null)}><Text style={styles.navyBtnTxt}>{t.ok}</Text></TouchableOpacity>
         </ScrollView></View></View>
       </Modal>
