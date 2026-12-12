@@ -412,14 +412,39 @@
 
   async function loadHospitals() { const res = await fetch(`${API}/api/admin/hospitals?t=${Date.now()}`, { headers: { Authorization: `Bearer ${token}` } }); const d = await res.json(); allHospitals = d.hospitals || []; renderHospitals(); }
   function renderHospitals() {
-    const q = (document.getElementById('hospSearch')?.value || '').trim().toLowerCase(), list = allHospitals.filter(h => !q || h.name.toLowerCase().includes(q) || h.phone.includes(q) || (h.org_type || '').toLowerCase().includes(q));
-    document.getElementById('hospitalsList').innerHTML = list.map(h => `
+    const q = (document.getElementById('hospSearch')?.value || '').trim().toLowerCase();
+    const list = (allHospitals || []).filter(h => {
+      if (!h) return false;
+      if (!q) return true;
+      const n = (h.name || '').toLowerCase(), p = String(h.phone || ''), t = (h.org_type || '').toLowerCase(), a = (h.address || '').toLowerCase();
+      return n.includes(q) || p.includes(q) || t.includes(q) || a.includes(q);
+    });
+    const el = document.getElementById('hospitalsList');
+    if (!el) return;
+    el.innerHTML = list.map(h => `
       <div class="bg-slate-800/80 p-3.5 rounded-2xl border ${h.is_verified ? 'border-[#00D2B8]' : 'border-slate-700'} space-y-2">
         <div class="flex flex-wrap justify-between items-center gap-2">
-          <div class="flex items-center gap-3">${h.logo_url ? `<img src="${h.logo_url}" class="w-11 h-11 rounded-xl object-cover border border-[#00D2B8]" />` : ''}<div><div class="font-extrabold text-sm text-white">${h.name} <span class="px-2 py-0.5 rounded bg-slate-900 text-[#00D2B8] text-[10px]">${h.org_type||'HOSPITAL'}</span> ${h.is_verified ? '<span class="px-2 py-0.5 rounded-full bg-[#00D2B8] text-[#0F172A] text-[10px] font-black">VERIFIED</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-900 text-amber-300 text-[10px]">UNVERIFIED</span>'}</div><div class="text-slate-300 text-[11px]">Login: ${h.phone} • Emg: ${h.emergency_phone || '-'} • ${h.address || '-'}</div></div></div>
-          <div class="flex flex-wrap gap-1.5"><button onclick="openEditHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-bold bg-sky-500 text-[#0F172A]">Edit</button><button onclick="toggleVerifyHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-extrabold ${h.is_verified ? 'bg-amber-500 text-[#0F172A]' : 'bg-[#00D2B8] text-[#0F172A]'}">${h.is_verified ? 'Verified OFF' : 'Verified ON'}</button><button onclick="toggleActiveHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-bold ${h.is_active ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'}">${h.is_active ? 'Suspend' : 'Active'}</button><button onclick="deleteHospital(${h.id}, '${h.name}')" class="px-3 py-1.5 rounded-xl bg-red-950 text-rose-400 border border-rose-800 font-bold">Del</button></div>
+          <div class="flex items-center gap-3">
+            ${h.logo_url ? `<img src="${h.logo_url}" class="w-11 h-11 rounded-xl object-cover border border-[#00D2B8]" />` : ''}
+            <div>
+              <div class="font-extrabold text-sm text-white">
+                ${h.name || 'Unnamed'} 
+                <span class="px-2 py-0.5 rounded bg-slate-900 text-[#00D2B8] text-[10px] font-bold">${h.org_type || 'HOSPITAL'}</span>
+                ${h.is_verified ? '<span class="px-2 py-0.5 rounded-full bg-[#00D2B8] text-[#0F172A] text-[10px] font-black">VERIFIED</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-900 text-amber-300 text-[10px]">UNVERIFIED</span>'}
+              </div>
+              <div class="text-slate-300 text-[11px]">Login: ${h.phone} • Emg: ${h.emergency_phone || '-'} • 📍 ${h.address || '-'}</div>
+              <div class="text-[11px] text-[#A3E635] mt-0.5">রক্ত: ${h.total_blood_bags || 0} ব্যাগ • Beds: ${h.avail_beds || 0}/${h.total_beds || 0} • ICU: ${h.avail_icu || 0}/${h.total_icu || 0} • ডাক্তার: ${h.doctor_count || 0}</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="openEditHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-bold bg-sky-500 text-[#0F172A]">Edit</button>
+            <button onclick="toggleVerifyHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-extrabold ${h.is_verified ? 'bg-amber-500 text-[#0F172A]' : 'bg-[#00D2B8] text-[#0F172A]'}">${h.is_verified ? 'Verified OFF' : 'Verified ON'}</button>
+            <button onclick="toggleActiveHospital(${h.id})" class="px-3 py-1.5 rounded-xl font-bold ${h.is_active ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'}">${h.is_active ? 'Suspend' : 'Active'}</button>
+            <button onclick="deleteHospital(${h.id}, '${h.name}')" class="px-3 py-1.5 rounded-xl bg-red-950 text-rose-400 border border-rose-800 font-bold">Del</button>
+          </div>
         </div>
-      </div>`).join('') || '<p class="text-slate-500">কোনো প্রতিষ্ঠান নেই</p>';
+      </div>
+    `).join('') || '<p class="text-slate-500">কোনো প্রতিষ্ঠান পাওয়া যায়নি</p>';
   }
   function openEditHospital(id) { const h = allHospitals.find(x => x.id === id); if (!h) return; document.getElementById('eh_id').value = id; document.getElementById('eh_name').value = h.name || ''; document.getElementById('eh_phone').value = h.phone || ''; document.getElementById('eh_ephone').value = h.emergency_phone || ''; document.getElementById('eh_addr').value = h.address || ''; document.getElementById('eh_pass').value = ''; document.getElementById('eh_logo_b64').value = ''; document.getElementById('editHospModal').classList.remove('hidden'); }
   async function saveEditHospital() { const id = document.getElementById('eh_id').value, body = { name: val('eh_name'), phone: val('eh_phone'), emergency_phone: val('eh_ephone'), address: val('eh_addr'), new_password: val('eh_pass'), logo_url: val('eh_logo_b64') || undefined }; const r = await fetch(`${API}/api/admin/hospitals/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify(body) }); if (!r.ok) return alert('ব্যর্থ'); document.getElementById('editHospModal').classList.add('hidden'); loadHospitals(); }
