@@ -180,10 +180,17 @@ export default function BloodHospitalModal({
         {!selectedHosp && (
           <View style={styles.tabBar}>
             <TouchableOpacity onPress={() => setSubTab('SEARCH')} style={[styles.subTab, subTab === 'SEARCH' && styles.subTabActive]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="water" size={16} color="#e11d48" /><Text style={{ fontWeight: '800', color: subTab === 'SEARCH' ? '#0F172A' : '#64748b' }}>{bn ? 'খুঁজুন (ব্লাড ও সেবা)' : 'Explore Network'}</Text></View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="water" size={16} color="#e11d48" />
+                <Text style={{ fontWeight: '800', color: subTab === 'SEARCH' ? '#0F172A' : '#64748b' }}>{bn ? 'খুঁজুন (ব্লাড ও সেবা)' : 'Explore Network'}</Text>
+              </View>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => setSubTab('APPTS')} style={[styles.subTab, subTab === 'APPTS' && styles.subTabActive]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="calendar" size={16} color="#00D2B8" /><Text style={{ fontWeight: '800', color: subTab === 'APPTS' ? '#0F172A' : '#64748b' }}>{bn ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}</Text></TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="calendar" size={16} color="#00D2B8" />
+                <Text style={{ fontWeight: '800', color: subTab === 'APPTS' ? '#0F172A' : '#64748b' }}>{bn ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}</Text>
+              </View>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -348,7 +355,6 @@ export default function BloodHospitalModal({
           </ScrollView>
         ) : (
           <ScrollView style={{ flex: 1, padding: 14 }} scrollEnabled={!scrollLocked} keyboardShouldPersistTaps="handled">
-            {/* CATEGORY BANNER CARDS */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
               <TouchableOpacity activeOpacity={0.85} style={[styles.catBannerCard, { backgroundColor: '#0F172A', borderColor: orgType === 'ALL' ? '#A3E635' : '#334155' }]} onPress={() => setOrgType('ALL')}>
                 <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 13 }}>সব ক্যাটাগরি</Text>

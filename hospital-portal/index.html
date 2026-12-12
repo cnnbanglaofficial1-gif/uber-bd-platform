@@ -88,23 +88,23 @@
     </div>
 
     <div id="unverifiedAlert" class="hidden bg-amber-950/60 border border-amber-500/60 p-3.5 rounded-2xl text-xs text-amber-200">
-      <b>Unverified প্রোফাইল:</b> বর্তমানে রক্তের স্টক ও ফ্রি রক্তদাতা ডিরেক্টরি লাইভ থাকবে। মেইন অ্যাডমিন ভেরিফাই করলে বেড, টেস্ট তালিকা, কেয়ারগিভার সার্ভিস ও ডাক্তার অ্যাপয়েন্টমেন্ট সক্রিয় হবে।
+      <b>Unverified প্রোফাইল:</b> বর্তমানে আপনার মূল সার্ভিস ও প্রোফাইল দৃশ্যমান থাকবে। মেইন অ্যাডমিন ভেরিফাই করলে কাস্টমার অ্যাপে ভেরিফাইড ব্যাজসহ সরাসরি বুকিং সক্রিয় হবে।
     </div>
 
     <!-- DYNAMIC NAV TABS -->
     <div class="flex overflow-x-auto gap-2 pb-1 text-xs font-extrabold" id="portalNavTabs">
       <button onclick="showHTab('BLOOD')" id="ht_BLOOD" class="hTabBtn px-4 py-2.5 rounded-xl bg-rose-600 text-white whitespace-nowrap">Blood Bank স্টক</button>
+      <button onclick="showHTab('CAREGIVER')" id="ht_CAREGIVER" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">কেয়ারগিভার প্যাকেজ</button>
       <button onclick="showHTab('DONORS')" id="ht_DONORS" class="hTabBtn px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">স্বেচ্ছাসেবী রক্তদাতা</button>
       <button onclick="showHTab('BEDS')" id="ht_BEDS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">লাইভ Bed ও ICU</button>
       <button onclick="showHTab('TESTS')" id="ht_TESTS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">টেস্ট ও অপারেশন ফি</button>
-      <button onclick="showHTab('CAREGIVER')" id="ht_CAREGIVER" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">কেয়ারগিভার প্যাকেজ</button>
       <button onclick="showHTab('NGO_PROJ')" id="ht_NGO_PROJ" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">ডোনেশন ও প্রজেক্ট</button>
       <button onclick="showHTab('DOCTORS')" id="ht_DOCTORS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">ডাক্তার তালিকা</button>
       <button onclick="showHTab('APPOINTMENTS')" id="ht_APPOINTMENTS" class="hTabBtn hidden px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">অ্যাপয়েন্টমেন্ট</button>
       <button onclick="showHTab('SETTINGS')" id="ht_SETTINGS" class="hTabBtn px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">প্রোফাইল সেটিংস</button>
     </div>
 
-    <!-- BLOOD BANK SECTION -->
+    <!-- BLOOD BANK SECTION (HOSPITAL, NGO, FOUNDATION ONLY - HIDDEN FOR CAREGIVER) -->
     <div id="hsec_BLOOD" class="hSec space-y-4 text-xs">
       <div class="bg-slate-900 p-4 rounded-2xl border border-rose-500/40 space-y-3">
         <h2 class="font-extrabold text-rose-400 text-sm">নতুন রক্তের স্টক যোগ / আপডেট করুন</h2>
@@ -122,6 +122,28 @@
       </div>
     </div>
 
+    <!-- CAREGIVER SERVICES & EQUIPMENT RENTAL (PRIMARY TAB FOR CAREGIVER) -->
+    <div id="hsec_CAREGIVER" class="hSec hidden space-y-4 text-xs">
+      <div class="bg-slate-900 p-4 rounded-2xl border border-emerald-500/40 space-y-3">
+        <h2 class="font-extrabold text-[#A3E635] text-sm">কেয়ারগিভার, ফিজিওথেরাপি, ওল্ড এজ হোম ও অক্সিজেন সিলিন্ডার ভাড়া</h2>
+        <div class="grid md:grid-cols-5 gap-2">
+          <select id="cg_type" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
+            <option value="PHYSIO">ফিজিওথেরাপি</option>
+            <option value="OLD_AGE">ওল্ড এজ / রিটায়ারমেন্ট হোম</option>
+            <option value="OXYGEN">অক্সিজেন সিলিন্ডার ভাড়া</option>
+            <option value="MACHINE">মেডিকেল মেশিন ভাড়া</option>
+            <option value="NURSE">হোম নার্সিং</option>
+          </select>
+          <input id="cg_title" placeholder="সার্ভিস বা প্যাকেজের নাম *" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="cg_dur" placeholder="মেয়াদ (1 Hr / 30 Days)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="cg_price" type="number" placeholder="ভাড়া / ফি (৳) *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
+        </div>
+        <input id="cg_desc" placeholder="সার্ভিসের বিবরণ..." class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        <button onclick="addCaregiverPkg()" class="bg-[#A3E635] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ প্যাকেজ / সার্ভিস যোগ করুন</button>
+        <div id="caregiverGrid" class="grid md:grid-cols-2 gap-2 pt-2"></div>
+      </div>
+    </div>
+
     <!-- VOLUNTARY BLOOD DONORS SECTION -->
     <div id="hsec_DONORS" class="hSec hidden space-y-4 text-xs">
       <div class="bg-slate-900 p-4 rounded-2xl border border-rose-500/40 space-y-3">
@@ -132,7 +154,7 @@
           <select id="dn_group" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select>
           <input id="dn_loc" placeholder="এলাকা / ঠিকানা" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <div class="md:col-span-3 flex items-center gap-2">
-            <span class="text-slate-400">ডোনারের ছবি (ঐচ্ছিক):</span>
+            <span class="text-slate-400">ডোনারের ছবি:</span>
             <input type="file" accept="image/*" onchange="encodeImage(this, 'dn_photo_b64')" class="text-[11px] p-1 bg-slate-800 rounded-lg flex-1" />
             <input type="hidden" id="dn_photo_b64" />
           </div>
@@ -144,103 +166,76 @@
         <div id="donorsGrid" class="grid md:grid-cols-3 gap-3"></div>
       </div>
     </div>
-    <!-- BEDS, ICU, NICU & STAFF (VERIFIED HOSPITAL) -->
+    <!-- BEDS, ICU, NICU (HOSPITAL ONLY) -->
     <div id="hsec_BEDS" class="hSec hidden bg-slate-900 p-4 rounded-2xl border border-[#00D2B8]/40 space-y-4 text-xs">
-      <h2 class="font-extrabold text-[#00D2B8] text-sm">লাইভ শয্যা (Beds), ICU, NICU, CCU ও নার্স/স্টাফ সংখ্যা</h2>
+      <h2 class="font-extrabold text-[#00D2B8] text-sm">লাইভ শয্যা (Beds), ICU, NICU, CCU ও স্টাফ</h2>
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-white">General Beds</b><div>খালি: <input id="bd_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="bd_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-rose-400">ICU Beds</b><div>খালি: <input id="icu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="icu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-[#00D2B8]">NICU Beds</b><div>খালি: <input id="nicu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="nicu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-amber-400">CCU Beds</b><div>খালি: <input id="ccu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /></div><div>মোট: <input id="ccu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-emerald-400">মোট নার্স (Nurses)</b><div><input id="hd_nurses" type="number" class="w-24 p-1.5 bg-slate-900 rounded text-[#A3E635] font-bold" /></div></div>
-        <div class="bg-slate-800 p-3 rounded-xl space-y-1.5"><b class="text-sky-400">অন্যান্য স্টাফ (Staff)</b><div><input id="hd_staff" type="number" class="w-24 p-1.5 bg-slate-900 rounded text-[#00D2B8] font-bold" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-white">General Beds</b><div>খালি: <input id="bd_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /> মোট: <input id="bd_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-rose-400">ICU Beds</b><div>খালি: <input id="icu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /> মোট: <input id="icu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-[#00D2B8]">NICU Beds</b><div>খালি: <input id="nicu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /> মোট: <input id="nicu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-amber-400">CCU Beds</b><div>খালি: <input id="ccu_av" type="number" class="w-16 p-1 bg-slate-900 rounded text-[#A3E635] font-bold" /> মোট: <input id="ccu_tot" type="number" class="w-16 p-1 bg-slate-900 rounded" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-emerald-400">মোট নার্স</b><div><input id="hd_nurses" type="number" class="w-24 p-1.5 bg-slate-900 rounded text-[#A3E635] font-bold" /></div></div>
+        <div class="bg-slate-800 p-3 rounded-xl space-y-1"><b class="text-sky-400">অন্যান্য স্টাফ</b><div><input id="hd_staff" type="number" class="w-24 p-1.5 bg-slate-900 rounded text-[#00D2B8] font-bold" /></div></div>
       </div>
-      <button onclick="saveBedsAndStaff()" class="bg-[#00D2B8] text-[#0F172A] font-black px-6 py-3 rounded-xl">লাইভ শয্যা ও স্টাফ তথ্য সেভ করুন</button>
+      <button onclick="saveBedsAndStaff()" class="bg-[#00D2B8] text-[#0F172A] font-black px-6 py-3 rounded-xl">সেভ করুন</button>
     </div>
 
-    <!-- MEDICAL TESTS & OPERATION COSTS (VERIFIED HOSPITAL) -->
+    <!-- MEDICAL TESTS & SURGERIES -->
     <div id="hsec_TESTS" class="hSec hidden space-y-4 text-xs">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-[#00D2B8]/40 space-y-3">
-        <h2 class="font-extrabold text-[#00D2B8] text-sm">মেডিকেল টেস্ট ও ডায়াগনস্টিক ফি যোগ করুন</h2>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-[#00D2B8]/40 space-y-2">
+        <h2 class="font-extrabold text-[#00D2B8] text-sm">মেডিকেল টেস্ট ও ফি</h2>
         <div class="grid md:grid-cols-5 gap-2">
-          <select id="ts_icon" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
-            <option value="BLOOD">Blood Test / CBC</option><option value="XRAY">X-Ray / Imaging</option>
-            <option value="MRI">MRI / CT Scan</option><option value="ECG">ECG / Echo</option><option value="USG">Ultrasound</option>
-          </select>
-          <input id="ts_name" placeholder="টেস্টের নাম (যেমন: CBC, MRI)" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <select id="ts_icon" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold"><option value="BLOOD">Blood Test</option><option value="XRAY">X-Ray</option><option value="MRI">MRI / CT</option><option value="ECG">ECG</option><option value="USG">USG</option></select>
+          <input id="ts_name" placeholder="টেস্টের নাম" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <input id="ts_price" type="number" placeholder="মূল ফি (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="ts_disc" type="number" placeholder="ডিসকাউন্ট ফি (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
+          <input id="ts_disc" type="number" placeholder="ছাড়ের ফি (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
         </div>
-        <button onclick="addMedicalTest()" class="bg-[#00D2B8] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ টেস্ট যোগ করুন</button>
+        <button onclick="addMedicalTest()" class="bg-[#00D2B8] text-[#0F172A] font-black px-4 py-2 rounded-xl">+ টেস্ট যোগ</button>
         <div id="testsGrid" class="grid md:grid-cols-3 gap-2 pt-2"></div>
       </div>
-
-      <div class="bg-slate-900 p-4 rounded-2xl border border-rose-500/40 space-y-3">
-        <h2 class="font-extrabold text-rose-400 text-sm">অপারেশন / সার্জারি খরচ তালিকা যোগ করুন</h2>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-rose-500/40 space-y-2">
+        <h2 class="font-extrabold text-rose-400 text-sm">অপারেশন / সার্জারি খরচ</h2>
         <div class="grid md:grid-cols-4 gap-2">
-          <input id="op_name" placeholder="অপারেশনের নাম (যেমন: Appendicitis)" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="op_name" placeholder="অপারেশনের নাম" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <input id="op_price" type="number" placeholder="মূল খরচ (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="op_disc" type="number" placeholder="ডিসকাউন্ট খরচ (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
+          <input id="op_disc" type="number" placeholder="ছাড়ের খরচ (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
         </div>
-        <button onclick="addOperationCost()" class="bg-rose-600 text-white font-black px-5 py-2.5 rounded-xl">+ অপারেশন খরচ যোগ করুন</button>
+        <button onclick="addOperationCost()" class="bg-rose-600 text-white font-black px-4 py-2 rounded-xl">+ অপারেশন খরচ যোগ</button>
         <div id="opsGrid" class="grid md:grid-cols-2 gap-2 pt-2"></div>
       </div>
     </div>
 
-    <!-- CAREGIVER SERVICES & EQUIPMENT RENTAL -->
-    <div id="hsec_CAREGIVER" class="hSec hidden space-y-4 text-xs">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-emerald-500/40 space-y-3">
-        <h2 class="font-extrabold text-[#A3E635] text-sm">কেয়ারগিভার, ফিজিওথেরাপি, ওল্ড এজ হোম ও অক্সিজেন রেন্টাল</h2>
-        <div class="grid md:grid-cols-5 gap-2">
-          <select id="cg_type" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold">
-            <option value="PHYSIO">ফিজিওথেরাপি</option>
-            <option value="OLD_AGE">ওল্ড এজ / রিটায়ারমেন্ট হোম</option>
-            <option value="OXYGEN">অক্সিজেন সিলিন্ডার ভাড়া</option>
-            <option value="MACHINE">মেডিকেল মেশিন ভাড়া</option>
-            <option value="NURSE">হোম নার্সিং</option>
-          </select>
-          <input id="cg_title" placeholder="প্যাকেজ / সার্ভিসের নাম *" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="cg_dur" placeholder="সময়/মেয়াদ (যেমন: 1 Hr / 30 Days)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="cg_price" type="number" placeholder="ভাড়া / ফি (৳) *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
-        </div>
-        <input id="cg_desc" placeholder="বিস্তারিত বিবরণ (ঐচ্ছিক)" class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-        <button onclick="addCaregiverPkg()" class="bg-[#A3E635] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ সার্ভিস / প্যাকেজ যোগ করুন</button>
-        <div id="caregiverGrid" class="grid md:grid-cols-2 gap-2 pt-2"></div>
-      </div>
-    </div>
-
-    <!-- NGO & FOUNDATION DONATION / PROJECTS -->
+    <!-- NGO PROJECTS -->
     <div id="hsec_NGO_PROJ" class="hSec hidden space-y-4 text-xs">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-amber-500/40 space-y-3">
-        <h2 class="font-extrabold text-amber-400 text-sm">ডোনেশন প্যাকেজ ও সমাজসেবা প্রজেক্ট যোগ করুন</h2>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-amber-500/40 space-y-2">
+        <h2 class="font-extrabold text-amber-400 text-sm">ডোনেশন প্যাকেজ ও সমাজসেবা প্রজেক্ট</h2>
         <div class="grid md:grid-cols-4 gap-2">
-          <input id="ng_title" placeholder="প্রজেক্ট / ডোনেশন প্যাকেজের নাম *" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="ng_amount" type="number" placeholder="ডোনেশন পরিমাণ (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
-          <input id="ng_tag" placeholder="ধরন (যেমন: ত্রাণ / চিকিৎসা)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="ng_title" placeholder="প্রজেক্ট নাম *" class="md:col-span-2 p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="ng_amount" type="number" placeholder="পরিমাণ (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#A3E635] font-bold" />
+          <input id="ng_tag" placeholder="ধরন (ত্রাণ / চিকিৎসা)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
         </div>
-        <input id="ng_desc" placeholder="কাজের বিস্তারিত ও ডোনেশন পাঠানোর তথ্য..." class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-        <button onclick="addNgoProj()" class="bg-amber-400 text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ প্রজেক্ট / ডোনেশন যোগ করুন</button>
+        <input id="ng_desc" placeholder="বিবরণ ও ডোনেশন পাঠানোর মাধ্যম..." class="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+        <button onclick="addNgoProj()" class="bg-amber-400 text-[#0F172A] font-black px-4 py-2 rounded-xl">+ প্রজেক্ট যোগ</button>
         <div id="ngoGrid" class="grid md:grid-cols-2 gap-2 pt-2"></div>
       </div>
     </div>
 
     <!-- DOCTORS & APPOINTMENTS -->
     <div id="hsec_DOCTORS" class="hSec hidden space-y-4 text-xs">
-      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
-        <h2 class="font-extrabold text-[#A3E635] text-sm">নতুন ডাক্তার যোগ করুন (ছবি ও চেম্বার সময়সহ)</h2>
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2">
+        <h2 class="font-extrabold text-[#A3E635] text-sm">নতুন ডাক্তার যোগ করুন</h2>
         <div class="grid md:grid-cols-3 gap-2">
-          <input id="dr_name" placeholder="ডাক্তারের নাম *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="dr_spec" placeholder="বিভাগ (Medicine / Cardiology)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_name" placeholder="নাম *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_spec" placeholder="বিভাগ (Medicine/Cardiology)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <input id="dr_qual" placeholder="ডিগ্রি (MBBS, FCPS)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="dr_fee" type="number" value="800" placeholder="ভিজিট ফি (৳)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
-          <input id="dr_sched" placeholder="চেম্বার সময় (বিকেল ৫টা - রাত ৯টা)" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_fee" type="number" value="800" placeholder="ভিজিট ফি" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
+          <input id="dr_sched" placeholder="চেম্বার সময়" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" />
           <input type="file" id="dr_photo_file" accept="image/*" onchange="encodeImage(this, 'dr_photo_b64')" class="text-[11px] w-full p-1.5 bg-slate-800 rounded-xl" />
           <input type="hidden" id="dr_photo_b64" />
         </div>
-        <button onclick="addDoctor()" class="bg-[#A3E635] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ ডাক্তার যোগ করুন</button>
+        <button onclick="addDoctor()" class="bg-[#A3E635] text-[#0F172A] font-black px-4 py-2 rounded-xl">+ ডাক্তার যোগ</button>
       </div>
       <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800">
-        <h3 class="font-extrabold text-white text-sm mb-3">ডাক্তার তালিকা (হাসপাতালে থাকলে Online / বেরিয়ে গেলে Offline করুন)</h3>
         <div id="doctorsGrid" class="grid md:grid-cols-2 gap-3"></div>
       </div>
     </div>
@@ -252,50 +247,41 @@
 
     <!-- PROFILE SETTINGS -->
     <div id="hsec_SETTINGS" class="hSec hidden bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-4 text-xs">
-      <h2 class="font-extrabold text-[#00D2B8] text-sm">প্রতিষ্ঠানের লোগো, ওয়েবসাইট, লোকেশন ও পাসওয়ার্ড পরিবর্তন</h2>
+      <h2 class="font-extrabold text-[#00D2B8] text-sm">প্রোফাইল সেটিংস</h2>
       <div class="grid md:grid-cols-2 gap-3">
-        <div><label class="text-slate-400">নাম (শুধু মেইন অ্যাডমিন বদলাতে পারবেন)</label><input id="hs_name" readonly class="w-full mt-1 p-2.5 rounded-xl bg-slate-800/60 border border-slate-700 text-slate-400 cursor-not-allowed" /></div>
-        <div><label class="text-slate-300">লগইন মোবাইল নম্বর</label><input id="hs_phone" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" /></div>
+        <div><label class="text-slate-400">নাম</label><input id="hs_name" readonly class="w-full mt-1 p-2.5 rounded-xl bg-slate-800/60 border border-slate-700 text-slate-400" /></div>
+        <div><label class="text-slate-300">লগইন মোবাইল</label><input id="hs_phone" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" /></div>
         <div><label class="text-slate-300">জরুরি কল নম্বর</label><input id="hs_ephone" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
-        <div><label class="text-slate-300">ওয়েবসাইট লিংক (Website URL)</label><input id="hs_website" placeholder="https://example.com" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[#00D2B8]" /></div>
-        <div class="md:col-span-2 flex items-center gap-3"><label class="text-slate-300">প্রতিষ্ঠানের লোগো / ছবি:</label><input type="file" accept="image/*" onchange="encodeImage(this, 'hs_logo_b64', 'hs_logo_prev')" class="p-2 rounded-xl bg-slate-800 border border-slate-700 flex-1" /><input type="hidden" id="hs_logo_b64" /><img id="hs_logo_prev" class="hidden w-12 h-12 rounded-xl object-cover border border-[#00D2B8]" /></div>
+        <div><label class="text-slate-300">ওয়েবসাইট</label><input id="hs_website" placeholder="https://..." class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div>
+        <div class="md:col-span-2 flex items-center gap-3"><label>লোগো পরিবর্তন:</label><input type="file" accept="image/*" onchange="encodeImage(this, 'hs_logo_b64', 'hs_logo_prev')" class="p-2 rounded-xl bg-slate-800 flex-1" /><input type="hidden" id="hs_logo_b64" /><img id="hs_logo_prev" class="hidden w-11 h-11 rounded-xl object-cover border border-[#00D2B8]" /></div>
       </div>
       <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700 space-y-2">
-        <div class="flex justify-between items-center"><b class="text-[#A3E635]">লোকেশন পরিবর্তন (সার্চ বা ম্যাপে পিন)</b><button type="button" onclick="useGpsForSet()" class="bg-[#00D2B8]/20 text-[#00D2B8] px-3 py-1 rounded-lg font-bold">Current GPS</button></div>
-        <input id="hs_loc_q" oninput="searchLoc('set')" placeholder="এলাকা খুঁজুন..." class="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700" />
-        <div id="hs_loc_res" class="hidden bg-slate-900 rounded-lg border border-slate-700 max-h-36 overflow-y-auto divide-y divide-slate-800"></div>
-        <input id="hs_addr" placeholder="পূর্ণ ঠিকানা" class="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700" />
-        <div id="setMap" class="w-full h-44 rounded-xl border border-slate-700 z-10"></div>
+        <div class="flex justify-between items-center"><b class="text-[#A3E635]">লোকেশন সেট</b><button type="button" onclick="useGpsForSet()" class="bg-[#00D2B8]/20 text-[#00D2B8] px-2 py-1 rounded font-bold">Current GPS</button></div>
+        <input id="hs_loc_q" oninput="searchLoc('set')" placeholder="এলাকা খুঁজুন..." class="w-full p-2 rounded-lg bg-slate-900 border border-slate-700" />
+        <div id="hs_loc_res" class="hidden bg-slate-900 rounded border border-slate-700 max-h-32 overflow-y-auto"></div>
+        <input id="hs_addr" placeholder="পূর্ণ ঠিকানা" class="w-full p-2 rounded-lg bg-slate-900 border border-slate-700" />
+        <div id="setMap" class="w-full h-40 rounded-xl border border-slate-700 z-10"></div>
         <input type="hidden" id="hs_lat" /><input type="hidden" id="hs_lng" />
       </div>
-      <div class="grid md:grid-cols-2 gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700">
-        <div><label class="text-slate-300">বর্তমান পাসওয়ার্ড (পাসওয়ার্ড বদলাতে হলে দিন)</label><input id="hs_cur_pass" type="password" placeholder="Current password..." class="w-full mt-1 p-2.5 rounded-xl bg-slate-900 border border-slate-700" /></div>
-        <div><label class="text-slate-300">নতুন পাসওয়ার্ড</label><input id="hs_new_pass" type="password" placeholder="New password..." class="w-full mt-1 p-2.5 rounded-xl bg-slate-900 border border-slate-700" /></div>
+      <div class="grid md:grid-cols-2 gap-2 bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+        <div><label>বর্তমান পাসওয়ার্ড</label><input id="hs_cur_pass" type="password" class="w-full mt-1 p-2 rounded-xl bg-slate-900 border border-slate-700" /></div>
+        <div><label>নতুন পাসওয়ার্ড</label><input id="hs_new_pass" type="password" class="w-full mt-1 p-2 rounded-xl bg-slate-900 border border-slate-700" /></div>
       </div>
-      <button onclick="saveHospitalSettings()" class="bg-[#A3E635] text-[#0F172A] font-black px-6 py-3 rounded-xl">সেটিংস সেভ করুন</button>
+      <button onclick="saveHospitalSettings()" class="bg-[#A3E635] text-[#0F172A] font-black px-6 py-2.5 rounded-xl">সেটিংস সেভ করুন</button>
     </div>
   </div>
 
-  <!-- FULL PHOTO PREVIEW MODAL -->
-  <div id="photoPreviewModal" class="hidden fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50" onclick="this.classList.add('hidden')">
-    <div class="max-w-md w-full bg-slate-900 p-3 rounded-2xl border border-[#00D2B8] text-center">
-      <p id="pp_title" class="text-sm font-bold text-[#00D2B8] mb-2"></p>
-      <img id="pp_img" class="w-full max-h-[75vh] object-contain rounded-xl" />
-    </div>
-  </div>
+  <div id="photoPreviewModal" class="hidden fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50" onclick="this.classList.add('hidden')"><div class="max-w-md w-full bg-slate-900 p-3 rounded-2xl border border-[#00D2B8] text-center"><p id="pp_title" class="text-sm font-bold text-[#00D2B8] mb-2"></p><img id="pp_img" class="w-full max-h-[75vh] object-contain rounded-xl" /></div></div>
+
   <script>
   const API = 'https://uber-bd-platform.onrender.com';
-  let hToken = localStorage.getItem('zoddir_hospital_token') || '';
-  let isReg = false, curHospital = null;
+  let hToken = localStorage.getItem('zoddir_hospital_token') || '', isReg = false, curHospital = null;
   let authMap = null, authMarker = null, setMap = null, setMarker = null, locTimer = null;
 
   (async function loadDynamicOrgTypes() {
     try {
-      const r = await fetch(`${API}/api/public/healthcare-categories`);
-      const d = await r.json();
-      if (Array.isArray(d.categories) && d.categories.length) {
-        document.getElementById('ha_type').innerHTML = d.categories.map(c => `<option value="${c.key}">${c.title} (${c.key})</option>`).join('');
-      }
+      const r = await fetch(`${API}/api/public/healthcare-categories`), d = await r.json();
+      if (Array.isArray(d.categories)) document.getElementById('ha_type').innerHTML = d.categories.map(c => `<option value="${c.key}">${c.title} (${c.key})</option>`).join('');
     } catch {}
   })();
 
@@ -312,10 +298,10 @@
   function initAuthMap() {
     const lat = Number(document.getElementById('ha_lat').value || 23.8103), lng = Number(document.getElementById('ha_lng').value || 90.4125);
     if (!authMap) {
-      authMap = L.map('authMap').setView([lat, lng], 13);
+      authMap = L.map('authMap', { zoomControl: false }).setView([lat, lng], 13);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(authMap);
       authMarker = L.marker([lat, lng], { draggable: true }).addTo(authMap);
-      authMarker.on('dragend', () => { const p = authMarker.getLatLng(); setPinCoords('auth', p.lat, p.lng); });
+      authMarker.on('dragend', () => setPinCoords('auth', authMarker.getLatLng().lat, authMarker.getLatLng().lng));
       authMap.on('click', (e) => setPinCoords('auth', e.latlng.lat, e.latlng.lng));
     }
     authMap.invalidateSize();
@@ -324,54 +310,56 @@
   function initSetMap() {
     const lat = Number(document.getElementById('hs_lat').value || 23.8103), lng = Number(document.getElementById('hs_lng').value || 90.4125);
     if (!setMap) {
-      setMap = L.map('setMap').setView([lat, lng], 14);
+      setMap = L.map('setMap', { zoomControl: false }).setView([lat, lng], 14);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(setMap);
       setMarker = L.marker([lat, lng], { draggable: true }).addTo(setMap);
-      setMarker.on('dragend', () => { const p = setMarker.getLatLng(); setPinCoords('set', p.lat, p.lng); });
+      setMarker.on('dragend', () => setPinCoords('set', setMarker.getLatLng().lat, setMarker.getLatLng().lng));
       setMap.on('click', (e) => setPinCoords('set', e.latlng.lat, e.latlng.lng));
     }
     setMap.invalidateSize(); setMap.setView([lat, lng], 14); setMarker.setLatLng([lat, lng]);
   }
 
-  function setPinCoords(mode, lat, lng, addrText = null) {
-    const pre = mode === 'auth' ? 'ha' : 'hs';
+  function setPinCoords(m, lat, lng, addr = null) {
+    const pre = m === 'auth' ? 'ha' : 'hs';
     document.getElementById(`${pre}_lat`).value = Number(lat).toFixed(5);
     document.getElementById(`${pre}_lng`).value = Number(lng).toFixed(5);
-    if (mode === 'auth' && authMarker) { authMarker.setLatLng([lat, lng]); authMap.panTo([lat, lng]); }
-    if (mode === 'set' && setMarker) { setMarker.setLatLng([lat, lng]); setMap.panTo([lat, lng]); }
-    if (addrText) document.getElementById(`${pre}_addr`).value = addrText;
-    else fetch(`${API}/api/places/reverse?lat=${lat}&lng=${lng}`).then(r => r.json()).then(d => { if (d.address) document.getElementById(`${pre}_addr`).value = d.address; }).catch(() => {});
+    if (m === 'auth' && authMarker) { authMarker.setLatLng([lat, lng]); authMap.panTo([lat, lng]); }
+    if (m === 'set' && setMarker) { setMarker.setLatLng([lat, lng]); setMap.panTo([lat, lng]); }
+    if (addr) document.getElementById(`${pre}_addr`).value = addr;
+    else fetch(`${API}/api/places/reverse?lat=${lat}&lng=${lng}`).then(r => r.json()).then(d => { if (d.address) document.getElementById(`${pre}_addr`).value = d.address; });
   }
 
-  function searchLoc(mode) {
-    const pre = mode === 'auth' ? 'ha' : 'hs', q = document.getElementById(`${pre}_loc_q`).value.trim(), box = document.getElementById(`${pre}_loc_res`);
+  function searchLoc(m) {
+    const pre = m === 'auth' ? 'ha' : 'hs', q = document.getElementById(`${pre}_loc_q`).value.trim(), box = document.getElementById(`${pre}_loc_res`);
     if (locTimer) clearTimeout(locTimer);
     if (q.length < 2) { box.classList.add('hidden'); return; }
     locTimer = setTimeout(async () => {
       const r = await fetch(`${API}/api/places/search?q=${encodeURIComponent(q)}`), d = await r.json(), places = d.places || [];
       if (!places.length) { box.classList.add('hidden'); return; }
-      box.innerHTML = places.map(p => `<div onclick="pickSearchLoc('${mode}', ${p.lat}, ${p.lng}, '${(p.name + ', ' + (p.subtitle||'')).replace(/'/g, '')}')" class="p-2 hover:bg-slate-800 cursor-pointer"><div class="font-bold text-white">${p.name}</div><div class="text-[10px] text-slate-400">${p.subtitle||''}</div></div>`).join('');
+      box.innerHTML = places.map(p => `<div onclick="pickSearchLoc('${m}',${p.lat},${p.lng},'${(p.name+', '+(p.subtitle||'')).replace(/'/g,'')}')" class="p-2 hover:bg-slate-800 cursor-pointer font-bold">${p.name}</div>`).join('');
       box.classList.remove('hidden');
     }, 220);
   }
-  function pickSearchLoc(mode, lat, lng, label) { const pre = mode === 'auth' ? 'ha' : 'hs'; document.getElementById(`${pre}_loc_res`).classList.add('hidden'); document.getElementById(`${pre}_loc_q`).value = label; setPinCoords(mode, lat, lng, label); }
-  function useGpsForAuth() { navigator.geolocation?.getCurrentPosition((pos) => setPinCoords('auth', pos.coords.latitude, pos.coords.longitude), () => alert('GPS অনুমতি দিন')); }
-  function useGpsForSet() { navigator.geolocation?.getCurrentPosition((pos) => setPinCoords('set', pos.coords.latitude, pos.coords.longitude), () => alert('GPS অনুমতি দিন')); }
+  function pickSearchLoc(m, lat, lng, lbl) { const pre = m === 'auth' ? 'ha' : 'hs'; document.getElementById(`${pre}_loc_res`).classList.add('hidden'); document.getElementById(`${pre}_loc_q`).value = lbl; setPinCoords(m, lat, lng, lbl); }
+  function useGpsForAuth() { navigator.geolocation?.getCurrentPosition((pos) => setPinCoords('auth', pos.coords.latitude, pos.coords.longitude)); }
+  function useGpsForSet() { navigator.geolocation?.getCurrentPosition((pos) => setPinCoords('set', pos.coords.latitude, pos.coords.longitude)); }
 
-  function encodeImage(input, hiddenId, prevId = null) {
+  function encodeImage(input, hid, prev = null) {
     const f = input.files[0]; if (!f) return;
     const img = new Image(), r = new FileReader();
     r.onload = () => { img.src = r.result; };
-    img.onload = () => { const c = document.createElement('canvas'), max = 280, sc = Math.min(1, max / Math.max(img.width, img.height)); c.width = img.width * sc; c.height = img.height * sc; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const out = c.toDataURL('image/jpeg', 0.72); document.getElementById(hiddenId).value = out; if (prevId) { const el = document.getElementById(prevId); el.src = out; el.classList.remove('hidden'); } };
+    img.onload = () => {
+      const c = document.createElement('canvas'), max = 280, sc = Math.min(1, max / Math.max(img.width, img.height));
+      c.width = img.width * sc; c.height = img.height * sc;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const out = c.toDataURL('image/jpeg', 0.72);
+      document.getElementById(hid).value = out;
+      if (prev) { const el = document.getElementById(prev); el.src = out; el.classList.remove('hidden'); }
+    };
     r.readAsDataURL(f);
   }
 
-  function openPhotoPreview(title, src) {
-    if (!src) return;
-    document.getElementById('pp_title').innerText = title || 'Photo';
-    document.getElementById('pp_img').src = src;
-    document.getElementById('photoPreviewModal').classList.remove('hidden');
-  }
+  function openPhotoPreview(t, src) { if (!src) return; document.getElementById('pp_title').innerText = t; document.getElementById('pp_img').src = src; document.getElementById('photoPreviewModal').classList.remove('hidden'); }
 
   async function submitHospitalAuth() {
     const phone = document.getElementById('ha_phone').value.trim(), password = document.getElementById('ha_pass').value.trim();
@@ -385,13 +373,14 @@
 
   function showHTab(k) {
     document.querySelectorAll('.hSec').forEach(el => el.classList.add('hidden'));
-    document.getElementById(`hsec_${k}`).classList.remove('hidden');
+    document.getElementById(`hsec_${k}`)?.classList.remove('hidden');
     document.querySelectorAll('.hTabBtn').forEach(b => { if (!b.classList.contains('hidden')) b.className = 'hTabBtn px-4 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap'; });
-    document.getElementById(`ht_${k}`).className = `hTabBtn px-4 py-2.5 rounded-xl ${k === 'BLOOD' ? 'bg-rose-600 text-white' : 'bg-[#00D2B8] text-[#0F172A]'} whitespace-nowrap`;
+    const activeBtn = document.getElementById(`ht_${k}`);
+    if (activeBtn) activeBtn.className = `hTabBtn px-4 py-2.5 rounded-xl ${k === 'BLOOD' ? 'bg-rose-600 text-white' : 'bg-[#00D2B8] text-[#0F172A]'} whitespace-nowrap`;
     if (k === 'SETTINGS') setTimeout(initSetMap, 150);
   }
 
-  function formatAge(dtStr) { if (!dtStr) return 'Fresh'; const hrs = Math.max(0, Math.floor((Date.now() - new Date(dtStr).getTime()) / 3600000)); return hrs < 1 ? 'এইমাত্র' : hrs < 24 ? `${hrs} ঘ. আগে` : `${Math.floor(hrs / 24)} দিন আগে`; }
+  function formatAge(dt) { if (!dt) return 'Fresh'; const h = Math.max(0, Math.floor((Date.now() - new Date(dt).getTime()) / 3600000)); return h < 1 ? 'এইমাত্র' : h < 24 ? `${h} ঘ. আগে` : `${Math.floor(h / 24)} দিন আগে`; }
 
   async function loadHospitalMe() {
     const r = await fetch(`${API}/api/hospital/me?t=${Date.now()}`, { headers: { Authorization: `Bearer ${hToken}` } });
@@ -399,29 +388,36 @@
     const d = await r.json(); curHospital = d.hospital;
     const oType = (curHospital.org_type || 'HOSPITAL').toUpperCase(), verified = !!curHospital.is_verified;
     document.getElementById('hAuthBox').classList.add('hidden'); document.getElementById('hDashBox').classList.remove('hidden');
-    document.getElementById('hd_name').innerText = curHospital.name;
-    document.getElementById('hd_type_badge').innerText = oType;
+    document.getElementById('hd_name').innerText = curHospital.name; document.getElementById('hd_type_badge').innerText = oType;
     document.getElementById('hd_sub').innerText = `${curHospital.address || '-'} • ${curHospital.phone}`;
     if (curHospital.logo_url) { document.getElementById('hd_logo').src = curHospital.logo_url; document.getElementById('hd_logo').classList.remove('hidden'); document.getElementById('hd_logo_ph').classList.add('hidden'); document.getElementById('hs_logo_prev').src = curHospital.logo_url; document.getElementById('hs_logo_prev').classList.remove('hidden'); }
     const badge = document.getElementById('hd_badge');
-    badge.innerText = verified ? 'VERIFIED' : 'UNVERIFIED (Blood & Donors Only)';
+    badge.innerText = verified ? 'VERIFIED' : 'UNVERIFIED';
     badge.className = verified ? 'px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#00D2B8] text-[#0F172A]' : 'px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-900 text-amber-300';
     document.getElementById('unverifiedAlert').classList.toggle('hidden', verified);
 
+    // কেয়ারগিভারের জন্য Blood Bank বন্ধ এবং প্যাকেজ প্রধান ট্যাব করা
+    const isCaregiver = (oType === 'CAREGIVER');
+    document.getElementById('ht_BLOOD').classList.toggle('hidden', isCaregiver);
+    document.getElementById('ht_CAREGIVER').classList.toggle('hidden', !isCaregiver);
+    document.getElementById('ht_DONORS').classList.toggle('hidden', isCaregiver);
     document.getElementById('ht_BEDS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
     document.getElementById('ht_TESTS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
     document.getElementById('ht_DOCTORS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
     document.getElementById('ht_APPOINTMENTS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
-    document.getElementById('ht_CAREGIVER').classList.toggle('hidden', !(verified && (oType === 'CAREGIVER' || !['HOSPITAL','NGO','FOUNDATION'].includes(oType))));
-    document.getElementById('ht_NGO_PROJ').classList.toggle('hidden', !(verified && (oType === 'NGO' || oType === 'FOUNDATION' || !['HOSPITAL','CAREGIVER'].includes(oType))));
+    document.getElementById('ht_NGO_PROJ').classList.toggle('hidden', !(oType === 'NGO' || oType === 'FOUNDATION'));
+
+    showHTab(isCaregiver ? 'CAREGIVER' : 'BLOOD');
 
     document.getElementById('hs_name').value = curHospital.name || ''; document.getElementById('hs_phone').value = curHospital.phone || '';
     document.getElementById('hs_ephone').value = curHospital.emergency_phone || ''; document.getElementById('hs_website').value = curHospital.website || '';
     document.getElementById('hs_addr').value = curHospital.address || ''; document.getElementById('hs_lat').value = curHospital.lat || 23.8103; document.getElementById('hs_lng').value = curHospital.lng || 90.4125;
 
-    document.getElementById('bloodGrid').innerHTML = (d.stocks || []).map(s => `<div class="bg-slate-800 p-3.5 rounded-2xl border ${s.bags > 0 ? 'border-rose-500/50' : 'border-slate-700'} space-y-2"><div class="flex justify-between items-center"><span class="text-lg font-black text-rose-400">${s.blood_group}</span><span class="px-2 py-0.5 rounded bg-slate-900 text-[10px] font-bold text-[#00D2B8]">${s.component}</span></div><div class="text-2xl font-black text-white">${s.bags} <span class="text-xs font-normal text-slate-400">ব্যাগ</span></div><div class="text-[11px] text-amber-300">বয়স: ${formatAge(s.collected_at)}</div><div class="flex gap-2 pt-1"><button onclick="adjBlood('${s.blood_group}','${s.component}',-1)" class="flex-1 bg-slate-900 py-1.5 rounded-lg font-black">-</button><button onclick="adjBlood('${s.blood_group}','${s.component}',1)" class="flex-1 bg-rose-600 py-1.5 rounded-lg font-black text-white">+</button></div></div>`).join('') || '<p class="text-slate-500 col-span-4">রক্তের স্টক নেই।</p>';
+    document.getElementById('bloodGrid').innerHTML = (d.stocks || []).map(s => `<div class="bg-slate-800 p-3 rounded-2xl border ${s.bags > 0 ? 'border-rose-500/50' : 'border-slate-700'} space-y-1.5"><div class="flex justify-between"><b class="text-rose-400 text-base">${s.blood_group}</b><span class="text-[10px] text-[#00D2B8]">${s.component}</span></div><div class="text-xl font-black">${s.bags} ব্যাগ</div><div class="text-[10px] text-amber-300">${formatAge(s.collected_at)}</div><div class="flex gap-2 pt-1"><button onclick="adjBlood('${s.blood_group}','${s.component}',-1)" class="flex-1 bg-slate-900 py-1 rounded font-bold">-</button><button onclick="adjBlood('${s.blood_group}','${s.component}',1)" class="flex-1 bg-rose-600 py-1 rounded font-bold text-white">+</button></div></div>`).join('') || '<p class="text-slate-500 col-span-4">রক্তের স্টক নেই</p>';
+    document.getElementById('donorsGrid').innerHTML = (d.voluntary_donors || []).map(dn => `<div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700 flex items-center gap-2.5">${dn.photo_url ? `<img onclick="openPhotoPreview('${dn.name}','${dn.photo_url}')" src="${dn.photo_url}" class="w-10 h-10 rounded-full object-cover border border-rose-500" />` : `<div class="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center font-bold text-rose-400">${dn.blood_group}</div>`}<div class="flex-1"><b class="text-white">${dn.name} (${dn.blood_group})</b><div class="text-[#00D2B8]">${dn.phone}</div></div><button onclick="delDonor(${dn.id})" class="text-rose-400 font-bold">Del</button></div>`).join('') || '<p class="text-slate-500 col-span-3">রক্তদাতা নেই</p>';
 
-    document.getElementById('donorsGrid').innerHTML = (d.voluntary_donors || []).map(dn => `<div class="bg-slate-800 p-3 rounded-xl border border-slate-700 flex items-center gap-3">${dn.photo_url ? `<img onclick="openPhotoPreview('${dn.name}','${dn.photo_url}')" src="${dn.photo_url}" class="w-12 h-12 rounded-full object-cover border border-rose-500 cursor-pointer" />` : `<div class="w-12 h-12 rounded-full bg-slate-900 flex items-center justify-center font-black text-rose-400">${dn.blood_group}</div>`}<div class="flex-1"><div class="font-extrabold text-white">${dn.name} <span class="text-rose-400">(${dn.blood_group})</span></div><div class="text-[#00D2B8]">${dn.phone}</div><div class="text-slate-400">${dn.location || '-'}</div></div><button onclick="delDonor(${dn.id})" class="text-rose-400 font-bold">Del</button></div>`).join('') || '<p class="text-slate-500 col-span-3">কোনো রক্তদাতা যোগ করা হয়নি</p>';
+    document.getElementById('caregiverGrid').innerHTML = (curHospital.caregiver_packages || []).map((c, idx) => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center border border-slate-700"><div><span class="text-[10px] text-[#A3E635]">[${c.type}]</span> <b class="text-white">${c.title}</b><div>৳${c.price} • ${c.duration||''}</div></div><button onclick="delProfileItem('caregiver_packages',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
+    document.getElementById('ngoGrid').innerHTML = (curHospital.ngo_projects || []).map((n, idx) => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center border border-slate-700"><div><b class="text-white">${n.title}</b><div>৳${n.amount||0} (${n.tag||'Project'})</div></div><button onclick="delProfileItem('ngo_projects',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
 
     if (verified) {
       document.getElementById('bd_av').value = curHospital.avail_beds || 0; document.getElementById('bd_tot').value = curHospital.total_beds || 0;
@@ -430,49 +426,29 @@
       document.getElementById('ccu_av').value = curHospital.avail_ccu || 0; document.getElementById('ccu_tot').value = curHospital.total_ccu || 0;
       document.getElementById('hd_nurses').value = curHospital.nurse_count || 0; document.getElementById('hd_staff').value = curHospital.staff_count || 0;
 
-      document.getElementById('testsGrid').innerHTML = (curHospital.medical_tests || []).map((t, idx) => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b class="text-white">${t.name}</b> <span class="text-[10px] text-[#00D2B8]">[${t.icon||'BLOOD'}]</span><div>৳${t.discount_price||t.price} ${t.discount_price&&t.discount_price<t.price?`<s class="text-slate-500">৳${t.price}</s>`:''}</div></div><button onclick="delProfileItem('medical_tests',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
-      document.getElementById('opsGrid').innerHTML = (curHospital.operation_costs || []).map((o, idx) => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b class="text-white">${o.name}</b><div>৳${o.discount_price||o.price} ${o.discount_price&&o.discount_price<o.price?`<s class="text-slate-500">৳${o.price}</s>`:''}</div></div><button onclick="delProfileItem('operation_costs',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
-      document.getElementById('caregiverGrid').innerHTML = (curHospital.caregiver_packages || []).map((c, idx) => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><span class="px-2 py-0.5 rounded bg-slate-900 text-[#A3E635] text-[10px] font-bold">${c.type}</span> <b class="text-white ml-1">${c.title}</b><div>৳${c.price} • ${c.duration||''}</div><div class="text-slate-400 text-[10px]">${c.desc||''}</div></div><button onclick="delProfileItem('caregiver_packages',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
-      document.getElementById('ngoGrid').innerHTML = (curHospital.ngo_projects || []).map((n, idx) => `<div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center"><div><span class="px-2 py-0.5 rounded bg-slate-900 text-amber-400 text-[10px] font-bold">${n.tag||'Project'}</span> <b class="text-white ml-1">${n.title}</b><div>প্যাকেজ: ৳${n.amount||0}</div><div class="text-slate-400 text-[10px]">${n.desc||''}</div></div><button onclick="delProfileItem('ngo_projects',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
-
-      document.getElementById('doctorsGrid').innerHTML = (d.doctors || []).map(doc => `<div class="bg-slate-800 p-3 rounded-2xl border border-slate-700 flex items-center gap-3">${doc.photo_url ? `<img onclick="openPhotoPreview('${doc.name}','${doc.photo_url}')" src="${doc.photo_url}" class="w-14 h-14 rounded-full object-cover border-2 cursor-pointer ${doc.is_online ? 'border-[#A3E635]' : 'border-rose-500'}" />` : `<div class="w-14 h-14 rounded-full bg-slate-900 flex items-center justify-center font-black text-[#00D2B8]">DR</div>`}<div class="flex-1"><div class="font-extrabold text-white text-sm">${doc.name}</div><div class="text-[#00D2B8] font-bold">${doc.specialty} • ${doc.qualification || ''}</div><div class="text-slate-300">ফি: ৳${doc.fee} • ${doc.schedule_text || ''}</div><div class="flex gap-2 mt-2"><button onclick="toggleDocOnline(${doc.id})" class="px-3 py-1 rounded-lg font-extrabold ${doc.is_online ? 'bg-emerald-600 text-white' : 'bg-rose-700 text-white'}">${doc.is_online ? 'Online' : 'Offline'}</button><button onclick="delDoctor(${doc.id})" class="px-2.5 py-1 rounded-lg bg-slate-900 text-rose-400 font-bold">Del</button></div></div></div>`).join('') || '<p class="text-slate-500">ডাক্তার নেই</p>';
-      document.getElementById('appointmentsList').innerHTML = (d.appointments || []).map(ap => `<div class="bg-slate-800 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-2"><div><div class="font-extrabold text-white">${ap.patient_name} (${ap.patient_phone})</div><div class="text-[#00D2B8]">ডাক্তার: ${ap.doctor_name || '-'} • তারিখ: ${ap.appointment_date}</div></div><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded font-bold bg-slate-900 text-[#A3E635]">${ap.status}</span><button onclick="setApptStatus(${ap.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">Confirm</button><button onclick="setApptStatus(${ap.id},'COMPLETED')" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-2.5 py-1 rounded-lg">Done</button><button onclick="setApptStatus(${ap.id},'CANCELLED')" class="bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">X</button></div></div>`).join('') || '<p class="text-slate-500">অ্যাপয়েন্টমেন্ট নেই</p>';
+      document.getElementById('testsGrid').innerHTML = (curHospital.medical_tests || []).map((t, idx) => `<div class="bg-slate-800 p-2 rounded-xl flex justify-between"><div><b>${t.name}</b> (${t.icon})<div>৳${t.discount_price||t.price}</div></div><button onclick="delProfileItem('medical_tests',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
+      document.getElementById('opsGrid').innerHTML = (curHospital.operation_costs || []).map((o, idx) => `<div class="bg-slate-800 p-2 rounded-xl flex justify-between"><div><b>${o.name}</b><div>৳${o.discount_price||o.price}</div></div><button onclick="delProfileItem('operation_costs',${idx})" class="text-rose-400 font-bold">Del</button></div>`).join('');
+      document.getElementById('doctorsGrid').innerHTML = (d.doctors || []).map(doc => `<div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700 flex items-center gap-2.5">${doc.photo_url ? `<img onclick="openPhotoPreview('${doc.name}','${doc.photo_url}')" src="${doc.photo_url}" class="w-12 h-12 rounded-full object-cover border" />` : ''}<div class="flex-1"><b>${doc.name}</b><div class="text-[#00D2B8]">${doc.specialty} • ৳${doc.fee}</div><div class="mt-1"><button onclick="toggleDocOnline(${doc.id})" class="px-2 py-0.5 rounded text-[10px] font-bold ${doc.is_online?'bg-emerald-600 text-white':'bg-rose-700 text-white'}">${doc.is_online?'Online':'Offline'}</button><button onclick="delDoctor(${doc.id})" class="ml-2 text-rose-400 font-bold">Del</button></div></div></div>`).join('') || '<p class="text-slate-500">ডাক্তার নেই</p>';
+      document.getElementById('appointmentsList').innerHTML = (d.appointments || []).map(ap => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between items-center"><div><b>${ap.patient_name} (${ap.patient_phone})</b><div class="text-[#00D2B8]">${ap.doctor_name} • ${ap.appointment_date}</div></div><div class="flex gap-1"><span class="px-2 py-0.5 rounded bg-slate-900">${ap.status}</span><button onclick="setApptStatus(${ap.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] px-2 py-0.5 rounded font-bold">Confirm</button><button onclick="setApptStatus(${ap.id},'COMPLETED')" class="bg-[#A3E635] text-[#0F172A] px-2 py-0.5 rounded font-bold">Done</button></div></div>`).join('') || '<p class="text-slate-500">অ্যাপয়েন্টমেন্ট নেই</p>';
     }
   }
 
   async function saveBloodRow() { await fetch(`${API}/api/hospital/blood`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ blood_group: document.getElementById('b_group').value, component: document.getElementById('b_comp').value, bags: Number(document.getElementById('b_bags').value || 0), age_hours: Number(document.getElementById('b_age').value || 0) }) }); loadHospitalMe(); }
-  async function adjBlood(blood_group, component, delta) { await fetch(`${API}/api/hospital/blood`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ blood_group, component, delta }) }); loadHospitalMe(); }
-  async function addDonor() {
-    const name = document.getElementById('dn_name').value.trim(), phone = document.getElementById('dn_phone').value.trim();
-    if (!name || !phone) return alert('ডোনারের নাম ও ফোন দিন');
-    await fetch(`${API}/api/hospital/donors`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ name, phone, blood_group: document.getElementById('dn_group').value, location: document.getElementById('dn_loc').value.trim(), photo_url: document.getElementById('dn_photo_b64').value || null }) });
-    ['dn_name','dn_phone','dn_loc','dn_photo_b64'].forEach(id => document.getElementById(id).value = ''); loadHospitalMe();
-  }
+  async function adjBlood(b, c, delta) { await fetch(`${API}/api/hospital/blood`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ blood_group: b, component: c, delta }) }); loadHospitalMe(); }
+  async function addDonor() { const n = document.getElementById('dn_name').value.trim(), p = document.getElementById('dn_phone').value.trim(); if (!n || !p) return alert('নাম ও ফোন দিন'); await fetch(`${API}/api/hospital/donors`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ name: n, phone: p, blood_group: document.getElementById('dn_group').value, location: document.getElementById('dn_loc').value.trim(), photo_url: document.getElementById('dn_photo_b64').value || null }) }); ['dn_name','dn_phone','dn_loc','dn_photo_b64'].forEach(id => document.getElementById(id).value = ''); loadHospitalMe(); }
   async function delDonor(id) { await fetch(`${API}/api/hospital/donors/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${hToken}` } }); loadHospitalMe(); }
-
-  async function saveBedsAndStaff() {
-    await fetch(`${API}/api/hospital/beds`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ avail_beds: document.getElementById('bd_av').value, total_beds: document.getElementById('bd_tot').value, avail_icu: document.getElementById('icu_av').value, total_icu: document.getElementById('icu_tot').value, avail_nicu: document.getElementById('nicu_av').value, total_nicu: document.getElementById('nicu_tot').value, avail_ccu: document.getElementById('ccu_av').value, total_ccu: document.getElementById('ccu_tot').value }) });
-    await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ nurse_count: document.getElementById('hd_nurses').value, staff_count: document.getElementById('hd_staff').value }) });
-    alert('শয্যা ও স্টাফ আপডেট হয়েছে!'); loadHospitalMe();
-  }
-
-  async function updateJsonField(field, list) { await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ [field]: list }) }); loadHospitalMe(); }
-  async function delProfileItem(field, idx) { const arr = [...(curHospital[field] || [])]; arr.splice(idx, 1); updateJsonField(field, arr); }
+  async function saveBedsAndStaff() { await fetch(`${API}/api/hospital/beds`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ avail_beds: document.getElementById('bd_av').value, total_beds: document.getElementById('bd_tot').value, avail_icu: document.getElementById('icu_av').value, total_icu: document.getElementById('icu_tot').value, avail_nicu: document.getElementById('nicu_av').value, total_nicu: document.getElementById('nicu_tot').value, avail_ccu: document.getElementById('ccu_av').value, total_ccu: document.getElementById('ccu_tot').value }) }); await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ nurse_count: document.getElementById('hd_nurses').value, staff_count: document.getElementById('hd_staff').value }) }); alert('সেভ হয়েছে!'); loadHospitalMe(); }
+  async function updateJsonField(f, list) { await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ [f]: list }) }); loadHospitalMe(); }
+  async function delProfileItem(f, idx) { const arr = [...(curHospital[f] || [])]; arr.splice(idx, 1); updateJsonField(f, arr); }
   function addMedicalTest() { const n = document.getElementById('ts_name').value.trim(), p = Number(document.getElementById('ts_price').value || 0); if (!n || !p) return alert('নাম ও ফি দিন'); const arr = [...(curHospital.medical_tests || []), { icon: document.getElementById('ts_icon').value, name: n, price: p, discount_price: Number(document.getElementById('ts_disc').value || p) }]; ['ts_name','ts_price','ts_disc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('medical_tests', arr); }
   function addOperationCost() { const n = document.getElementById('op_name').value.trim(), p = Number(document.getElementById('op_price').value || 0); if (!n || !p) return alert('নাম ও খরচ দিন'); const arr = [...(curHospital.operation_costs || []), { name: n, price: p, discount_price: Number(document.getElementById('op_disc').value || p) }]; ['op_name','op_price','op_disc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('operation_costs', arr); }
-  function addCaregiverPkg() { const t = document.getElementById('cg_title').value.trim(), p = Number(document.getElementById('cg_price').value || 0); if (!t || !p) return alert('সার্ভিস ও ফি দিন'); const arr = [...(curHospital.caregiver_packages || []), { type: document.getElementById('cg_type').value, title: t, duration: document.getElementById('cg_dur').value.trim(), price: p, desc: document.getElementById('cg_desc').value.trim() }]; ['cg_title','cg_dur','cg_price','cg_desc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('caregiver_packages', arr); }
-  function addNgoProj() { const t = document.getElementById('ng_title').value.trim(); if (!t) return alert('প্রজেক্টের নাম দিন'); const arr = [...(curHospital.ngo_projects || []), { title: t, amount: Number(document.getElementById('ng_amount').value || 0), tag: document.getElementById('ng_tag').value.trim(), desc: document.getElementById('ng_desc').value.trim() }]; ['ng_title','ng_amount','ng_tag','ng_desc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('ngo_projects', arr); }
-
-  async function saveHospitalSettings() {
-    const body = { phone: document.getElementById('hs_phone').value.trim(), emergency_phone: document.getElementById('hs_ephone').value.trim(), website: document.getElementById('hs_website').value.trim(), address: document.getElementById('hs_addr').value.trim(), lat: document.getElementById('hs_lat').value, lng: document.getElementById('hs_lng').value, logo_url: document.getElementById('hs_logo_b64').value || undefined, current_password: document.getElementById('hs_cur_pass').value, new_password: document.getElementById('hs_new_pass').value };
-    const r = await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify(body) });
-    const d = await r.json(); if (!r.ok) return alert(d.error || 'ব্যর্থ');
-    document.getElementById('hs_cur_pass').value = ''; document.getElementById('hs_new_pass').value = ''; alert('সেটিংস সেভ হয়েছে!'); loadHospitalMe();
-  }
-  async function addDoctor() { const name = document.getElementById('dr_name').value.trim(); if (!name) return alert('ডাক্তারের নাম দিন'); await fetch(`${API}/api/hospital/doctors`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ name, specialty: document.getElementById('dr_spec').value.trim(), qualification: document.getElementById('dr_qual').value.trim(), fee: document.getElementById('dr_fee').value, schedule_text: document.getElementById('dr_sched').value.trim(), photo_url: document.getElementById('dr_photo_b64').value || null }) }); ['dr_name','dr_spec','dr_qual','dr_sched','dr_photo_b64'].forEach(id => document.getElementById(id).value = ''); loadHospitalMe(); }
+  function addCaregiverPkg() { const t = document.getElementById('cg_title').value.trim(), p = Number(document.getElementById('cg_price').value || 0); if (!t || !p) return alert('নাম ও ফি দিন'); const arr = [...(curHospital.caregiver_packages || []), { type: document.getElementById('cg_type').value, title: t, duration: document.getElementById('cg_dur').value.trim(), price: p, desc: document.getElementById('cg_desc').value.trim() }]; ['cg_title','cg_dur','cg_price','cg_desc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('caregiver_packages', arr); }
+  function addNgoProj() { const t = document.getElementById('ng_title').value.trim(); if (!t) return alert('প্রজেক্ট নাম দিন'); const arr = [...(curHospital.ngo_projects || []), { title: t, amount: Number(document.getElementById('ng_amount').value || 0), tag: document.getElementById('ng_tag').value.trim(), desc: document.getElementById('ng_desc').value.trim() }]; ['ng_title','ng_amount','ng_tag','ng_desc'].forEach(id => document.getElementById(id).value = ''); updateJsonField('ngo_projects', arr); }
+  async function saveHospitalSettings() { const body = { phone: document.getElementById('hs_phone').value.trim(), emergency_phone: document.getElementById('hs_ephone').value.trim(), website: document.getElementById('hs_website').value.trim(), address: document.getElementById('hs_addr').value.trim(), lat: document.getElementById('hs_lat').value, lng: document.getElementById('hs_lng').value, logo_url: document.getElementById('hs_logo_b64').value || undefined, current_password: document.getElementById('hs_cur_pass').value, new_password: document.getElementById('hs_new_pass').value }; const r = await fetch(`${API}/api/hospital/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify(body) }); if (!r.ok) return alert('ব্যর্থ'); document.getElementById('hs_cur_pass').value = ''; document.getElementById('hs_new_pass').value = ''; alert('সেটিংস সেভ হয়েছে!'); loadHospitalMe(); }
+  async function addDoctor() { const n = document.getElementById('dr_name').value.trim(); if (!n) return alert('ডাক্তারের নাম দিন'); await fetch(`${API}/api/hospital/doctors`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ name: n, specialty: document.getElementById('dr_spec').value.trim(), qualification: document.getElementById('dr_qual').value.trim(), fee: document.getElementById('dr_fee').value, schedule_text: document.getElementById('dr_sched').value.trim(), photo_url: document.getElementById('dr_photo_b64').value || null }) }); ['dr_name','dr_spec','dr_qual','dr_sched','dr_photo_b64'].forEach(id => document.getElementById(id).value = ''); loadHospitalMe(); }
   async function toggleDocOnline(id) { await fetch(`${API}/api/hospital/doctors/${id}/toggle`, { method: 'PUT', headers: { Authorization: `Bearer ${hToken}` } }); loadHospitalMe(); }
   async function delDoctor(id) { if (!confirm('মুছে ফেলবেন?')) return; await fetch(`${API}/api/hospital/doctors/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${hToken}` } }); loadHospitalMe(); }
-  async function setApptStatus(id, status) { await fetch(`${API}/api/hospital/appointments/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ status }) }); loadHospitalMe(); }
+  async function setApptStatus(id, st) { await fetch(`${API}/api/hospital/appointments/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` }, body: JSON.stringify({ status: st }) }); loadHospitalMe(); }
   </script>
 </body>
 </html>
