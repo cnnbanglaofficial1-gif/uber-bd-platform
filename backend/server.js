@@ -274,11 +274,14 @@ function decodePolyline(encoded) {
 
 async function fetchShortestRoute(waypoints) {
   const cfg = await getSettingsMap();
+  const approxKm = waypoints.length >= 2 ? haversineKm(waypoints[0][1], waypoints[0][0], waypoints[waypoints.length - 1][1], waypoints[waypoints.length - 1][0]) : 0;
+  const isLong = approxKm > 35;
+
   if (cfg.map_provider === 'BARIKOI' && cfg.barikoi_api_key && String(cfg.barikoi_api_key).trim().length > 6 && waypoints.length >= 2) {
     try {
       const bKey = cfg.barikoi_api_key.trim();
       const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-      const bRes = await axios.get(`https://barikoi.xyz/v2/api/route/${coordStr}?api_key=${encodeURIComponent(bKey)}&geometries=polyline`, { timeout: 3500 });
+      const bRes = await axios.get(`https://barikoi.xyz/v2/api/route/${coordStr}?api_key=${encodeURIComponent(bKey)}&geometries=polyline`, { timeout: 9000 });
       if (bRes.data?.routes?.length) {
         const best = [...bRes.data.routes].sort((a, b) => Number(a.distance || 0) - Number(b.distance || 0))[0];
         const coords = typeof best.geometry === 'string' ? decodePolyline(best.geometry) : (best.geometry?.coordinates || []).map(([lng, lat]) => [lat, lng]);
@@ -288,28 +291,31 @@ async function fetchShortestRoute(waypoints) {
       }
     } catch {}
   }
+
   if (cfg.map_provider === 'GOOGLE_MAPS' && cfg.google_maps_api_key && String(cfg.google_maps_api_key).trim().length > 10 && waypoints.length >= 2) {
     const gKey = cfg.google_maps_api_key.trim();
     try {
       const orig = `${waypoints[0][1]},${waypoints[0][0]}`, dest = `${waypoints[waypoints.length - 1][1]},${waypoints[waypoints.length - 1][0]}`;
       const mid = waypoints.slice(1, -1).map(([lng, lat]) => `${lat},${lng}`).join('|');
-      const gRes = await axios.get(`https://maps.googleapis.com/maps/api/directions/json?origin=${orig}&destination=${dest}${mid ? `&waypoints=${encodeURIComponent(mid)}` : ''}&alternatives=true&key=${gKey}`, { timeout: 3500 });
+      const gRes = await axios.get(`https://maps.googleapis.com/maps/api/directions/json?origin=${orig}&destination=${dest}${mid ? `&waypoints=${encodeURIComponent(mid)}` : ''}&alternatives=${isLong ? 'false' : 'true'}&key=${gKey}`, { timeout: 9000 });
       if (gRes.data.routes?.length) {
         const sorted = gRes.data.routes.map((rt) => ({ distM: rt.legs.reduce((s, l) => s + l.distance.value, 0), durS: rt.legs.reduce((s, l) => s + l.duration.value, 0), coords: decodePolyline(rt.overview_polyline.points) })).sort((a, b) => a.distM - b.distM);
         return { distanceKm: Number((sorted[0].distM / 1000).toFixed(2)), durationMin: Math.max(1, Math.round(sorted[0].durS / 60)), routeCoords: sorted[0].coords };
       }
     } catch {}
   }
+
   if (waypoints.length >= 2) {
     try {
       const coordStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';');
-      const osrm = await axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&alternatives=true&geometries=geojson`, { timeout: 3800 });
+      const osrm = await axios.get(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=${isLong ? 'simplified' : 'full'}&alternatives=${isLong ? 'false' : 'true'}&geometries=geojson`, { timeout: 9000 });
       if (osrm.data.routes?.length) {
         const best = [...osrm.data.routes].sort((a, b) => a.distance - b.distance)[0];
         return { distanceKm: Number((best.distance / 1000).toFixed(2)), durationMin: Math.max(1, Math.round(best.duration / 60)), routeCoords: best.geometry.coordinates.map(([lng, lat]) => [lat, lng]) };
       }
     } catch {}
   }
+
   let distanceKm = 0;
   for (let i = 1; i < waypoints.length; i++) distanceKm += haversineKm(waypoints[i - 1][1], waypoints[i - 1][0], waypoints[i][1], waypoints[i][0]) * 1.2;
   return { distanceKm: Number(distanceKm.toFixed(2)), durationMin: Math.max(5, Math.round(distanceKm * 3)), routeCoords: waypoints.map(([lng, lat]) => [lat, lng]) };
