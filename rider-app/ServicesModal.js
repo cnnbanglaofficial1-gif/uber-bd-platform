@@ -55,6 +55,8 @@ export default function ServicesModal({
   const [rentQty, setRentQty] = useState('7');
   const [rentDate, setRentDate] = useState('');
   const [rentLoc, setRentLoc] = useState(pickupAddress || '');
+  const [rentPhone, setRentPhone] = useState(user?.phone || '');
+  const [rentEmail, setRentEmail] = useState(user?.email || '');
   const [rentBudget, setRentBudget] = useState('');
   const [rentNotes, setRentNotes] = useState('');
 
@@ -83,7 +85,10 @@ export default function ServicesModal({
 
   useEffect(() => {
     if (!visible) return;
-    if (user) { if (!mPhone) setMPhone(user.phone || ''); if (!mEmail) setMEmail(user.email || ''); }
+    if (user) {
+      if (!mPhone) setMPhone(user.phone || ''); if (!mEmail) setMEmail(user.email || '');
+      if (!rentPhone) setRentPhone(user.phone || ''); if (!rentEmail) setRentEmail(user.email || '');
+    }
     if (!mLoc && pickupAddress) setMLoc(pickupAddress);
     if (!rentLoc && pickupAddress) setRentLoc(pickupAddress);
     if (mode === 'MONTHLY' || mode === 'TRUCK') loadMyRentals();
@@ -105,15 +110,17 @@ export default function ServicesModal({
   };
 
   const submitTruckRent = async () => {
-    if (!rentQty || !rentDate.trim() || !rentLoc.trim()) return Alert.alert('Required', bn ? 'মেয়াদ, তারিখ এবং লোকেশন দিন' : 'Enter duration, start date & location');
+    if (!rentQty || !rentDate.trim() || !rentLoc.trim() || !rentPhone.trim()) {
+      return Alert.alert('Required', bn ? 'মেয়াদ, তারিখ, মোবাইল নম্বর ও লোকেশন দিন' : 'Enter duration, start date, phone & location');
+    }
     setLoading(true);
     try {
       await axios.post(`${API}/api/truck/rent-request`, {
         vehicle_type: rentTruckType, duration_text: `${rentQty} ${rentUnit}`, start_date: rentDate.trim(),
-        location: rentLoc.trim(), budget: Number(rentBudget || 0), notes: rentNotes.trim()
+        location: rentLoc.trim(), phone: rentPhone.trim(), email: rentEmail.trim(), budget: Number(rentBudget || 0), notes: rentNotes.trim()
       }, { headers: { Authorization: `Bearer ${token}` } });
       setRentBudget(''); setRentNotes(''); loadMyRentals();
-      Alert.alert(bn ? 'রিকোয়েস্ট জমা হয়েছে' : 'Truck Rent Submitted', bn ? 'আমাদের কাস্টমার কেয়ার টিম শীঘ্রই আপনার সাথে যোগাযোগ করবে!' : 'Our customer care team will contact you shortly!');
+      Alert.alert(bn ? 'রিকোয়েস্ট জমা হয়েছে' : 'Truck Rent Submitted', bn ? 'আমাদের কাস্টমার কেয়ার টিম শীঘ্রই আপনার সাথে যোগাযোগ করবে!' : 'Customer care will contact you soon!');
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
     setLoading(false);
   };
@@ -291,6 +298,10 @@ export default function ServicesModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+                <Text style={styles.lbl}>{bn ? 'আপনার মোবাইল নম্বর *' : 'Contact Mobile Number *'}</Text>
+                <TextInput style={styles.input} keyboardType="phone-pad" value={rentPhone} onChangeText={setRentPhone} placeholder="017XXXXXXXX" />
+                <Text style={styles.lbl}>Email (Optional)</Text>
+                <TextInput style={styles.input} keyboardType="email-address" autoCapitalize="none" value={rentEmail} onChangeText={setRentEmail} placeholder="example@gmail.com" />
                 <Text style={styles.lbl}>{bn ? 'কবে থেকে লাগবে? *' : 'Start Date *'}</Text>
                 <TextInput style={styles.input} placeholder="e.g. 15 Dec 2026" value={rentDate} onChangeText={setRentDate} />
                 <Text style={styles.lbl}>{bn ? 'কোন লোকেশনের জন্য লাগবে? *' : 'Location *'}</Text>
@@ -364,7 +375,7 @@ export default function ServicesModal({
             <Text style={styles.lbl}>{t.locLbl}</Text><TextInput style={styles.input} value={mLoc} onChangeText={setMLoc} />
             <Text style={styles.lbl}>{t.notesLbl}</Text><TextInput style={styles.input} value={mNotes} onChangeText={setMNotes} />
             <TouchableOpacity style={styles.navyBtn} onPress={submitMonthly} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{t.submitMonthlyBtn}</Text>}</TouchableOpacity>
-            {myRentals.filter((m) => m.purpose !== 'Commercial Cargo Rent').map((mr) => <View key={mr.id} style={styles.reqCard}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800' }}>{mr.vehicle_type} • {mr.brand_model}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : '#d97706' }}>{mr.status}</Text></View><Text style={{ fontSize: 12, color: '#475569' }}>{mr.start_date} • ৳{mr.offered_budget}</Text></View>)}
+            {myRentals.filter((m) => m.purpose !== 'Commercial Cargo Rent').map((mr) => <View key={mr.id} style={styles.reqCard}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', color: '#0F172A' }}>{mr.vehicle_type} • {mr.brand_model}</Text><Text style={{ fontWeight: '900', color: mr.status === 'CONFIRMED' ? '#059669' : '#d97706' }}>{mr.status}</Text></View><Text style={{ fontSize: 12, color: '#475569' }}>{mr.start_date} • ৳{mr.offered_budget}</Text></View>)}
           </ScrollView>
         )}
       </KeyboardAvoidingView>

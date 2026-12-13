@@ -118,6 +118,9 @@ export default function AccountModal({
     { key: 'NAGAD', title: 'Nagad', sub: bn ? 'নগদ পেমেন্ট' : 'Pay via Nagad', enabled: pubSettings.enable_nagad !== 'false' },
     { key: 'CARD', title: 'Card', sub: bn ? 'ডেবিট / ক্রেডিট কার্ড' : 'Pay via Card', enabled: pubSettings.enable_card === 'true' }
   ].filter((p) => p.enabled);
+
+  const signOutLabel = t.signOut || (bn ? 'লগআউট করুন' : 'Sign Out');
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={[styles.container, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -189,7 +192,8 @@ export default function AccountModal({
                     <Text style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>{user?.phone} • {user?.email || 'No email'}</Text>
                   </View>
                   <TouchableOpacity style={styles.logoutBtn} onPress={() => { onClose(); onLogout(); }}>
-                    <Text style={{ color: '#e11d48', fontWeight: '900', fontSize: 15 }}>{t.signOut}</Text>
+                    <Ionicons name="log-out-outline" size={18} color="#e11d48" style={{ marginRight: 6 }} />
+                    <Text style={{ color: '#e11d48', fontWeight: '900', fontSize: 15 }}>{signOutLabel}</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -252,7 +256,8 @@ export default function AccountModal({
                     <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 15 }}>Language</Text><Text style={{ fontSize: 12, color: '#64748b' }}>{lang === 'bn' ? 'বাংলা' : 'English'}</Text></View>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.logoutBtn} onPress={() => { onClose(); onLogout(); }}>
-                    <Text style={{ color: '#e11d48', fontWeight: '900', fontSize: 15 }}>{t.signOut}</Text>
+                    <Ionicons name="log-out-outline" size={18} color="#e11d48" style={{ marginRight: 6 }} />
+                    <Text style={{ color: '#e11d48', fontWeight: '900', fontSize: 15 }}>{signOutLabel}</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -276,7 +281,7 @@ const styles = StyleSheet.create({
   genderBtn: { flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
   linkGoogleBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#0F172A', paddingVertical: 12, borderRadius: 12, marginBottom: 12, borderWidth: 1, borderColor: '#00D2B8' },
   navyBtn: { backgroundColor: '#0F172A', paddingVertical: 15, borderRadius: 14, alignItems: 'center', marginBottom: 24 },
-  logoutBtn: { backgroundColor: '#ffe4e6', paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
+  logoutBtn: { backgroundColor: '#ffe4e6', paddingVertical: 14, borderRadius: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
   payCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#f8fafc', padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: '#e2e8f0', marginBottom: 10 },
   applyBtn: { backgroundColor: '#00D2B8', paddingHorizontal: 18, borderRadius: 12, justifyContent: 'center' },
   drvBanner: { backgroundColor: '#0F172A', padding: 24, borderRadius: 20, alignItems: 'center', marginTop: 14 },
