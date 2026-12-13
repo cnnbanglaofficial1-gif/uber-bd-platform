@@ -147,6 +147,7 @@ export default function BloodHospitalModal({
   }, [visible, orgType, bloodGroup, component, subTab]);
 
   const submitAppointment = async () => {
+    if (!token) return Alert.alert('Login Required', bn ? 'অ্যাপয়েন্টমেন্ট বুক করার জন্য লগইন করুন।' : 'Please login first.');
     if (!bookDoc || !selectedHosp || !patName.trim() || !patPhone.trim()) return Alert.alert('Required', bn ? 'রোগীর নাম ও মোবাইল দিন' : 'Enter patient name & mobile');
     setLoading(true);
     try {
@@ -158,7 +159,9 @@ export default function BloodHospitalModal({
       setBookDoc(null); setApptNotes('');
       Alert.alert(bn ? 'বুকিং সম্পন্ন' : 'Booked!', bn ? 'ডাক্তার অ্যাপয়েন্টমেন্ট রিকোয়েস্ট পাঠানো হয়েছে!' : 'Appointment requested!');
       fetchMyAppts();
-    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Booking failed'); }
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.error || err.message || 'Booking failed');
+    }
     setLoading(false);
   };
 
@@ -166,8 +169,8 @@ export default function BloodHospitalModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: Math.max(insets.top + 4, 14), paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <View style={styles.topHeader}>
+      <View style={[styles.container, { paddingTop: 0, paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={[styles.topHeader, { paddingTop: Math.max(insets.top + 6, 16) }]}>
           <TouchableOpacity onPress={() => { if (selectedHosp) setSelectedHosp(null); else onClose(); }}>
             <Ionicons name="arrow-back" size={26} color="#fff" />
           </TouchableOpacity>
@@ -180,16 +183,10 @@ export default function BloodHospitalModal({
         {!selectedHosp && (
           <View style={styles.tabBar}>
             <TouchableOpacity onPress={() => setSubTab('SEARCH')} style={[styles.subTab, subTab === 'SEARCH' && styles.subTabActive]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="water" size={16} color="#e11d48" />
-                <Text style={{ fontWeight: '800', color: subTab === 'SEARCH' ? '#0F172A' : '#64748b' }}>{bn ? 'খুঁজুন (ব্লাড ও সেবা)' : 'Explore Network'}</Text>
-              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="water" size={16} color="#e11d48" /><Text style={{ fontWeight: '800', color: subTab === 'SEARCH' ? '#0F172A' : '#64748b' }}>{bn ? 'খুঁজুন (ব্লাড ও সেবা)' : 'Explore Network'}</Text></View>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => setSubTab('APPTS')} style={[styles.subTab, subTab === 'APPTS' && styles.subTabActive]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="calendar" size={16} color="#00D2B8" />
-                <Text style={{ fontWeight: '800', color: subTab === 'APPTS' ? '#0F172A' : '#64748b' }}>{bn ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}</Text>
-              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="calendar" size={16} color="#00D2B8" /><Text style={{ fontWeight: '800', color: subTab === 'APPTS' ? '#0F172A' : '#64748b' }}>{bn ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}</Text></View>
             </TouchableOpacity>
           </View>
         )}
@@ -259,7 +256,7 @@ export default function BloodHospitalModal({
                       <View style={styles.staffPill}><Ionicons name="people" size={16} color="#A3E635" /><Text style={styles.staffPillTxt}>Staff: {selectedHosp.staff_count || 0}</Text></View>
                     </View>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      {[{ l: 'General Beds', a: selectedHosp.avail_beds, t: selectedHosp.total_beds, c: '#00D2B8', ic: 'bed' }, { l: 'ICU Beds', a: selectedHosp.avail_icu, t: selectedHosp.total_icu, c: '#e11d48', ic: 'heart-pulse' }, { l: 'NICU Beds', a: selectedHosp.avail_nicu, t: selectedHosp.total_nicu, c: '#0284c7', ic: 'baby-carriage' }, { l: 'CCU Beds', a: selectedHosp.avail_ccu, t: selectedHosp.total_ccu, c: '#d97706', ic: 'monitor-heart' }].map((b) => {
+                      {[{ l: 'General Beds', a: selectedHosp.avail_beds, t: selectedHosp.total_beds, c: '#00D2B8', ic: 'bed' }, { l: 'ICU Beds', a: selectedHosp.avail_icu, t: selectedHosp.total_icu, c: '#e11d48', ic: 'heart-pulse' }, { l: 'NICU Beds', a: selectedHosp.avail_nicu, t: selectedHosp.total_nicu, c: '#0284c7', ic: 'baby-carriage' }, { l: 'CCU Beds', a: selectedHosp.avail_ccu, t: selectedHosp.total_ccu, c: '#d97706', ic: 'heart-pulse' }].map((b) => {
                         const tot = Math.max(1, Number(b.t || 1)), pct = Math.min(100, Math.round((Number(b.a || 0) / tot) * 100));
                         return (
                           <View key={b.l} style={styles.premBedBox}>
@@ -288,7 +285,7 @@ export default function BloodHospitalModal({
 
                 {selectedHosp.operation_costs?.length > 0 && (
                   <>
-                    <View style={styles.secRow}><MaterialCommunityIcons name="scalpel" size={18} color="#e11d48" /><Text style={styles.secHeading}>{bn ? 'অপারেশন ও সার্জারি প্যাকেজ' : 'Operation & Surgery Costs'}</Text></View>
+                    <View style={styles.secRow}><MaterialCommunityIcons name="medical-bag" size={18} color="#e11d48" /><Text style={styles.secHeading}>{bn ? 'অপারেশন ও সার্জারি প্যাকেজ' : 'Operation & Surgery Costs'}</Text></View>
                     {selectedHosp.operation_costs.map((op, idx) => (
                       <View key={idx} style={styles.priceRowCard}>
                         <Text style={{ flex: 1, fontWeight: '800', fontSize: 14, color: '#0F172A' }}>{op.name}</Text>
@@ -407,7 +404,7 @@ export default function BloodHospitalModal({
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', flex: 1 }} numberOfLines={1}>{h.name}</Text>
-                      {h.is_verified && <View style={styles.verBadge}><Ionicons name="checkmark-circle" size={12} color="#0F172A" /><Text style={{ fontSize: 10, fontWeight: '900' }}>Verified</Text></View>}
+                      {h.is_verified && <View style={styles.verBadge}><Ionicons name="checkmark-circle" size={12} color="#0F172A" /><Text style={{ fontSize: 10, fontWeight: '900', color: '#0F172A' }}>Verified</Text></View>}
                     </View>
                     <Text style={{ fontSize: 11, color: '#0284c7', fontWeight: '800' }}>{h.org_type || 'HOSPITAL'} • <Text style={{ color: '#059669' }}>{h.distance_km} km</Text></Text>
                     <Text style={{ fontSize: 11, color: '#64748b' }} numberOfLines={1}>{h.address}</Text>
