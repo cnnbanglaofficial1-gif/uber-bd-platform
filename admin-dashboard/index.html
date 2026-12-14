@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body class="bg-[#0F172A] text-slate-100 min-h-screen font-sans">
 
@@ -65,6 +66,7 @@
       <button onclick="showTab('MONTHLY')" id="t_MONTHLY" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">Monthly ও Truck Rent</button>
       <button onclick="showTab('RATES')" id="t_RATES" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">ভাড়া, প্রমো ও Quest</button>
       <button onclick="showTab('WITHDRAWS')" id="t_WITHDRAWS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">উইথড্র ও Due CSV</button>
+      <button onclick="showTab('BUS_WALLET')" id="t_BUS_WALLET" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">🚌 বাস, ওয়ালেট ও QR</button>
       <button onclick="showTab('SETTINGS')" id="t_SETTINGS" class="tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap">সেটিংস ও Add-on রেট</button>
       <button onclick="showTab('SUBADMINS')" id="t_SUBADMINS" class="tabBtn hidden px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-[#A3E635] border border-[#A3E635]/40 whitespace-nowrap">Sub-Admin অ্যাক্সেস</button>
     </div>
@@ -252,6 +254,164 @@
       <div class="grid md:grid-cols-2 gap-3"><div><label class="text-slate-400">View Radius (KM)</label><input id="set_view_rad" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">Dispatch Radius (KM)</label><input id="set_disp_rad" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">bKash Merchant</label><input id="set_bkash_m" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">bKash Link</label><input id="set_bkash_l" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">bKash QR URL</label><input id="set_bkash_q" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">Nagad Merchant</label><input id="set_nagad_m" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">Nagad Link</label><input id="set_nagad_l" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div><label class="text-slate-400">Nagad QR URL</label><input id="set_nagad_q" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div class="md:col-span-2"><label class="text-slate-400">ব্যাংক তথ্য</label><input id="set_bank" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div></div>
       <button onclick="saveSettings()" class="writeOnly bg-[#00D2B8] text-[#0F172A] font-extrabold px-6 py-3 rounded-xl text-sm">সব সেটিংস সেভ করুন</button>
     </div>
+    
+    <div id="sec_BUS_WALLET" class="tabSec hidden space-y-5 text-xs">
+  <div class="bg-slate-900 p-4 rounded-2xl border border-emerald-500/40 flex flex-wrap justify-between items-center gap-3">
+    <div>
+      <h2 class="font-extrabold text-emerald-400 text-sm">🚌 বাস মালিক পোর্টাল ও ট্রানজিট কন্ট্রোল</h2>
+      <p class="text-[11px] text-slate-400">Bus Owner Portal: <b class="text-white">https://uber-bd-platform.onrender.com/bus-owner</b></p>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="loadBusWallet()" class="bg-slate-800 border border-slate-700 text-slate-200 font-bold px-3 py-1.5 rounded-xl">↻ রিফ্রেশ</button>
+      <a href="https://uber-bd-platform.onrender.com/bus-owner" target="_blank" class="bg-emerald-500 text-slate-950 font-extrabold px-3 py-1.5 rounded-xl">পোর্টাল খুলুন ↗</a>
+    </div>
+  </div>
+
+  <!-- 1. Wallet Recharge Requests -->
+  <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+    <h3 class="font-extrabold text-[#00D2B8] text-sm">💳 ওয়ালেট রিচার্জ রিকোয়েস্ট (Approve / Reject)</h3>
+    <div id="bwRechargesList" class="space-y-2 max-h-72 overflow-y-auto"></div>
+  </div>
+
+  <!-- 2. Wallet & Bus Global Settings + Payment Gateways -->
+  <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+    <h3 class="font-extrabold text-[#A3E635] text-sm">⚙️ লোকাল বাস সেটিংস, কাস্টমার কেয়ার ও পেমেন্ট মেথড</h3>
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+      <div><label class="text-slate-400">Min Wallet (৳)</label><input id="bwMinWallet" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Auto-Settle (ঘণ্টা)</label><input id="bwAutoHours" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Grace Distance (m)</label><input id="bwGraceM" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Max PIN ভুল</label><input id="bwPinMax" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Customer Care নং</label><input id="bwCarePhone" type="text" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Gateway Mode</label>
+        <select id="bwGwMode" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700">
+          <option value="MANUAL">MANUAL (TrxID)</option><option value="BKASH_API">bKash Merchant API</option><option value="NAGAD_API">Nagad API</option><option value="BANGLA_QR_API">BanglaQR Dynamic</option><option value="SSLCOMMERZ">SSLCommerz</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid md:grid-cols-2 gap-3 pt-2">
+      <div class="bg-slate-800/70 p-3 rounded-xl space-y-1.5">
+        <b class="text-pink-400">bKash</b>
+        <div class="grid grid-cols-3 gap-1.5">
+          <select id="gwBkMode" class="p-1.5 rounded bg-slate-900 border border-slate-700"><option value="PAYMENT">Payment</option><option value="SEND_MONEY">Send Money</option><option value="CASHOUT">Cashout</option></select>
+          <input id="gwBkNum" placeholder="bKash নম্বর" class="p-1.5 rounded bg-slate-900 border border-slate-700" />
+          <label class="flex items-center gap-1"><input id="gwBkEn" type="checkbox" /> চালু</label>
+        </div>
+        <input id="gwBkIns" placeholder="নির্দেশনা" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+      </div>
+      <div class="bg-slate-800/70 p-3 rounded-xl space-y-1.5">
+        <b class="text-orange-400">Nagad</b>
+        <div class="grid grid-cols-3 gap-1.5">
+          <select id="gwNgMode" class="p-1.5 rounded bg-slate-900 border border-slate-700"><option value="SEND_MONEY">Send Money</option><option value="PAYMENT">Payment</option><option value="CASHOUT">Cashout</option></select>
+          <input id="gwNgNum" placeholder="Nagad নম্বর" class="p-1.5 rounded bg-slate-900 border border-slate-700" />
+          <label class="flex items-center gap-1"><input id="gwNgEn" type="checkbox" /> চালু</label>
+        </div>
+        <input id="gwNgIns" placeholder="নির্দেশনা" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+      </div>
+      <div class="bg-slate-800/70 p-3 rounded-xl space-y-1.5">
+        <b class="text-purple-400">Rocket</b>
+        <div class="grid grid-cols-3 gap-1.5">
+          <select id="gwRkMode" class="p-1.5 rounded bg-slate-900 border border-slate-700"><option value="SEND_MONEY">Send Money</option><option value="PAYMENT">Payment</option><option value="CASHOUT">Cashout</option></select>
+          <input id="gwRkNum" placeholder="Rocket নম্বর" class="p-1.5 rounded bg-slate-900 border border-slate-700" />
+          <label class="flex items-center gap-1"><input id="gwRkEn" type="checkbox" /> চালু</label>
+        </div>
+        <input id="gwRkIns" placeholder="নির্দেশনা" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+      </div>
+      <div class="bg-slate-800/70 p-3 rounded-xl space-y-1.5">
+        <b class="text-emerald-400">BanglaQR</b>
+        <div class="grid grid-cols-3 gap-1.5">
+          <input id="gwBqNum" placeholder="Merchant / QR ID" class="col-span-2 p-1.5 rounded bg-slate-900 border border-slate-700" />
+          <label class="flex items-center gap-1"><input id="gwBqEn" type="checkbox" /> চালু</label>
+        </div>
+        <input id="gwBqImg" placeholder="BanglaQR Image URL (ঐচ্ছিক)" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+        <input id="gwBqIns" placeholder="নির্দেশনা" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+      </div>
+    </div>
+    <button onclick="saveBusWalletSettings()" class="writeOnly bg-[#00D2B8] text-[#0F172A] font-extrabold px-5 py-2.5 rounded-xl">💾 সেটিংস সেভ করুন</button>
+  </div>
+
+  <!-- 3. User Wallet PIN Reset (Customer Care) -->
+  <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2.5">
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <h3 class="font-extrabold text-amber-400 text-sm">🔐 ইউজার Wallet PIN রিসেট ও আনলক</h3>
+      <input id="bwPinSearch" oninput="renderRiderPinList()" placeholder="ফোন বা নাম দিয়ে খুঁজুন..." class="p-2 rounded-xl bg-slate-800 border border-slate-700 w-56" />
+    </div>
+    <div id="bwRiderPinsList" class="space-y-1.5 max-h-52 overflow-y-auto"></div>
+  </div>
+
+  <!-- 4. Bus Routes & Fare Engine -->
+  <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+    <h3 class="font-extrabold text-cyan-400 text-sm">🛣️ বাস রুট ও ভাড়ার নিয়ম</h3>
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+      <input id="rtName" placeholder="রুটের নাম (মিরপুর-মতিঝিল)" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtTrans" placeholder="পরিবহন নাম (শিকড়/প্রজাপতি)" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtBase" type="number" placeholder="Base ভাড়া (৳)" value="15" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtMinKm" type="number" placeholder="Min KM" value="2" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtPerKm" type="number" placeholder="Per KM (৳)" value="3" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtMaxFare" type="number" placeholder="Max Route ভাড়া (৳)" value="60" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtGrace" type="number" placeholder="Free Grace (m)" value="80" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <input id="rtComm" type="number" placeholder="Zoddir Comm (%)" value="10" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+      <button onclick="createBusRoute()" class="writeOnly md:col-span-2 bg-cyan-400 text-slate-950 font-extrabold p-2 rounded-xl">+ রুট যোগ করুন</button>
+    </div>
+    <div id="bwRoutesList" class="space-y-2"></div>
+  </div>
+
+  <!-- 5. Bus Owners & Buses + Dynamic QR -->
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+      <h3 class="font-extrabold text-emerald-400 text-sm">👤 বাস মালিক তৈরি করুন</h3>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="boName" placeholder="মালিকের নাম *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="boPhone" placeholder="মোবাইল *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="boEmail" placeholder="ইমেইল" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="boPass" type="password" placeholder="পাসওয়ার্ড *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <button onclick="createBusOwner()" class="writeOnly col-span-2 bg-emerald-400 text-slate-950 font-extrabold p-2 rounded-xl">+ মালিক অ্যাকাউন্ট তৈরি</button>
+      </div>
+      <div id="bwOwnersList" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+    </div>
+
+    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+      <h3 class="font-extrabold text-amber-400 text-sm">🚌 বাস ও Dynamic QR তৈরি করুন</h3>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="bsOwner" class="p-2 rounded-xl bg-slate-800 border border-slate-700"></select>
+        <select id="bsRoute" class="p-2 rounded-xl bg-slate-800 border border-slate-700"></select>
+        <input id="bsTrans" placeholder="পরিবহন নাম *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="bsPlate" placeholder="নম্বর প্লেট (DHK-METRO-B-11-2233) *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <input id="bsDrvId" type="number" placeholder="Driver User ID (ঐচ্ছিক)" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
+        <label class="flex items-center gap-1.5 p-2 bg-slate-800 rounded-xl"><input id="bsUseApp" type="checkbox" /> Driver App GPS</label>
+        <button onclick="createLocalBus()" class="writeOnly col-span-2 bg-amber-400 text-slate-950 font-extrabold p-2 rounded-xl">+ বাস ও ইউনিক QR তৈরি</button>
+      </div>
+      <div id="bwBusesList" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- 6. Bus Owner Withdraws & Recent Trips -->
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2">
+      <h3 class="font-extrabold text-amber-300 text-sm">💸 বাস মালিক Withdraw রিকোয়েস্ট</h3>
+      <div id="bwWithdrawsList" class="space-y-2 max-h-64 overflow-y-auto"></div>
+    </div>
+    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2">
+      <h3 class="font-extrabold text-sky-300 text-sm">🎫 সাম্প্রতিক লোকাল বাস ট্রিপ</h3>
+      <div id="bwTripsList" class="space-y-1.5 max-h-64 overflow-y-auto"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Bus QR Modal -->
+<div id="busQrModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-white text-slate-900 rounded-3xl p-6 max-w-sm w-full text-center space-y-3 shadow-2xl">
+    <div class="text-xs font-black tracking-widest text-emerald-600">ZODDIR LOCAL BUS TRANSIT</div>
+    <h3 id="qrBusTitle" class="text-lg font-black"></h3>
+    <p id="qrBusPlate" class="text-sm font-extrabold bg-slate-900 text-amber-400 inline-block px-4 py-1 rounded-xl"></p>
+    <p id="qrBusRoute" class="text-xs text-slate-500"></p>
+    <div id="qrCanvasBox" class="flex justify-center py-2"></div>
+    <p id="qrRawText" class="text-[10px] text-slate-400 break-all"></p>
+    <div class="flex gap-2 pt-2">
+      <button onclick="downloadBusQr()" class="flex-1 bg-emerald-500 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs">⬇ PNG ডাউনলোড</button>
+      <button onclick="document.getElementById('busQrModal').classList.add('hidden')" class="px-4 bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl text-xs">বন্ধ</button>
+    </div>
+  </div>
+</div>
 
     <div id="sec_SUBADMINS" class="tabSec hidden space-y-4 text-xs">
       <div class="bg-slate-900 p-4 rounded-2xl border border-[#A3E635]/40 space-y-3"><h2 class="font-extrabold text-[#A3E635] text-sm">নতুন Sub-Admin তৈরি করুন</h2><div class="grid md:grid-cols-4 gap-2"><input id="sa_name" placeholder="নাম *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" /><input id="sa_phone" placeholder="মোবাইল" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" /><input id="sa_email" placeholder="ইমেইল" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" /><input id="sa_pass" type="password" placeholder="পাসওয়ার্ড *" class="p-2.5 rounded-xl bg-slate-800 border border-slate-700" /></div><div id="saPermsGrid" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div><button onclick="createSubAdmin()" class="bg-[#A3E635] text-[#0F172A] font-black px-5 py-2.5 rounded-xl">+ Sub-Admin তৈরি করুন</button></div>
@@ -282,7 +442,7 @@
   const AMB_CATS = ['AMB_NON_AC', 'AMB_AC', 'AMB_ICU', 'AMB_NICU', 'AMB_FREEZING', 'AMB_VIP'];
   const TRK_CATS = ['TRK_MINI_OPEN', 'TRK_MINI_COV', 'TRK_MED_OPEN', 'TRK_COV_MED', 'TRK_COV_HVY', 'TRK_OPEN_5T', 'TRK_OPEN_15T', 'TRK_FREEZER', 'TRK_DUMP'];
   const ALL_REF_KEYS = ['BIKE', 'CNG', 'CAR', 'XL', ...AMB_CATS, ...TRK_CATS];
-  const PERM_SECTIONS = ['RIDES','HOSPITALS','DRIVERS','RIDERS','DISTRICTS','SURGE','SUPPORT','MONTHLY','RATES','WITHDRAWS','SETTINGS'];
+  const PERM_SECTIONS = ['RIDES','HOSPITALS','DRIVERS','RIDERS','DISTRICTS','SURGE','SUPPORT','MONTHLY','RATES','WITHDRAWS','SETTINGS','BUS_WALLET'];
 
   (function initDefaults() {
     const today = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
@@ -313,7 +473,7 @@
 
   function onPresetDaysChange() { const sel = document.getElementById('qPresetDays').value, wrap = document.getElementById('qCustomDaysWrap'); if (sel === 'CUSTOM') wrap.classList.remove('hidden'); else { wrap.classList.add('hidden'); document.getElementById('qDurationDays').value = sel; } syncQuestDates(); }
   function syncQuestDates() { const st = document.getElementById('qStartDate')?.value; if (!st) return; const days = Math.max(1, Number(document.getElementById('qDurationDays')?.value || 7)), rep = document.getElementById('qRepeat')?.value, endDt = new Date(new Date(st + 'T00:00:00Z').getTime() + (rep === 'AUTO_REFRESH' ? 30 : days) * 86400000); const qEnd = document.getElementById('qEndDate'); if (qEnd) qEnd.value = endDt.toISOString().slice(0, 10); }
-  function showTab(k) { document.querySelectorAll('.tabSec').forEach(el => el.classList.add('hidden')); document.getElementById(`sec_${k}`).classList.remove('hidden'); document.querySelectorAll('.tabBtn').forEach(b => { if (!b.classList.contains('hidden')) b.className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap'; }); document.getElementById(`t_${k}`).className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap'; if (k === 'SUPPORT') loadSupport(); if (k === 'HOSPITALS') loadHospitals(); if (k === 'SUBADMINS') loadSubAdmins(); if (k === 'DISTRICTS') setTimeout(() => { initBdMap(); loadOnlineDrivers(); }, 150); }
+  function showTab(k) { document.querySelectorAll('.tabSec').forEach(el => el.classList.add('hidden')); document.getElementById(`sec_${k}`).classList.remove('hidden'); document.querySelectorAll('.tabBtn').forEach(b => { if (!b.classList.contains('hidden')) b.className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-slate-800 whitespace-nowrap'; }); document.getElementById(`t_${k}`).className = 'tabBtn px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-[#00D2B8] text-[#0F172A] whitespace-nowrap'; if (k === 'SUPPORT') loadSupport(); if (k === 'HOSPITALS') loadHospitals(); if (k === 'SUBADMINS') loadSubAdmins(); if (k === 'DISTRICTS') setTimeout(() => { initBdMap(); loadOnlineDrivers(); }, 150); if (k === 'BUS_WALLET') loadBusWallet(); }
   function encodeAdminLogo(input, hiddenId) { const f = input.files[0]; if (!f) return; const img = new Image(), r = new FileReader(); r.onload = () => { img.src = r.result; }; img.onload = () => { const c = document.createElement('canvas'), max = 320, sc = Math.min(1, max / Math.max(img.width, img.height)); c.width = img.width * sc; c.height = img.height * sc; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); document.getElementById(hiddenId).value = c.toDataURL('image/jpeg', 0.72); }; r.readAsDataURL(f); }
   function downloadCSV(filename, rows) { const csvFile = rows.map(row => row.map(v => { let s = (v === null || v === undefined) ? '' : String(v).replace(/"/g, '""'); return s.search(/("|,|\n)/g) >= 0 ? `"${s}"` : s; }).join(',')).join('\n'); const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["\uFEFF" + csvFile], { type: 'text/csv;charset=utf-8;' })); link.download = filename; link.click(); }
   function exportDriversCSV() { const rows = [['ID','Name','Phone','Email','Vehicle','Plate','Balance','Online','Verified']]; allDrivers.forEach(dr => rows.push([dr.user_id,dr.name,dr.phone,dr.email||'',FULL_VEH_NAMES[dr.vehicle_type]||dr.vehicle_type,dr.plate_number||'',dr.wallet_balance||'0',dr.is_online?'ONLINE':'OFFLINE',dr.verification_status||'PENDING'])); downloadCSV(`Zoddir_Drivers.csv`, rows); }
@@ -508,6 +668,156 @@
   async function toggleQuest(id) { await fetch(`${API}/api/admin/quests/${id}/toggle`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
   async function approveWithdraw(id) { const trx_id = prompt('TrxID:'); if (!trx_id) return; await fetch(`${API}/api/admin/withdraws/${id}/approve`, { method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({ trx_id }) }); loadDashboard(); }
   async function rejectWithdraw(id) { if (!confirm('রিফান্ড?')) return; await fetch(`${API}/api/admin/withdraws/${id}/reject`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); loadDashboard(); }
+  let bwData = null;
+
+async function bwApi(path, method = 'GET', body = null) {
+  const opts = { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) } };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(`${API}${path}`, opts);
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || 'Request failed');
+  return d;
+}
+
+async function loadBusWallet() {
+  try {
+    bwData = await bwApi('/api/admin/bus-wallet/overview');
+    const s = bwData.settings || {}, rm = s.recharge_methods || {};
+    document.getElementById('bwMinWallet').value = s.min_wallet ?? 50;
+    document.getElementById('bwAutoHours').value = s.auto_settle_hours ?? 2;
+    document.getElementById('bwGraceM').value = s.default_grace_m ?? 80;
+    document.getElementById('bwPinMax').value = s.pin_max_attempts ?? 3;
+    document.getElementById('bwCarePhone').value = s.customer_care_phone || '';
+    document.getElementById('bwGwMode').value = rm.gateway_mode || 'MANUAL';
+
+    const setGw = (p, obj = {}) => {
+      if (document.getElementById(p + 'Mode')) document.getElementById(p + 'Mode').value = obj.mode || 'PAYMENT';
+      document.getElementById(p + 'Num').value = obj.number || '';
+      document.getElementById(p + 'En').checked = Boolean(obj.enabled);
+      document.getElementById(p + 'Ins').value = obj.instruction || '';
+    };
+    setGw('gwBk', rm.bkash); setGw('gwNg', rm.nagad); setGw('gwRk', rm.rocket);
+    document.getElementById('gwBqNum').value = rm.bangla_qr?.number || '';
+    document.getElementById('gwBqEn').checked = Boolean(rm.bangla_qr?.enabled);
+    document.getElementById('gwBqImg').value = rm.bangla_qr?.qr_image_url || '';
+    document.getElementById('gwBqIns').value = rm.bangla_qr?.instruction || '';
+
+    document.getElementById('bwRechargesList').innerHTML = (bwData.recharges || []).map(r => `
+      <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <b class="text-white">${r.user_name}</b> (${r.user_phone}) · <span class="text-emerald-400 font-bold">৳${Number(r.amount)}</span>
+          <div class="text-[11px] text-slate-400">${r.method} · TrxID: <b class="text-amber-300">${r.trx_id}</b> · Sender: ${r.sender_number || '-'} · Bal: ৳${Number(r.current_balance || 0)}</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status==='APPROVED'?'bg-emerald-500/20 text-emerald-300':r.status==='REJECTED'?'bg-rose-500/20 text-rose-300':'bg-amber-500/20 text-amber-300'}">${r.status}</span>
+          ${r.status === 'PENDING' ? `<button onclick="approveRecharge(${r.id})" class="writeOnly bg-emerald-500 text-slate-950 font-bold px-2.5 py-1 rounded-lg">Approve</button><button onclick="rejectRecharge(${r.id})" class="writeOnly bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">Reject</button>` : ''}
+        </div>
+      </div>`).join('') || '<p class="text-slate-500">কোনো রিচার্জ রিকোয়েস্ট নেই</p>';
+
+    document.getElementById('bwRoutesList').innerHTML = (bwData.routes || []).map(rt => `
+      <div class="p-2.5 rounded-xl bg-slate-800/80 flex flex-wrap justify-between items-center gap-2">
+        <div><b class="text-white">${rt.name}</b> (${rt.transport_name}) — Base ৳${rt.base_fare}, Min ${rt.min_km}km, +৳${rt.per_km_rate}/km, Max ৳${rt.max_route_fare}, Grace ${rt.grace_distance_m}m, Comm ${rt.commission_percent}%</div>
+        <button onclick="delBusRoute(${rt.id})" class="writeOnly bg-rose-600/80 text-white px-2.5 py-1 rounded-lg font-bold">Delete</button>
+      </div>`).join('') || '<p class="text-slate-500">কোনো রুট নেই</p>';
+
+    const owners = bwData.bus_owners || [], routes = bwData.routes || [];
+    document.getElementById('bsOwner').innerHTML = owners.map(o => `<option value="${o.id}">${o.name} (${o.phone})</option>`).join('') || '<option value="">আগে মালিক তৈরি করুন</option>';
+    document.getElementById('bsRoute').innerHTML = routes.map(r => `<option value="${r.id}">${r.name} - ${r.transport_name}</option>`).join('') || '<option value="">আগে রুট তৈরি করুন</option>';
+
+    document.getElementById('bwOwnersList').innerHTML = owners.map(o => `
+      <div class="p-2.5 rounded-xl bg-slate-800/80 flex justify-between items-center">
+        <div><b class="text-white">${o.name}</b> (${o.phone})<div class="text-[11px] text-emerald-400">Bal: ৳${Number(o.balance)} · Buses: ${o.bus_count}</div></div>
+        <button onclick="toggleBusOwner(${o.id})" class="writeOnly px-2.5 py-1 rounded-lg font-bold ${o.is_active?'bg-emerald-500/20 text-emerald-300':'bg-rose-500/20 text-rose-300'}">${o.is_active?'Active':'Suspended'}</button>
+      </div>`).join('') || '<p class="text-slate-500">কোনো বাস মালিক নেই</p>';
+
+    document.getElementById('bwBusesList').innerHTML = (bwData.buses || []).map(b => `
+      <div class="p-2.5 rounded-xl bg-slate-800/80 flex flex-wrap justify-between items-center gap-2">
+        <div><b class="text-amber-300">${b.plate_number}</b> · ${b.transport_name}<div class="text-[11px] text-slate-400">${b.route_name} · Owner: ${b.owner_name} · ${b.uses_driver_app?'Driver GPS':'QR-Only'}</div></div>
+        <div class="flex gap-1.5">
+          <button onclick="openBusQr(${b.id})" class="bg-cyan-500 text-slate-950 font-bold px-2.5 py-1 rounded-lg">📱 QR</button>
+          <button onclick="regenBusQr(${b.id})" class="writeOnly bg-slate-700 text-slate-200 font-bold px-2 py-1 rounded-lg">↻</button>
+        </div>
+      </div>`).join('') || '<p class="text-slate-500">কোনো বাস নেই</p>';
+
+    document.getElementById('bwWithdrawsList').innerHTML = (bwData.bus_withdraws || []).map(w => `
+      <div class="p-2.5 rounded-xl bg-slate-800/80 flex flex-wrap justify-between items-center gap-2">
+        <div><b class="text-white">${w.owner_name}</b> · <b class="text-amber-400">৳${w.amount}</b> (${w.method})<div class="text-[11px] text-slate-400">A/C: ${w.account_details_json?.account_number || ''} · ${w.status}</div></div>
+        ${w.status === 'PENDING' ? `<div class="flex gap-1"><button onclick="approveBusWd(${w.id})" class="writeOnly bg-emerald-500 text-slate-950 font-bold px-2.5 py-1 rounded-lg">Approve</button><button onclick="rejectBusWd(${w.id})" class="writeOnly bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg">Reject</button></div>` : `<span class="text-[11px] text-emerald-400">${w.admin_trx_id || w.status}</span>`}
+      </div>`).join('') || '<p class="text-slate-500">কোনো Withdraw রিকোয়েস্ট নেই</p>';
+
+    document.getElementById('bwTripsList').innerHTML = (bwData.bus_trips || []).map(t => `
+      <div class="p-2 rounded-xl bg-slate-800/70 flex justify-between items-center">
+        <div><b class="text-white">${t.rider_name}</b> · ${t.plate_number} (${Number(t.distance_km||0)} km)</div>
+        <div class="text-right"><b class="text-emerald-400">৳${t.fare_amount}</b> <span class="text-[10px] text-slate-400">${t.status}</span></div>
+      </div>`).join('') || '<p class="text-slate-500">কোনো ট্রিপ নেই</p>';
+
+    renderRiderPinList();
+    if (typeof curAdminMe !== 'undefined' && curAdminMe?.admin_role === 'SUB' && curAdminMe?.admin_permissions?.BUS_WALLET === 'VIEW') {
+      document.querySelectorAll('#sec_BUS_WALLET .writeOnly').forEach(el => el.classList.add('hidden'));
+    }
+  } catch (e) { alert(e.message); }
+}
+
+function renderRiderPinList() {
+  const q = (document.getElementById('bwPinSearch').value || '').trim().toLowerCase();
+  const rows = (bwData?.riders_pin_list || []).filter(u => !q || (u.phone || '').includes(q) || (u.name || '').toLowerCase().includes(q));
+  document.getElementById('bwRiderPinsList').innerHTML = rows.map(u => `
+    <div class="p-2 rounded-xl bg-slate-800/80 flex flex-wrap justify-between items-center gap-2">
+      <div><b class="text-white">${u.name}</b> (${u.phone}) · Bal: ৳${Number(u.balance||0)} · ${u.wallet_pin_locked ? '<span class="text-rose-400 font-bold">LOCKED</span>' : u.has_pin ? '<span class="text-emerald-400">PIN Set</span>' : '<span class="text-slate-400">No PIN</span>'}</div>
+      <button onclick="resetUserPin(${u.id})" class="writeOnly bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg">Reset / Unlock PIN</button>
+    </div>`).join('') || '<p class="text-slate-500">ইউজার পাওয়া যায়নি</p>';
+}
+
+async function approveRecharge(id) { await bwApi(`/api/admin/wallet-recharges/${id}/approve`, 'POST', {}); loadBusWallet(); }
+async function rejectRecharge(id) { const n = prompt('বাতিলের কারণ লিখুন:'); if (n === null) return; await bwApi(`/api/admin/wallet-recharges/${id}/reject`, 'POST', { admin_note: n }); loadBusWallet(); }
+async function resetUserPin(id) {
+  const p = prompt('নতুন ৪ ডিজিট PIN দিন (অথবা খালি রেখে OK দিন যাতে ইউজার নিজেই অ্যাপে নতুন PIN সেট করে):');
+  if (p === null) return;
+  try { await bwApi(`/api/admin/users/${id}/reset-wallet-pin`, 'POST', { new_pin: p.trim() }); alert('PIN রিসেট ও আনলক হয়েছে!'); loadBusWallet(); } catch (e) { alert(e.message); }
+}
+async function saveBusWalletSettings() {
+  try {
+    const recharge_methods = {
+      gateway_mode: document.getElementById('bwGwMode').value,
+      bkash: { enabled: document.getElementById('gwBkEn').checked, mode: document.getElementById('gwBkMode').value, number: document.getElementById('gwBkNum').value, label: 'bKash', instruction: document.getElementById('gwBkIns').value },
+      nagad: { enabled: document.getElementById('gwNgEn').checked, mode: document.getElementById('gwNgMode').value, number: document.getElementById('gwNgNum').value, label: 'Nagad', instruction: document.getElementById('gwNgIns').value },
+      rocket: { enabled: document.getElementById('gwRkEn').checked, mode: document.getElementById('gwRkMode').value, number: document.getElementById('gwRkNum').value, label: 'Rocket', instruction: document.getElementById('gwRkIns').value },
+      bangla_qr: { enabled: document.getElementById('gwBqEn').checked, mode: 'MERCHANT_QR', number: document.getElementById('gwBqNum').value, qr_image_url: document.getElementById('gwBqImg').value, label: 'BanglaQR', instruction: document.getElementById('gwBqIns').value }
+    };
+    await bwApi('/api/admin/bus-wallet/settings', 'PUT', { min_wallet: document.getElementById('bwMinWallet').value, auto_settle_hours: document.getElementById('bwAutoHours').value, default_grace_m: document.getElementById('bwGraceM').value, pin_max_attempts: document.getElementById('bwPinMax').value, customer_care_phone: document.getElementById('bwCarePhone').value, recharge_methods });
+    alert('বাস ও ওয়ালেট সেটিংস সেভ হয়েছে!'); loadBusWallet();
+  } catch (e) { alert(e.message); }
+}
+async function createBusRoute() {
+  try { await bwApi('/api/admin/bus-routes', 'POST', { name: document.getElementById('rtName').value, transport_name: document.getElementById('rtTrans').value, base_fare: document.getElementById('rtBase').value, min_km: document.getElementById('rtMinKm').value, per_km_rate: document.getElementById('rtPerKm').value, max_route_fare: document.getElementById('rtMaxFare').value, grace_distance_m: document.getElementById('rtGrace').value, commission_percent: document.getElementById('rtComm').value }); loadBusWallet(); } catch (e) { alert(e.message); }
+}
+async function delBusRoute(id) { if (!confirm('রুট ডিলিট করবেন?')) return; await bwApi(`/api/admin/bus-routes/${id}`, 'DELETE'); loadBusWallet(); }
+async function createBusOwner() {
+  try { await bwApi('/api/admin/bus-owners', 'POST', { name: document.getElementById('boName').value, phone: document.getElementById('boPhone').value, email: document.getElementById('boEmail').value, password: document.getElementById('boPass').value }); ['boName','boPhone','boEmail','boPass'].forEach(i=>document.getElementById(i).value=''); loadBusWallet(); } catch (e) { alert(e.message); }
+}
+async function toggleBusOwner(id) { await bwApi(`/api/admin/bus-owners/${id}/toggle`, 'POST', {}); loadBusWallet(); }
+async function createLocalBus() {
+  try { await bwApi('/api/admin/buses', 'POST', { owner_id: document.getElementById('bsOwner').value, route_id: document.getElementById('bsRoute').value, transport_name: document.getElementById('bsTrans').value, plate_number: document.getElementById('bsPlate').value, driver_user_id: document.getElementById('bsDrvId').value || null, uses_driver_app: document.getElementById('bsUseApp').checked }); document.getElementById('bsPlate').value = ''; loadBusWallet(); } catch (e) { alert(e.message); }
+}
+async function regenBusQr(id) { if (!confirm('নতুন Dynamic QR জেনারেট করলে পুরোনো QR বাতিল হবে!')) return; await bwApi(`/api/admin/buses/${id}/regenerate-qr`, 'POST', {}); loadBusWallet(); }
+function openBusQr(id) {
+  const b = (bwData?.buses || []).find(x => x.id === id);
+  if (!b) return;
+  document.getElementById('qrBusTitle').textContent = b.transport_name;
+  document.getElementById('qrBusPlate').textContent = b.plate_number;
+  document.getElementById('qrBusRoute').textContent = b.route_name;
+  document.getElementById('qrRawText').textContent = b.qr_token;
+  const box = document.getElementById('qrCanvasBox'); box.innerHTML = '';
+  new QRCode(box, { text: b.qr_token, width: 220, height: 220 });
+  document.getElementById('busQrModal').classList.remove('hidden');
+}
+function downloadBusQr() {
+  const c = document.querySelector('#qrCanvasBox canvas');
+  if (!c) return alert('QR Canvas পাওয়া যায়নি');
+  const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `${document.getElementById('qrBusPlate').textContent || 'bus'}_QR.png`; a.click();
+}
+async function approveBusWd(id) { const trx = prompt('Admin TrxID / রেফারেন্স দিন:'); if (!trx) return; await bwApi(`/api/admin/bus-withdraws/${id}/approve`, 'POST', { admin_trx_id: trx }); loadBusWallet(); }
+async function rejectBusWd(id) { const n = prompt('বাতিলের কারণ লিখুন:'); if (n === null) return; await bwApi(`/api/admin/bus-withdraws/${id}/reject`, 'POST', { admin_note: n }); loadBusWallet(); }
   </script>
 </body>
 </html>
