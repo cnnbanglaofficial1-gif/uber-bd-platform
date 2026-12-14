@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZODDIR Transit — Bus Owner Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { background: radial-gradient(circle at top right, #0f292e 0%, #07111e 48%, #040912 100%); color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(14px); border: 1px solid rgba(16, 185, 129, 0.18); }
+    .leaflet-container { background: #0b1628; border-radius: 14px; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
+    <div class="glass w-full max-w-md rounded-3xl p-7 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+          <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6v6m8-6v6M4 10h16M5 17h14a2 2 0 002-2V7a3 3 0 00-3-3H6a3 3 0 00-3 3v8a2 2 0 002 2zm2 0v2m10-2v2"/></svg>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight text-white">ZODDIR <span class="text-emerald-400">TRANSIT</span></h1>
+          <p class="text-xs text-slate-400">Bus Owner Command & Earnings Portal</p>
+        </div>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="text-xs font-semibold text-slate-300 block mb-1">ফোন নম্বর বা ইমেইল</label>
+          <input id="loginId" type="text" placeholder="017XXXXXXXX অথবা owner@email.com" class="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-700 text-white focus:border-emerald-500 outline-none text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-300 block mb-1">পাসওয়ার্ড</label>
+          <input id="loginPass" type="password" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-700 text-white focus:border-emerald-500 outline-none text-sm" />
+        </div>
+        <p id="loginErr" class="text-xs text-rose-400 hidden"></p>
+        <button onclick="doLogin()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/25 transition">
+          পোর্টালে প্রবেশ করুন
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="dashView" class="hidden max-w-7xl mx-auto p-4 md:p-6 space-y-6">
+    <!-- Top Header -->
+    <header class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6v6m8-6v6M4 10h16M5 17h14a2 2 0 002-2V7a3 3 0 00-3-3H6a3 3 0 00-3 3v8a2 2 0 002 2zm2 0v2m10-2v2"/></svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold text-white flex items-center gap-2">
+            ZODDIR <span class="text-emerald-400">Bus Owner</span>
+            <span class="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">LIVE</span>
+          </h1>
+          <p id="ownerMeta" class="text-xs text-slate-400">Loading...</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="loadDash()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          রিফ্রেশ
+        </button>
+        <button onclick="doLogout()" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300 border border-rose-500/30">লগ আউট</button>
+      </div>
+    </header>
+
+    <!-- KPI Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400 mb-1">উত্তোলনযোগ্য ব্যালেন্স</p>
+        <p id="kpiBal" class="text-2xl font-extrabold text-emerald-400">৳0</p>
+        <p class="text-[11px] text-slate-500 mt-1">কমিশন বাদে নিট আয়</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400 mb-1">আজকের আয়</p>
+        <p id="kpiToday" class="text-2xl font-extrabold text-cyan-400">৳0</p>
+        <p class="text-[11px] text-slate-500 mt-1">সকল সক্রিয় বাস মিলিয়ে</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400 mb-1">মোট উপার্জন</p>
+        <p id="kpiTotal" class="text-2xl font-extrabold text-white">৳0</p>
+        <p class="text-[11px] text-slate-500 mt-1">সর্বমোট সম্পন্ন ট্রিপ</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400 mb-1">মোট Withdraw</p>
+        <p id="kpiWithdrawn" class="text-2xl font-extrabold text-amber-400">৳0</p>
+        <p id="kpiBusCount" class="text-[11px] text-slate-500 mt-1">০ টি বাস নিবন্ধিত</p>
+      </div>
+    </div>
+
+    <!-- Map & Bus Fleet Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 glass rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            লাইভ বাস ম্যাপ
+          </h2>
+          <span id="gpsSummaryBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Checking GPS...</span>
+        </div>
+        <div id="ownerMap" class="h-72 w-full z-0"></div>
+        <p class="text-[11px] text-slate-400">নোট: যেসব বাসে Zoddir Driver App চালু থাকবে শুধু সেগুলোর চলন্ত আইকন ম্যাপে দেখাবে; QR-Only বাসের সব হিসাব ও স্ট্যাটাস ড্যাশবোর্ডে পাবেন।</p>
+      </div>
+
+      <div class="lg:col-span-7 glass rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-white">আমার বাসসমূহ (নম্বর প্লেট অনুযায়ী আয় ও স্ট্যাটাস)</h2>
+          <input id="plateSearch" oninput="renderBuses()" type="text" placeholder="নম্বর প্লেট খুঁজুন..." class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white outline-none focus:border-emerald-500" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 pr-3">নম্বর প্লেট ও পরিবহন</th>
+                <th class="py-2 pr-3">রুট</th>
+                <th class="py-2 pr-3">ট্রিপ / আজ / মোট আয়</th>
+                <th class="py-2 text-right">স্ট্যাটাস</th>
+              </tr>
+            </thead>
+            <tbody id="busTableBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <!-- Payout Accounts + Withdraw Section -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 glass rounded-2xl p-4 space-y-4">
+        <h2 class="text-sm font-bold text-white">পেমেন্ট অ্যাকাউন্ট সেভ করুন (bKash / Nagad / Bank / BanglaQR)</h2>
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <select id="accMethod" onchange="toggleBankFields()" class="col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none">
+            <option value="BKASH">bKash (Personal / Agent / Merchant)</option>
+            <option value="NAGAD">Nagad</option>
+            <option value="ROCKET">Rocket</option>
+            <option value="BANK">Bank Account</option>
+            <option value="BANGLA_QR">BanglaQR</option>
+          </select>
+          <input id="accTitle" type="text" placeholder="অ্যাকাউন্ট হোল্ডারের নাম" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <input id="accNumber" type="text" placeholder="নম্বর / অ্যাকাউন্ট / QR আইডি" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <input id="accBank" type="text" placeholder="ব্যাংকের নাম (যদি Bank হয়)" class="hidden px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <input id="accBranch" type="text" placeholder="শাখা / Routing (ঐচ্ছিক)" class="hidden px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <input id="accNote" type="text" placeholder="অতিরিক্ত তথ্য (যেমন: Personal / Merchant)" class="col-span-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <button onclick="addPayoutAccount()" class="col-span-2 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition">+ অ্যাকাউন্ট যোগ করুন</button>
+        </div>
+        <div id="savedAccountsList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+      </div>
+
+      <div class="lg:col-span-7 glass rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-white">টাকা উত্তোলন (Withdraw Request)</h2>
+          <span class="text-xs text-slate-400">সর্বনিম্ন ৫০ টাকা</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <select id="wdAccount" class="sm:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none"></select>
+          <input id="wdAmount" type="number" min="50" placeholder="টাকার পরিমাণ (৳)" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none" />
+          <button onclick="submitWithdraw()" class="sm:col-span-3 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:opacity-95 text-slate-950 font-bold transition">Withdraw রিকোয়েস্ট পাঠান</button>
+        </div>
+        <div class="overflow-x-auto max-h-56 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr><th class="py-2 pr-2">মেথড ও অ্যাকাউন্ট</th><th class="py-2 pr-2">পরিমাণ</th><th class="py-2 pr-2">স্ট্যাটাস</th><th class="py-2">অ্যাডমিন TrxID / তারিখ</th></tr>
+            </thead>
+            <tbody id="wdTableBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trip Transactions by Number Plate -->
+    <div class="glass rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-white">ট্রিপ ও ভাড়ার ট্রানজেকশন (নম্বর প্লেট অনুযায়ী)</h2>
+        <select id="tripPlateFilter" onchange="renderTrips()" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white outline-none">
+          <option value="ALL">সব বাস (All Plates)</option>
+        </select>
+      </div>
+      <div class="overflow-x-auto max-h-80 overflow-y-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr><th class="py-2 pr-3">নম্বর প্লেট</th><th class="py-2 pr-3">দূরত্ব</th><th class="py-2 pr-3">মোট ভাড়া</th><th class="py-2 pr-3">কমিশন</th><th class="py-2 pr-3">আপনার আয়</th><th class="py-2 pr-3">স্ট্যাটাস</th><th class="py-2">সময়</th></tr>
+          </thead>
+          <tbody id="tripTableBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script>
+const TOKEN_KEY = 'zoddir_bus_owner_token';
+let dashData = null, map = null, busMarkers = [], socket = null;
+
+function token() { return localStorage.getItem(TOKEN_KEY) || ''; }
+async function api(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(token() ? { Authorization: 'Bearer ' + token() } : {}), ...(opts.headers || {}) } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+async function doLogin() {
+  const errEl = document.getElementById('loginErr');
+  errEl.classList.add('hidden');
+  try {
+    const res = await api('/api/bus-owner/login', { method: 'POST', body: JSON.stringify({ identifier: document.getElementById('loginId').value, password: document.getElementById('loginPass').value }) });
+    localStorage.setItem(TOKEN_KEY, res.token);
+    initPortal();
+  } catch (e) { errEl.textContent = e.message; errEl.classList.remove('hidden'); }
+}
+
+function doLogout() { localStorage.removeItem(TOKEN_KEY); location.reload(); }
+
+function toggleBankFields() {
+  const isBank = document.getElementById('accMethod').value === 'BANK';
+  document.getElementById('accBank').classList.toggle('hidden', !isBank);
+  document.getElementById('accBranch').classList.toggle('hidden', !isBank);
+}
+
+function initMap() {
+  if (map) return;
+  map = L.map('ownerMap').setView([23.8103, 90.4125], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+}
+
+function renderMap() {
+  initMap();
+  busMarkers.forEach((m) => map.removeLayer(m));
+  busMarkers = [];
+  const buses = dashData?.buses || [];
+  let liveCount = 0, qrOnlyCount = 0;
+  const bounds = [];
+  buses.forEach((b) => {
+    if (b.has_live_gps && b.lat && b.lng) {
+      liveCount++;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="background:#10b981;color:#022c22;padding:4px 8px;border-radius:10px;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.45);white-space:nowrap;">🚌 ${b.plate_number}</div>`
+      });
+      const mk = L.marker([b.lat, b.lng], { icon }).addTo(map).bindPopup(`<b>${b.transport_name}</b><br/>Plate: ${b.plate_number}<br/>Route: ${b.route_name}`);
+      busMarkers.push(mk);
+      bounds.push([b.lat, b.lng]);
+    } else { qrOnlyCount++; }
+  });
+  document.getElementById('gpsSummaryBadge').textContent = `${liveCount} টি লাইভ GPS | ${qrOnlyCount} টি QR-Only`;
+  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+  setTimeout(() => map.invalidateSize(), 200);
+}
+
+function renderBuses() {
+  const q = (document.getElementById('plateSearch').value || '').trim().toLowerCase();
+  const list = (dashData?.buses || []).filter((b) => !q || b.plate_number.toLowerCase().includes(q) || b.transport_name.toLowerCase().includes(q));
+  document.getElementById('busTableBody').innerHTML = list.map((b) => `
+    <tr>
+      <td class="py-2.5 pr-3">
+        <div class="font-bold text-white">${b.plate_number}</div>
+        <div class="text-[11px] text-slate-400">${b.transport_name} · ${b.uses_driver_app ? '<span class="text-emerald-400">Driver App GPS</span>' : '<span class="text-amber-400">QR-Only</span>'}</div>
+      </td>
+      <td class="py-2.5 pr-3 text-slate-300">${b.route_name}</td>
+      <td class="py-2.5 pr-3">
+        <div class="text-emerald-400 font-bold">মোট: ৳${Number(b.total_earning || 0).toFixed(0)}</div>
+        <div class="text-[11px] text-slate-400">আজ: ৳${Number(b.today_earning || 0).toFixed(0)} (${b.trip_count} ট্রিপ)</div>
+      </td>
+      <td class="py-2.5 text-right">
+        <button onclick="toggleBus(${b.id})" class="px-2.5 py-1 rounded-lg font-bold text-[11px] ${b.is_online ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'}">
+          ${b.is_online ? '● Online' : '○ Offline'}
+        </button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="4" class="py-6 text-center text-slate-500">কোনো বাস পাওয়া যায়নি</td></tr>';
+}
+
+function renderTrips() {
+  const f = document.getElementById('tripPlateFilter').value;
+  const rows = (dashData?.trips || []).filter((t) => f === 'ALL' || t.plate_number === f);
+  document.getElementById('tripTableBody').innerHTML = rows.map((t) => {
+    const stCls = t.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-300' : t.status === 'AUTO_SETTLED' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-700 text-slate-300';
+    return `<tr>
+      <td class="py-2 pr-3"><div class="font-bold text-white">${t.plate_number}</div><div class="text-[11px] text-slate-400">${t.transport_name}</div></td>
+      <td class="py-2 pr-3 text-slate-300">${Number(t.distance_km || 0).toFixed(2)} km</td>
+      <td class="py-2 pr-3 text-white">৳${Number(t.fare_amount || 0).toFixed(0)}</td>
+      <td class="py-2 pr-3 text-rose-300">-৳${Number(t.commission_amount || 0).toFixed(1)}</td>
+      <td class="py-2 pr-3 font-bold text-emerald-400">+৳${Number(t.owner_earning || 0).toFixed(1)}</td>
+      <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stCls}">${t.status}</span></td>
+      <td class="py-2 text-[11px] text-slate-400">${new Date(t.scan_in_at).toLocaleString('bn-BD')}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="py-6 text-center text-slate-500">এখনো কোনো ট্রিপ নেই</td></tr>';
+}
+
+function renderAccountsAndWithdraws() {
+  const accs = dashData?.payout_accounts || [];
+  document.getElementById('savedAccountsList').innerHTML = accs.map((a) => `
+    <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs">
+      <div><span class="font-bold text-emerald-400">${a.method}</span> · <span class="text-white">${a.account_number}</span><div class="text-[11px] text-slate-400">${a.account_title} ${a.bank_name ? '(' + a.bank_name + ')' : ''} ${a.qr_note || ''}</div></div>
+      <button onclick="delAccount(${a.id})" class="text-rose-400 hover:text-rose-300 text-[11px] font-bold px-2">Delete</button>
+    </div>`).join('') || '<p class="text-xs text-slate-500">কোনো অ্যাকাউন্ট সেভ করা নেই</p>';
+  document.getElementById('wdAccount').innerHTML = accs.length ? accs.map((a) => `<option value="${a.id}">${a.method} - ${a.account_number} (${a.account_title || 'Owner'})</option>`).join('') : '<option value="">আগে পেমেন্ট অ্যাকাউন্ট যোগ করুন</option>';
+  document.getElementById('wdTableBody').innerHTML = (dashData?.withdraws || []).map((w) => {
+    const det = w.account_details_json || {};
+    const stCls = w.status === 'APPROVED' ? 'bg-emerald-500/20 text-emerald-300' : w.status === 'REJECTED' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300';
+    return `<tr>
+      <td class="py-2 pr-2"><div class="font-bold text-white">${w.method}</div><div class="text-[11px] text-slate-400">${det.account_number || ''}</div></td>
+      <td class="py-2 pr-2 font-bold text-amber-400">৳${Number(w.amount).toFixed(0)}</td>
+      <td class="py-2 pr-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stCls}">${w.status}</span></td>
+      <td class="py-2 text-[11px] text-slate-400">${w.admin_trx_id ? '<b class="text-emerald-300">' + w.admin_trx_id + '</b><br/>' : ''}${new Date(w.created_at).toLocaleString('bn-BD')}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" class="py-5 text-center text-slate-500">কোনো Withdraw রিকোয়েস্ট নেই</td></tr>';
+}
+
+async function loadDash() {
+  try {
+    dashData = await api('/api/bus-owner/dashboard');
+    document.getElementById('ownerMeta').textContent = `${dashData.owner.name} · ${dashData.owner.phone}`;
+    document.getElementById('kpiBal').textContent = `৳${Number(dashData.wallet.balance || 0).toFixed(0)}`;
+    document.getElementById('kpiTotal').textContent = `৳${Number(dashData.wallet.total_earned || 0).toFixed(0)}`;
+    document.getElementById('kpiWithdrawn').textContent = `৳${Number(dashData.wallet.total_withdrawn || 0).toFixed(0)}`;
+    const todaySum = (dashData.buses || []).reduce((s, b) => s + Number(b.today_earning || 0), 0);
+    document.getElementById('kpiToday').textContent = `৳${todaySum.toFixed(0)}`;
+    document.getElementById('kpiBusCount').textContent = `${(dashData.buses || []).length} টি বাস নিবন্ধিত`;
+    const plates = [...new Set((dashData.buses || []).map((b) => b.plate_number))];
+    const pf = document.getElementById('tripPlateFilter');
+    const prev = pf.value;
+    pf.innerHTML = '<option value="ALL">সব বাস (All Plates)</option>' + plates.map((p) => `<option value="${p}">${p}</option>`).join('');
+    if (plates.includes(prev)) pf.value = prev;
+    renderMap(); renderBuses(); renderTrips(); renderAccountsAndWithdraws();
+  } catch (e) { if (e.message.includes('token') || e.message.includes('Invalid')) doLogout(); else alert(e.message); }
+}
+
+async function toggleBus(id) { await api(`/api/bus-owner/buses/${id}/toggle-online`, { method: 'POST' }); loadDash(); }
+async function addPayoutAccount() {
+  try {
+    await api('/api/bus-owner/payout-accounts', { method: 'POST', body: JSON.stringify({ method: document.getElementById('accMethod').value, account_title: document.getElementById('accTitle').value, account_number: document.getElementById('accNumber').value, bank_name: document.getElementById('accBank').value, branch_name: document.getElementById('accBranch').value, qr_note: document.getElementById('accNote').value }) });
+    document.getElementById('accNumber').value = ''; loadDash();
+  } catch (e) { alert(e.message); }
+}
+async function delAccount(id) { if (!confirm('মুছে ফেলবেন?')) return; await api(`/api/bus-owner/payout-accounts/${id}`, { method: 'DELETE' }); loadDash(); }
+async function submitWithdraw() {
+  try {
+    await api('/api/bus-owner/withdraw', { method: 'POST', body: JSON.stringify({ account_id: document.getElementById('wdAccount').value, amount: document.getElementById('wdAmount').value }) });
+    document.getElementById('wdAmount').value = ''; alert('Withdraw রিকোয়েস্ট সফলভাবে পাঠানো হয়েছে!'); loadDash();
+  } catch (e) { alert(e.message); }
+}
+
+async function initPortal() {
+  if (!token()) { document.getElementById('loginView').classList.remove('hidden'); document.getElementById('dashView').classList.add('hidden'); return; }
+  document.getElementById('loginView').classList.add('hidden'); document.getElementById('dashView').classList.remove('hidden');
+  await loadDash();
+  if (!socket && typeof io !== 'undefined' && dashData?.owner?.id) {
+    socket = io();
+    socket.on('connect', () => socket.emit('join_room', { role: 'BUS_OWNER', userId: dashData.owner.id }));
+    socket.on('bus_trip_completed', () => loadDash());
+  }
+}
+initPortal();
+</script>
+</body>
+</html>
