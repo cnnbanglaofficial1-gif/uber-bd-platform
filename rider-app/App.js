@@ -17,6 +17,8 @@ import { io } from 'socket.io-client';
 import LeafletMap from './LeafletMap';
 import AccountModal from './AccountModal';
 import ServicesModal from './ServicesModal';
+import WalletModal from './WalletModal';
+import LocalBusModal from './LocalBusModal';
 import BloodHospitalModal from './BloodHospitalModal';
 import SupportAndSafetyModal from './SupportAndSafetyModal';
 import SplashScreen from './SplashScreen';
@@ -165,6 +167,14 @@ function RiderMainApp() {
   const [estimates, setEstimates] = useState([]); const [selectedVehicle, setSelectedVehicle] = useState('CAR');
   const [promoCode, setPromoCode] = useState(''); const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [pubSettings, setPubSettings] = useState({});
+  const [walletModal, setWalletModal] = useState(false);
+const [busModal, setBusModal] = useState(false);
+const [walletBal, setWalletBal] = useState(0);
+useEffect(() => {
+  if (!token) return;
+  fetch(`${API}/api/wallet/status`, { headers: { Authorization: `Bearer ${token}` } })
+    .then(r => r.json()).then(d => { if (d && d.balance !== undefined) setWalletBal(Number(d.balance || 0)); }).catch(() => {});
+}, [token]);
   const [activeRide, setActiveRide] = useState(null); const activeRideRef = useRef(null);
   const [completedReceipt, setCompletedReceipt] = useState(null); const completedReceiptRef = useRef(null);
   const [copiedNum, setCopiedNum] = useState(false); const [searchElapsed, setSearchElapsed] = useState(0);
@@ -865,6 +875,17 @@ function RiderMainApp() {
             ))}
           </View>
           <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginBottom: 10 }}>{bn ? 'জরুরি সেবা, ট্রাক ও হাসপাতাল নেটওয়ার্ক' : 'Emergency, Logistics & Healthcare'}</Text>
+          <TouchableOpacity activeOpacity={0.88} style={[styles.premSrvCard, { backgroundColor: '#0F172A', borderColor: '#10B981', marginBottom: 10 }]} onPress={() => setBusModal(true)}>
+  <View style={[styles.premIconBox, { backgroundColor: '#10B981' }]}><MaterialCommunityIcons name="bus" size={30} color="#0F172A" /></View>
+  <View style={{ flex: 1 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900' }}>{bn ? 'লোকাল বাস ট্রিপ (QR)' : 'Local Bus Transit (QR)'}</Text>
+      <View style={[styles.premTag, { backgroundColor: '#10B981' }]}><Text style={{ color: '#0F172A', fontSize: 9, fontWeight: '900' }}>৳{walletBal.toFixed(0)}</Text></View>
+    </View>
+    <Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>লাইভ বাস ম্যাপ · QR স্ক্যান ইন/আউট · ওয়ালেট পেমেন্ট</Text>
+  </View>
+  <Ionicons name="chevron-forward" size={20} color="#10B981" />
+</TouchableOpacity>
           <TouchableOpacity activeOpacity={0.88} style={[styles.premSrvCard, { backgroundColor: '#0F172A', borderColor: '#e11d48' }]} onPress={() => setServiceModal('AMBULANCE')}><View style={[styles.premIconBox, { backgroundColor: '#e11d48' }]}><MaterialCommunityIcons name="ambulance" size={30} color="#fff" /></View><View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={{ color: '#fff', fontSize: 16, fontWeight: '900' }}>{bn ? 'ইমার্জেন্সি অ্যাম্বুলেন্স' : 'Emergency Ambulance'}</Text><Text style={styles.premTag}>24/7 Fast</Text></View><Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>Non-AC, AC, ICU, NICU, Freezing Van • Add-ons & Hospital Link</Text></View><Ionicons name="chevron-forward" size={20} color="#fb7185" /></TouchableOpacity>
           <TouchableOpacity activeOpacity={0.88} style={[styles.premSrvCard, { backgroundColor: '#0F172A', borderColor: '#f59e0b' }]} onPress={() => setServiceModal('TRUCK')}><View style={[styles.premIconBox, { backgroundColor: '#f59e0b' }]}><MaterialCommunityIcons name="truck-fast" size={30} color="#0F172A" /></View><View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={{ color: '#fff', fontSize: 16, fontWeight: '900' }}>{bn ? 'ট্রাক ও মালামাল পরিবহন' : 'Truck & Commercial Cargo'}</Text><Text style={[styles.premTag, { backgroundColor: '#A3E635' }]}>9 Sizes</Text></View><Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>7ft–23ft Pickup, Covered, Freezer, Dump Truck & Truck Rent</Text></View><Ionicons name="chevron-forward" size={20} color="#fbbf24" /></TouchableOpacity>
           <TouchableOpacity activeOpacity={0.88} style={[styles.premSrvCard, { backgroundColor: '#0F172A', borderColor: '#00D2B8', marginBottom: Math.max(insets.bottom + 100, 115) }]} onPress={() => setBloodModal(true)}><View style={[styles.premIconBox, { backgroundColor: '#00D2B8' }]}><Ionicons name="water" size={30} color="#e11d48" /></View><View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={{ color: '#fff', fontSize: 16, fontWeight: '900' }}>{bn ? 'ব্লাড ফাইন্ডার ও হাসপাতাল' : 'Blood Finder & Healthcare'}</Text><Text style={[styles.premTag, { backgroundColor: '#00D2B8' }]}>Live</Text></View><Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>Hospital, Caregiver, NGO, Foundation • Blood & Appointments</Text></View><Ionicons name="chevron-forward" size={20} color="#00D2B8" /></TouchableOpacity>
@@ -883,7 +904,7 @@ function RiderMainApp() {
       {mainTab === 'ACCOUNT' && (
         <ScrollView style={{ flex: 1, paddingHorizontal: 18 }}>
           <TouchableOpacity style={styles.accHeader} onPress={() => setModalMode('ACCOUNT')}><View style={{ flex: 1 }}><Text style={{ fontSize: 28, fontWeight: '800' }}>{user.name}</Text><View style={styles.ratingPill}><Ionicons name="star" size={13} /><Text style={{ fontWeight: '700', fontSize: 12 }}>5.0</Text></View></View>{user.avatar_url ? <Image source={{ uri: user.avatar_url }} style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: '#00D2B8' }} /> : <View style={styles.accAvatar}><Ionicons name="person" size={32} color="#00D2B8" /></View>}</TouchableOpacity>
-          <View style={{ flexDirection: 'row', gap: 10, marginVertical: 16 }}><TouchableOpacity style={styles.accTile} onPress={() => { loadSettings(); setModalMode('WALLET'); }}><Ionicons name="wallet" size={22} /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>{t.wallet}</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setSsModal('SAFETY')}><Ionicons name="shield-checkmark" size={22} color="#00D2B8" /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>Safety Hub</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setSsModal('SUPPORT')}><Ionicons name="chatbubbles" size={22} /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>Support</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setModalMode('ACCOUNT')}><Ionicons name="settings" size={22} /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>{t.settings}</Text></TouchableOpacity></View>
+          <View style={{ flexDirection: 'row', gap: 10, marginVertical: 16 }}><TouchableOpacity style={styles.accTile} onPress={() => setWalletModal(true)}><Ionicons name="wallet" size={22} color="#059669" /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>{t.wallet}</Text><Text style={{ fontWeight: '900', fontSize: 11, color: '#059669', marginTop: 2 }}>৳{walletBal.toFixed(0)}</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setSsModal('SAFETY')}><Ionicons name="shield-checkmark" size={22} color="#00D2B8" /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>Safety Hub</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setSsModal('SUPPORT')}><Ionicons name="chatbubbles" size={22} /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>Support</Text></TouchableOpacity><TouchableOpacity style={styles.accTile} onPress={() => setModalMode('ACCOUNT')}><Ionicons name="settings" size={22} /><Text style={{ fontWeight: '700', fontSize: 11, marginTop: 4 }}>{t.settings}</Text></TouchableOpacity></View>
         </ScrollView>
       )}
 
@@ -927,6 +948,8 @@ function RiderMainApp() {
         onQuickAmbulanceTo={(hosp) => { const m = { addons: [], hospital: hosp, isBidding: false }; clearSearchPlan(); setRideType('AMBULANCE'); setAmbMeta(m); setIsBidding(false); openChooseRide(pickup, { lat: hosp.lat, lng: hosp.lng }, hosp.name, 'AMB_NON_AC', 'AMBULANCE', 1, m); }}
       />
       <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={(u) => { setUser(u); saveSession(token, u); }} onLogout={clearSession} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={setPromoCode} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
+      <WalletModal visible={walletModal} onClose={() => setWalletModal(false)} token={token} API={API} onBalanceUpdated={(b) => setWalletBal(b)} />
+<LocalBusModal visible={busModal} onClose={() => setBusModal(false)} token={token} API={API} onOpenWallet={() => setWalletModal(true)} onBalanceUpdated={(b) => setWalletBal(b)} />
       <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
     </View>
   );
