@@ -14,6 +14,7 @@ const {
   AMBULANCE_TYPES, TRUCK_TYPES, DEFAULT_AMB_ADDON_RATES, DEFAULT_TRK_LABOR_RATES,
   DEFAULT_HEALTHCARE_CATS, initLogisticsAndHospital, registerHospitalAndLogisticsRoutes
 } = require('./logisticsAndHospital');
+const { initLocalBusAndWallet, registerLocalBusAndWalletRoutes } = require('./localBusAndWallet');
 
 const app = express();
 app.use(cors());
@@ -164,6 +165,7 @@ const BD_PLACES = [
       }
     }
     await initLogisticsAndHospital(pool);
+    await initLocalBusAndWallet(pool);
   } catch (e) { console.error('Migration note:', e.message); }
 })();
 
@@ -1182,6 +1184,7 @@ app.post('/api/admin/withdraws/:id/approve', auth(['ADMIN']), async (req, res) =
 app.post('/api/admin/withdraws/:id/reject', auth(['ADMIN']), async (req, res) => { const wr = (await pool.query("SELECT * FROM withdraw_requests WHERE id = $1 AND status = 'PENDING'", [req.params.id])).rows[0]; if (wr) { await pool.query('UPDATE wallets SET balance = balance + $1 WHERE user_id = $2', [wr.amount, wr.driver_id]); await pool.query("UPDATE withdraw_requests SET status = 'FAILED' WHERE id = $1", [wr.id]); } res.json({ refunded: true }); });
 
 registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm });
+registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversineKm });
 
 io.on('connection', (socket) => {
   socket.on('join_room', ({ role, userId }) => socket.join(`${role.toLowerCase()}_${userId}`));
