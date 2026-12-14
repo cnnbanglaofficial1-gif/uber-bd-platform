@@ -2,7 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-function getLeafletHtml(pickup, dark = false) {
+function getMapHtml(pickup) {
   const initLat = pickup?.lat || 23.8103;
   const initLng = pickup?.lng || 90.4125;
   return `<!DOCTYPE html>
@@ -13,30 +13,22 @@ function getLeafletHtml(pickup, dark = false) {
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     body, html, #map { margin:0; padding:0; width:100%; height:100%; background:#f8fafc; }
-    .center-crosshair {
-      position: absolute; top: 50%; left: 50%;
-      transform: translate(-50%, -100%);
-      z-index: 1000; pointer-events: none;
-    }
+    .center-pin { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -100%); z-index: 1000; pointer-events: none; }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="crosshair" class="center-crosshair" style="display:none;">
-    <svg width="40" height="40" viewBox="0 0 24 24" fill="#e11d48">
-      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
-    </svg>
+  <div id="pin" class="center-pin" style="display:none;">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="#e11d48"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
   </div>
   <script>
     const map = L.map('map', { zoomControl: false }).setView([${initLat}, ${initLng}], 15);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
 
-    let pickupMarker = null, dropMarker = null, driverMarker = null;
-    let stopsLayer = L.layerGroup().addTo(map);
-    let nearbyLayer = L.layerGroup().addTo(map);
-    let routeLayer = null;
+    let pickupMarker = null, dropMarker = null, driverMarker = null, routeLayer = null;
+    let stopsLayer = L.layerGroup().addTo(map), nearbyLayer = L.layerGroup().addTo(map);
 
-    function getVehicleIconHtml(vType) {
+    function getVehIconHtml(vType) {
       const vt = String(vType || '').toUpperCase();
       if (vt.startsWith('AMB_') || vt.includes('AMBULANCE')) {
         return '<div style="background:#e11d48;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(225,29,72,0.5);border:2px solid #fff;"><svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M18 18.5a1.5 1.5 0 0 1-1.5-1.5 1.5 1.5 0 0 1 1.5-1.5 1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 1-1.5 1.5m1.5-9 1.96 2.5H18V9.5M6 18.5A1.5 1.5 0 0 1 4.5 17 1.5 1.5 0 0 1 6 15.5 1.5 1.5 0 0 1 7.5 17 1.5 1.5 0 0 1 6 18.5M20 7h-4V4H2v13h2a3 3 0 0 0 6 0h4a3 3 0 0 0 6 0h2v-6l-2-4zM8 6h2v2H8v2H6V8H4V6h2V4h2v2z"/></svg></div>';
@@ -60,18 +52,16 @@ function getLeafletHtml(pickup, dark = false) {
 
     window.updateMapData = function(data) {
       if (!data) return;
-      document.getElementById('crosshair').style.display = data.confirmMode ? 'block' : 'none';
+      document.getElementById('pin').style.display = data.confirmMode ? 'block' : 'none';
 
       if (data.pickup && !data.confirmMode) {
-        if (!pickupMarker) {
-          pickupMarker = L.circleMarker([data.pickup.lat, data.pickup.lng], { radius: 8, color: '#00D2B8', fillColor: '#0F172A', fillOpacity: 1, weight: 3 }).addTo(map);
-        } else { pickupMarker.setLatLng([data.pickup.lat, data.pickup.lng]); }
+        if (!pickupMarker) pickupMarker = L.circleMarker([data.pickup.lat, data.pickup.lng], { radius: 8, color: '#00D2B8', fillColor: '#0F172A', fillOpacity: 1, weight: 3 }).addTo(map);
+        else pickupMarker.setLatLng([data.pickup.lat, data.pickup.lng]);
       } else if (pickupMarker) { map.removeLayer(pickupMarker); pickupMarker = null; }
 
       if (data.drop) {
-        if (!dropMarker) {
-          dropMarker = L.circleMarker([data.drop.lat, data.drop.lng], { radius: 8, color: '#A3E635', fillColor: '#0F172A', fillOpacity: 1, weight: 3 }).addTo(map);
-        } else { dropMarker.setLatLng([data.drop.lat, data.drop.lng]); }
+        if (!dropMarker) dropMarker = L.circleMarker([data.drop.lat, data.drop.lng], { radius: 8, color: '#A3E635', fillColor: '#0F172A', fillOpacity: 1, weight: 3 }).addTo(map);
+        else dropMarker.setLatLng([data.drop.lat, data.drop.lng]);
       } else if (dropMarker) { map.removeLayer(dropMarker); dropMarker = null; }
 
       stopsLayer.clearLayers();
@@ -85,27 +75,24 @@ function getLeafletHtml(pickup, dark = false) {
       nearbyLayer.clearLayers();
       (data.nearbyDrivers || []).forEach(dr => {
         if (dr.lat && dr.lng) {
-          const icon = L.divIcon({ html: getVehicleIconHtml(dr.vehicle_type), className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
+          const icon = L.divIcon({ html: getVehIconHtml(dr.vehicle_type), className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
           L.marker([dr.lat, dr.lng], { icon }).addTo(nearbyLayer);
         }
       });
 
       if (data.driverLoc && data.driverLoc.lat) {
-        const dIcon = L.divIcon({ html: getVehicleIconHtml(data.vehicle_type || 'CAR'), className: '', iconSize: [36, 36], iconAnchor: [18, 18] });
+        const dIcon = L.divIcon({ html: getVehIconHtml(data.vehicle_type || 'CAR'), className: '', iconSize: [36, 36], iconAnchor: [18, 18] });
         if (!driverMarker) driverMarker = L.marker([data.driverLoc.lat, data.driverLoc.lng], { icon: dIcon }).addTo(map);
         else driverMarker.setLatLng([data.driverLoc.lat, data.driverLoc.lng]);
       } else if (driverMarker) { map.removeLayer(driverMarker); driverMarker = null; }
 
       if (data.routeCoords && data.routeCoords.length >= 2) {
-        if (!routeLayer) {
-          routeLayer = L.polyline(data.routeCoords, { color: '#0F172A', weight: 5, opacity: 0.85 }).addTo(map);
-        } else { routeLayer.setLatLngs(data.routeCoords); }
+        if (!routeLayer) routeLayer = L.polyline(data.routeCoords, { color: '#0F172A', weight: 5, opacity: 0.85 }).addTo(map);
+        else routeLayer.setLatLngs(data.routeCoords);
         if (data.fitRoute) map.fitBounds(routeLayer.getBounds(), { padding: [60, 60] });
       } else if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
 
-      if (data.recenter && data.pickup) {
-        map.setView([data.pickup.lat, data.pickup.lng], 15);
-      }
+      if (data.recenter && data.pickup) map.setView([data.pickup.lat, data.pickup.lng], 15);
     };
   </script>
 </body>
@@ -127,8 +114,7 @@ export default function LeafletMap({
 
     const payload = JSON.stringify({
       pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords,
-      fitRoute: shouldFit, confirmMode, vehicle_type,
-      recenter: recenterCount > 0
+      fitRoute: shouldFit, confirmMode, vehicle_type, recenter: recenterCount > 0
     });
     webRef.current.injectJavaScript(`window.updateMapData && window.updateMapData(${payload}); true;`);
   }, [pickup?.lat, pickup?.lng, drop?.lat, drop?.lng, stops?.length, driverLoc?.lat, driverLoc?.lng, nearbyDrivers?.length, routeCoords?.length, routeFitKey, recenterCount, confirmMode, vehicle_type]);
@@ -147,7 +133,7 @@ export default function LeafletMap({
       <WebView
         ref={webRef}
         originWhitelist={['*']}
-        source={{ html: getLeafletHtml(pickup) }}
+        source={{ html: getMapHtml(pickup) }}
         onMessage={handleMessage}
         javaScriptEnabled={true}
         domStorageEnabled={true}
