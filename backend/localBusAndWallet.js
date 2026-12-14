@@ -73,6 +73,7 @@ async function getBusWalletSettings(pool) {
 
 async function initLocalBusAndWallet(pool) {
   await pool.query(`
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_attempts INT DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_locked BOOLEAN DEFAULT FALSE;
