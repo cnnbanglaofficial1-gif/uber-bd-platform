@@ -400,7 +400,7 @@
     const isCaregiver = (oType === 'CAREGIVER');
     document.getElementById('ht_BLOOD').classList.toggle('hidden', isCaregiver);
     document.getElementById('ht_CAREGIVER').classList.toggle('hidden', !isCaregiver);
-    document.getElementById('ht_DONORS').classList.toggle('hidden', isCaregiver);
+    document.getElementById('ht_DONORS').classList.remove('hidden');
     document.getElementById('ht_BEDS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
     document.getElementById('ht_TESTS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));
     document.getElementById('ht_DOCTORS').classList.toggle('hidden', !(verified && oType === 'HOSPITAL'));

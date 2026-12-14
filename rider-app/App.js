@@ -67,31 +67,31 @@ function getClosestRoutePoint(lat, lng, coords) {
 }
 
 function getVehicleMeta(vt, rideType) {
-  const base = String(vt || '').trim().toUpperCase().replace('_IC', ''), isIC = String(vt || '').endsWith('_IC');
+  const s = String(vt || '').trim().toUpperCase();
+  const isIC = s.endsWith('_IC');
+  const base = s.replace('_IC', '');
   const icTag = isIC ? ' (IC)' : '';
-  const AMB_MAP = {
-    AMB_NON_AC: { name: `Basic / Non-AC${icTag}`, desc: 'Stretcher + Basic Oxygen', icon: 'ambulance', mci: true, badge: isIC ? 'IC' : 'Fast' },
-    AMB_AC: { name: `AC Ambulance${icTag}`, desc: 'AC + Oxygen & Stretcher', icon: 'ambulance', mci: true, badge: isIC ? 'IC' : 'AC' },
-    AMB_ICU: { name: `ICU Life Support${icTag}`, desc: 'Ventilator & Monitor', icon: 'heart-pulse', mci: true, badge: 'ICU' },
-    AMB_NICU: { name: `NICU / CCU Van${icTag}`, desc: 'Neonatal & Cardiac Care', icon: 'baby-carriage', mci: true, badge: 'NICU' },
-    AMB_FREEZING: { name: `Freezing / Mortuary${icTag}`, desc: 'Temp Controlled Van', icon: 'snowflake', mci: true, badge: 'Freezer' },
-    AMB_VIP: { name: `VIP / Air Transfer${icTag}`, desc: 'Long-range Medical Support', icon: 'ambulance', mci: true, badge: 'VIP' }
-  };
-  if (AMB_MAP[base]) return AMB_MAP[base];
 
-  const TRK_MAP = {
-    TRK_MINI_OPEN: { name: `Mini Pickup 7ft${icTag}`, desc: '1 Ton • Open Body', icon: 'truck', mci: true, badge: isIC ? 'IC' : '1T' },
-    TRK_MINI_COV: { name: `Mini Covered 7ft${icTag}`, desc: '1 Ton • Rain Safe', icon: 'truck-cargo-container', mci: true, badge: isIC ? 'IC' : '1T' },
-    TRK_MED_OPEN: { name: `Medium Pickup 9-12ft${icTag}`, desc: '1.5 - 2 Ton • Open', icon: 'truck', mci: true, badge: '2T' },
-    TRK_COV_MED: { name: `Covered Van 12-16ft${icTag}`, desc: '3 - 5 Ton • Shifting', icon: 'truck-delivery', mci: true, badge: '5T' },
-    TRK_COV_HVY: { name: `Heavy Covered 16-23ft${icTag}`, desc: '7 - 10 Ton • Industrial', icon: 'truck-delivery', mci: true, badge: '10T' },
-    TRK_OPEN_5T: { name: `Open Truck 14-16ft${icTag}`, desc: '5 Ton • Bulk Goods', icon: 'truck-flatbed', mci: true, badge: '5T' },
-    TRK_OPEN_15T: { name: `Heavy Open 18-23ft${icTag}`, desc: '10 - 15 Ton • Intercity', icon: 'truck-flatbed', mci: true, badge: '15T' },
-    TRK_FREEZER: { name: `Freezer Van${icTag}`, desc: 'Frozen Food / Medicine', icon: 'snowflake', mci: true, badge: 'Cold' },
-    TRK_DUMP: { name: `Dump / Drum Truck${icTag}`, desc: 'Sand / Stone (Direct + Bid)', icon: 'dump-truck', mci: true, badge: 'Bid' }
-  };
-  if (TRK_MAP[base]) return TRK_MAP[base];
+  // অ্যাম্বুলেন্স ৬টি ক্যাটাগরি (১০০% নির্ভুল ম্যাপিং)
+  if (base === 'AMB_NON_AC') return { name: `Basic / Non-AC${icTag}`, desc: 'Stretcher + Basic Oxygen', icon: 'ambulance', mci: true, badge: isIC ? 'IC' : 'Fast' };
+  if (base === 'AMB_AC') return { name: `AC Ambulance${icTag}`, desc: 'AC + Oxygen & Stretcher', icon: 'ambulance', mci: true, badge: isIC ? 'IC' : 'AC' };
+  if (base === 'AMB_ICU') return { name: `ICU Life Support${icTag}`, desc: 'Ventilator & Monitor', icon: 'heart-pulse', mci: true, badge: 'ICU' };
+  if (base === 'AMB_NICU') return { name: `NICU / CCU Van${icTag}`, desc: 'Neonatal & Cardiac Care', icon: 'baby-carriage', mci: true, badge: 'NICU' };
+  if (base === 'AMB_FREEZING') return { name: `Freezing / Mortuary${icTag}`, desc: 'Temp Controlled Van', icon: 'snowflake', mci: true, badge: 'Freezer' };
+  if (base === 'AMB_VIP') return { name: `VIP / Air Transfer${icTag}`, desc: 'Long-range Medical Support', icon: 'ambulance', mci: true, badge: 'VIP' };
 
+  // ট্রাক ৯টি ক্যাটাগরি
+  if (base === 'TRK_MINI_OPEN') return { name: `Mini Pickup 7ft${icTag}`, desc: '1 Ton • Open Body', icon: 'truck', mci: true, badge: isIC ? 'IC' : '1T' };
+  if (base === 'TRK_MINI_COV') return { name: `Mini Covered 7ft${icTag}`, desc: '1 Ton • Rain Safe', icon: 'truck-cargo-container', mci: true, badge: isIC ? 'IC' : '1T' };
+  if (base === 'TRK_MED_OPEN') return { name: `Medium Pickup 9-12ft${icTag}`, desc: '1.5 - 2 Ton • Open', icon: 'truck', mci: true, badge: '2T' };
+  if (base === 'TRK_COV_MED') return { name: `Covered Van 12-16ft${icTag}`, desc: '3 - 5 Ton • Shifting', icon: 'truck-delivery', mci: true, badge: '5T' };
+  if (base === 'TRK_COV_HVY') return { name: `Heavy Covered 16-23ft${icTag}`, desc: '7 - 10 Ton • Industrial', icon: 'truck-delivery', mci: true, badge: '10T' };
+  if (base === 'TRK_OPEN_5T') return { name: `Open Truck 14-16ft${icTag}`, desc: '5 Ton • Bulk Goods', icon: 'truck-flatbed', mci: true, badge: '5T' };
+  if (base === 'TRK_OPEN_15T') return { name: `Heavy Open 18-23ft${icTag}`, desc: '10 - 15 Ton • Intercity', icon: 'truck-flatbed', mci: true, badge: '15T' };
+  if (base === 'TRK_FREEZER') return { name: `Freezer Van${icTag}`, desc: 'Frozen Food / Medicine', icon: 'snowflake', mci: true, badge: 'Cold' };
+  if (base === 'TRK_DUMP') return { name: `Dump / Drum Truck${icTag}`, desc: 'Sand / Stone (Direct + Bid)', icon: 'dump-truck', mci: true, badge: 'Bid' };
+
+  // রাইড শেয়ারিং ক্যাটাগরি
   if (vt === 'XL_IC') return { name: 'Zoddir XL Intercity', desc: 'Noah / HiAce Long Route', icon: 'van-passenger', mci: true, badge: 'IC' };
   if (vt === 'CAR_IC') return { name: 'Car Intercity (Go + Prem)', desc: 'AC Sedan Long Route', icon: 'car-sport', badge: 'IC' };
   if (vt === 'CNG_IC') return { name: 'Zoddir CNG Intercity', desc: 'CNG Long Route', icon: 'rickshaw', mci: true, badge: 'IC' };
@@ -567,11 +567,12 @@ function RiderMainApp() {
   }
   const displayFare = activeRide ? (Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare) : 0;
   const filteredEstimates = estimates.filter((e) => {
-    if (rideType === 'RENTAL') return ['CAR', 'PREMIUM', 'XL'].includes(e.vehicle_type);
-    if (rideType === 'PARCEL') return ['BIKE', 'CAR', 'BIKE_IC', 'CAR_IC'].includes(e.vehicle_type);
-    if (rideType === 'AMBULANCE') return String(e.vehicle_type).startsWith('AMB_');
-    if (rideType === 'TRUCK') return String(e.vehicle_type).startsWith('TRK_');
-    return !String(e.vehicle_type).startsWith('AMB_') && !String(e.vehicle_type).startsWith('TRK_');
+    const vt = String(e.vehicle_type || '').toUpperCase();
+    if (rideType === 'RENTAL') return ['CAR', 'PREMIUM', 'XL'].includes(vt.replace('_IC', ''));
+    if (rideType === 'PARCEL') return ['BIKE', 'CAR'].includes(vt.replace('_IC', ''));
+    if (rideType === 'AMBULANCE') return vt.startsWith('AMB_');
+    if (rideType === 'TRUCK') return vt.startsWith('TRK_');
+    return !vt.startsWith('AMB_') && !vt.startsWith('TRK_');
   });
   const timerTxt = `${String(Math.floor(tripSec / 60)).padStart(2, '0')}:${String(tripSec % 60).padStart(2, '0')}`;
 

@@ -69,7 +69,13 @@
       <button onclick="showTab('SUBADMINS')" id="t_SUBADMINS" class="tabBtn hidden px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-slate-900 text-[#A3E635] border border-[#A3E635]/40 whitespace-nowrap">Sub-Admin অ্যাক্সেস</button>
     </div>
 
-    <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs"></div>
+    <div id="sec_RIDES" class="tabSec bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3 text-xs">
+  <div class="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-2">
+    <h2 class="font-extrabold text-[#00D2B8] text-sm">🗺️ লাইভ ও সর্বমোট রাইড রেকর্ড</h2>
+    <button onclick="exportRidesCSV()" class="bg-[#A3E635] text-[#0F172A] font-extrabold px-3.5 py-2 rounded-xl text-xs">📥 Rides CSV</button>
+  </div>
+  <div id="ridesListWrap" class="space-y-2"></div>
+</div>
 
     <!-- HOSPITALS, CAREGIVER, NGO & FOUNDATION TAB -->
     <div id="sec_HOSPITALS" class="tabSec hidden space-y-4 text-xs">
@@ -262,7 +268,7 @@
   <script>
   const API = 'https://uber-bd-platform.onrender.com';
   let token = localStorage.getItem('admin_token') || '';
-  let allDistricts = [], allDrivers = [], allRiders = [], allWithdraws = [], allDuePayments = [], allHospitals = [], allSubAdmins = [], healthcareCats = [], curAdminMe = null;
+  let allDistricts = [], allDrivers = [], allRiders = [], allWithdraws = [], allDuePayments = [], allRides = [], allHospitals = [], allSubAdmins = [], healthcareCats = [], curAdminMe = null;
   let bdMap = null, mapLayer = null, polyEditId = null, polyPoints = [], polyLayer = null;
 
   const FULL_VEH_NAMES = {
@@ -312,6 +318,15 @@
   function downloadCSV(filename, rows) { const csvFile = rows.map(row => row.map(v => { let s = (v === null || v === undefined) ? '' : String(v).replace(/"/g, '""'); return s.search(/("|,|\n)/g) >= 0 ? `"${s}"` : s; }).join(',')).join('\n'); const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["\uFEFF" + csvFile], { type: 'text/csv;charset=utf-8;' })); link.download = filename; link.click(); }
   function exportDriversCSV() { const rows = [['ID','Name','Phone','Email','Vehicle','Plate','Balance','Online','Verified']]; allDrivers.forEach(dr => rows.push([dr.user_id,dr.name,dr.phone,dr.email||'',FULL_VEH_NAMES[dr.vehicle_type]||dr.vehicle_type,dr.plate_number||'',dr.wallet_balance||'0',dr.is_online?'ONLINE':'OFFLINE',dr.verification_status||'PENDING'])); downloadCSV(`Zoddir_Drivers.csv`, rows); }
   function exportRidersCSV() { const rows = [['ID','Name','Phone','Total Rides','Status']]; allRiders.forEach(rd => rows.push([rd.id,rd.name,rd.phone,rd.total_rides||0,rd.is_active?'ACTIVE':'SUSPENDED'])); downloadCSV(`Zoddir_Riders.csv`, rows); }
+  function exportRidesCSV() {
+  const rows = [['Trip ID', 'Type', 'Scope', 'Vehicle', 'Rider', 'Driver', 'Pickup', 'Drop', 'Fare (BDT)', 'Payment Method', 'Status', 'Date']];
+  (allRides || []).forEach(r => rows.push([
+    r.id, r.ride_type || 'RIDE', r.ride_scope || 'LOCAL', FULL_VEH_NAMES[r.vehicle_type] || r.vehicle_type,
+    r.rider_name || '-', r.driver_name || '-', r.pickup_address, r.drop_address,
+    Number(r.final_fare) > 0 ? r.final_fare : r.estimated_fare, r.payment_method, r.status, r.created_at || ''
+  ]));
+  downloadCSV('Zoddir_Rides.csv', rows);
+}
   function exportDueCSV() { const f=val('due_from'), t=val('due_to'), rows=[['ID','Driver','Phone','Amount','Method','TrxID','Status','Date']]; allDuePayments.filter(d=>(!f||d.created_at>=f)&&(!t||d.created_at<=t+'T23:59:59')).forEach(d=>rows.push([d.id,d.name,d.phone,d.amount,d.method,d.trx_id,d.status,d.created_at])); downloadCSV(`Zoddir_Due.csv`, rows); }
   function exportWithdrawCSV() { const f=val('wd_from'), t=val('wd_to'), rows=[['ID','Driver','Phone','Amount','Method','Account','Status','TrxID','Date']]; allWithdraws.filter(w=>(!f||w.created_at>=f)&&(!t||w.created_at<=t+'T23:59:59')).forEach(w=>rows.push([w.id,w.name,w.phone,w.amount,w.method,w.account_number,w.status,w.trx_id||'',w.created_at])); downloadCSV(`Zoddir_Withdraws.csv`, rows); }
 
@@ -415,7 +430,7 @@
     const res = await fetch(`${API}/api/admin/overview?t=${Date.now()}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     if (res.status === 401 || res.status === 403) return logout();
     const d = await res.json();
-    allDistricts = d.districts || []; allDrivers = d.drivers || []; allRiders = d.riders || []; allWithdraws = d.withdraws || []; allDuePayments = d.duePayments || [];
+    allDistricts = d.districts || []; allDrivers = d.drivers || []; allRiders = d.riders || []; allWithdraws = d.withdraws || []; allDuePayments = d.duePayments || []; allRides = d.rides || [];
     try { const hcRes = await (await fetch(`${API}/api/public/healthcare-categories`)).json(); healthcareCats = hcRes.categories || []; } catch {}
     renderHealthcareCategories(); renderDistricts(); renderDrivers(); renderRiders(); loadHospitals();
     document.getElementById('sRides').innerText = d.stats.total_rides; document.getElementById('sActive').innerText = d.stats.active_rides || 0;
@@ -449,7 +464,7 @@
 
     document.getElementById('peakList').innerHTML = (d.peakHours || []).map(p => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between"><span><b>${p.title}</b> • ${p.start_time}-${p.end_time} (${p.multiplier}x)</span><div class="flex gap-2"><button onclick="togglePeak(${p.id})" class="px-2 rounded ${p.is_active?'bg-[#A3E635] text-[#0F172A]':'bg-slate-700'}">${p.is_active?'ON':'OFF'}</button><button onclick="delPeak(${p.id})" class="bg-rose-600 px-2 rounded">Del</button></div></div>`).join('');
     document.getElementById('surgeList').innerHTML = (d.surgeZones || []).map(z => `<div class="bg-slate-800 p-2.5 rounded-xl flex justify-between"><span><b>${z.name}</b> • ${z.mult_1}x</span><div class="flex gap-2"><button onclick="toggleSurge(${z.id})" class="px-2 rounded ${z.is_active?'bg-[#00D2B8] text-[#0F172A]':'bg-slate-700'}">${z.is_active?'ON':'OFF'}</button><button onclick="delSurge(${z.id})" class="bg-rose-600 px-2 rounded">Del</button></div></div>`).join('');
-    document.getElementById('sec_RIDES').innerHTML = (d.rides || []).map(r => `<div class="bg-slate-800/80 p-3 rounded-xl flex flex-wrap justify-between gap-2"><div><b class="text-white">#${r.id} [${r.ride_type||'RIDE'} • ${FULL_VEH_NAMES[r.vehicle_type]||r.vehicle_type}]</b> <span class="text-[#00D2B8]">${r.status}</span><div class="text-slate-400">যাত্রী: ${r.rider_name||'-'} → ড্রাইভার: ${r.driver_name||'-'} | ${r.pickup_address} → ${r.drop_address}</div></div><div class="text-right"><b class="text-[#A3E635]">৳${Number(r.final_fare)>0?r.final_fare:r.estimated_fare} (${r.payment_method})</b><div class="text-[11px] text-slate-400">${r.actual_distance_km||0} km • ${r.payment_status}</div>${['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)?`<button onclick="forceCancel(${r.id})" class="mt-1 bg-rose-600 px-2 py-1 rounded">Cancel</button>`:''}</div></div>`).join('') || 'নেই';
+    document.getElementById('ridesListWrap').innerHTML = (d.rides || []).map(r => `<div class="bg-slate-800/80 p-3 rounded-xl flex flex-wrap justify-between gap-2"><div><b class="text-white">#${r.id} [${r.ride_type||'RIDE'} • ${FULL_VEH_NAMES[r.vehicle_type]||r.vehicle_type}]</b> <span class="text-[#00D2B8]">${r.status}</span><div class="text-slate-400">যাত্রী: ${r.rider_name||'-'} → ড্রাইভার: ${r.driver_name||'-'} | ${r.pickup_address} → ${r.drop_address}</div></div><div class="text-right"><b class="text-[#A3E635]">৳${Number(r.final_fare)>0?r.final_fare:r.estimated_fare} (${r.payment_method})</b><div class="text-[11px] text-slate-400">${r.actual_distance_km||0} km • ${r.payment_status}</div>${['SEARCHING','ACCEPTED','ARRIVED','STARTED'].includes(r.status)?`<button onclick="forceCancel(${r.id})" class="mt-1 bg-rose-600 px-2 py-1 rounded">Cancel</button>`:''}</div></div>`).join('') || 'নেই';
     document.getElementById('sec_MONTHLY').innerHTML = (d.monthlyRentals || []).map(m => `<div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 flex flex-wrap justify-between gap-2"><div><b>#${m.id} • ${m.vehicle_type} (${m.purpose||'Monthly'})</b><div class="text-slate-300">👤 ${m.user_name||'-'} • 📞 <b class="text-[#A3E635]">${m.phone||'-'}</b> ${m.email?`• ${m.email}`:''}</div><div class="text-slate-400">📅 ${m.start_date} • ⏳ ${m.duration_text} • 📍 ${m.location} • 💰 ৳${m.offered_budget||0}</div>${m.notes?`<div class="text-slate-300 text-[11px] mt-1">📝 ${m.notes}</div>`:''}</div><div class="flex gap-2 items-center"><span class="px-2 py-0.5 rounded bg-slate-900">${m.status}</span><button onclick="setMonthlyStatus(${m.id},'CONFIRMED')" class="bg-[#00D2B8] text-[#0F172A] font-bold px-2.5 py-1 rounded">Confirm</button><button onclick="setMonthlyStatus(${m.id},'CANCELLED')" class="bg-rose-600 font-bold px-2.5 py-1 rounded">Cancel</button></div></div>`).join('') || 'নেই';
     const rateBox = (r) => `<div class="bg-slate-800 p-3 rounded-xl space-y-1.5 text-xs border border-slate-700"><div class="font-extrabold text-[#00D2B8]">${FULL_VEH_NAMES[r.vehicle_type.replace('_IC','')] || r.vehicle_type}${r.vehicle_type.endsWith('_IC')?' (IC)':''}</div><div>Base:<input id="b_${r.vehicle_type}" value="${r.base_fare}" class="w-16 bg-slate-900 p-1 rounded" /> KM:<input id="k_${r.vehicle_type}" value="${r.per_km_rate}" class="w-14 bg-slate-900 p-1 rounded" /></div><div>Min:<input id="m_${r.vehicle_type}" value="${r.per_min_rate}" class="w-14 bg-slate-900 p-1 rounded" /> MinF:<input id="mf_${r.vehicle_type}" value="${r.min_fare}" class="w-16 bg-slate-900 p-1 rounded" /></div><div>Comm%:<input id="c_${r.vehicle_type}" value="${r.commission_percent}" class="w-14 bg-slate-900 p-1 rounded" /></div><button onclick="updateRate('${r.vehicle_type}')" class="w-full bg-[#A3E635] text-[#0F172A] font-extrabold py-1 rounded-lg">আপডেট</button></div>`;
     document.getElementById('localRatesList').innerHTML = d.rates.filter(r => !r.vehicle_type.endsWith('_IC') && !r.vehicle_type.startsWith('AMB_') && !r.vehicle_type.startsWith('TRK_')).map(rateBox).join('');
