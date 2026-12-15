@@ -544,7 +544,7 @@ function DriverMainApp() {
       if (res.data.is_queued) { setQueuedRide(res.data.ride); showToast(bn ? '২য় ট্রিপ যুক্ত হয়েছে!' : 'Next Trip Queued!', bn ? '১ম ট্রিপ শেষ হওয়ার পর এটি চালু হবে।' : 'Starts after current trip.', 'layers'); }
       else setActiveRide(res.data.ride);
       setAvailableRides([]); setSkippedIds([]); refreshProfile(); Notifications.dismissAllNotificationsAsync().catch(() => {});
-    } catch (err) { Alert.alert('Unavailable', err.response?.data?.error || 'Ride taken'); }
+    } catch (err) { if (!activeRide && !String(err.response?.data?.error).includes('already have an active trip')) Alert.alert('Unavailable', err.response?.data?.error || 'Ride taken'); }
     setLoading(false);
   };
 

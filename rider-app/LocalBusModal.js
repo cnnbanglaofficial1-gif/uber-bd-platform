@@ -34,7 +34,7 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
       if (cur?.coords) setGps({ lat: cur.coords.latitude, lng: cur.coords.longitude, acc: Math.round(cur.coords.accuracy || 15) });
       if (watchSub.current) watchSub.current.remove();
       watchSub.current = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 2500, distanceInterval: 5 },
+        { accuracy: Location.Accuracy.High, timeInterval: 6000, distanceInterval: 15 },
         (pos) => { if (pos?.coords) setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 15) }); }
       );
     } catch {} finally { setGpsBusy(false); }

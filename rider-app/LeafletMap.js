@@ -1,72 +1,149 @@
 import React, { useRef, useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-function getMapLibreHtml(pickup) {
-  const initLat = pickup?.lat || 23.8103;
-  const initLng = pickup?.lng || 90.4125;
-  return `<!DOCTYPE html>
+const MAP_HTML = `<!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
-    body, html, #map { margin:0; padding:0; width:100%; height:100%; background:#0F172A; }
-    .center-pin { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -100%); z-index: 1000; pointer-events: none; }
-    .pulse-dot { width: 18px; height: 18px; background: #00D2B8; border: 3px solid #0F172A; border-radius: 50%; box-shadow: 0 0 12px #00D2B8; }
-    .drop-pin { width: 18px; height: 18px; background: #A3E635; border: 3px solid #0F172A; border-radius: 50%; box-shadow: 0 0 12px #A3E635; }
-    .stop-badge { background: #0F172A; border: 2px solid #00D2B8; color: #A3E635; font-size: 11px; font-weight: 900; width: 22px; height: 22px; border-radius: 11px; display: flex; align-items: center; justify-content: center; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0F172A; overflow: hidden; }
+    .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display: none !important; }
+    
+    /* Uber-style Sleek Center Pin */
+    #centerPinWrap {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -100%);
+      pointer-events: none; z-index: 99; display: none; flex-direction: column; align-items: center;
+    }
+    .uber-pin-pill {
+      background: #0F172A; color: #fff; padding: 5px 12px; border-radius: 20px;
+      font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 900;
+      letter-spacing: 0.5px; border: 1.5px solid #00D2B8; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+      white-space: nowrap; margin-bottom: 3px;
+    }
+    .uber-pin-pole {
+      width: 3px; height: 18px; background: #0F172A; border-radius: 2px;
+    }
+    .uber-pin-ground {
+      width: 14px; height: 6px; background: rgba(0,0,0,0.35); border-radius: 50%;
+      box-shadow: 0 0 8px rgba(0,210,184,0.7); margin-top: -2px;
+    }
+    
+    /* Pickup & Drop Markers */
+    .pickup-halo {
+      width: 22px; height: 22px; border-radius: 50%; background: rgba(0,210,184,0.25);
+      border: 2px solid #00D2B8; display: flex; align-items: center; justify-content: center;
+      animation: pulseGlow 1.8s infinite ease-out;
+    }
+    .pickup-core { width: 8px; height: 8px; border-radius: 50%; background: #0F172A; }
+    .drop-square {
+      width: 14px; height: 14px; background: #E11D48; border: 2.5px solid #fff;
+      border-radius: 3px; box-shadow: 0 3px 8px rgba(225,29,72,0.5);
+    }
+    @keyframes pulseGlow { 0% { transform: scale(0.9); opacity: 0.9; } 70% { transform: scale(1.4); opacity: 0; } 100% { opacity: 0; } }
+
+    /* Moving Vehicle Marker Smooth Transition */
+    .veh-container {
+      width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.45));
+      transition: transform 0.45s cubic-bezier(0.25, 1, 0.5, 1);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <style>.maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important;}</style>
   <div id="map"></div>
-  <div id="pin" class="center-pin" style="display:none;">
-    <svg width="44" height="44" viewBox="0 0 24 24" fill="#00D2B8"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+  <div id="centerPinWrap">
+    <div class="uber-pin-pill">PICKUP SPOT</div>
+    <div class="uber-pin-pole"></div>
+    <div class="uber-pin-ground"></div>
   </div>
+
   <script>
-    const map = new maplibregl.Map({
+    function getVehSvg(type) {
+      const t = String(type || '').toUpperCase();
+      // 1. BIKE: Top-down aerodynamic sport bike silhouette
+      if (t.includes('BIKE')) {
+        return '<svg width="28" height="42" viewBox="0 0 28 42" fill="none"><path d="M12 2C12 0.9 12.9 0 14 0C15.1 0 16 0.9 16 2V7H12V2Z" fill="#1E293B"/><ellipse cx="14" cy="5" rx="2" ry="4" fill="#00D2B8"/><rect x="6" y="9" width="16" height="3" rx="1.5" fill="#334155"/><ellipse cx="14" cy="18" rx="5" ry="7" fill="#0F172A"/><path d="M10 15L14 11L18 15V22H10V15Z" fill="#00D2B8"/><circle cx="14" cy="17" r="3.2" fill="#fff"/><ellipse cx="14" cy="35" rx="3.5" ry="6" fill="#020617"/><circle cx="14" cy="35" r="1.5" fill="#94A3B8"/></svg>';
+      }
+      // 2. CNG: Green top-view auto-rickshaw silhouette
+      if (t.includes('CNG')) {
+        return '<svg width="30" height="40" viewBox="0 0 30 40" fill="none"><rect x="5" y="10" width="20" height="26" rx="6" fill="#15803D" stroke="#166534" stroke-width="1.5"/><rect x="8" y="4" width="14" height="8" rx="4" fill="#22C55E"/><rect x="9" y="13" width="12" height="4" rx="1" fill="#0284C7"/><ellipse cx="15" cy="5" rx="2" ry="4" fill="#0F172A"/><rect x="3" y="16" width="2" height="5" rx="1" fill="#0F172A"/><rect x="25" y="16" width="2" height="5" rx="1" fill="#0F172A"/></svg>';
+      }
+      // 3. AMBULANCE (6 types): Sleek emergency van with roof cross & beacons
+      if (t.startsWith('AMB_') || t.includes('AMBULANCE')) {
+        return '<svg width="34" height="48" viewBox="0 0 34 48" fill="none"><rect x="4" y="3" width="26" height="42" rx="7" fill="#FFFFFF" stroke="#E11D48" stroke-width="2"/><rect x="6" y="10" width="22" height="6" rx="2" fill="#0284C7" opacity="0.85"/><rect x="14" y="22" width="6" height="14" fill="#E11D48"/><rect x="10" y="26" width="14" height="6" fill="#E11D48"/><circle cx="8" cy="8" r="2.5" fill="#38BDF8"/><circle cx="26" cy="8" r="2.5" fill="#EF4444"/><rect x="2" y="10" width="2" height="5" rx="1" fill="#1E293B"/><rect x="30" y="10" width="2" height="5" rx="1" fill="#1E293B"/></svg>';
+      }
+      // 4. TRUCK (9 types): Heavy commercial cargo vehicle
+      if (t.startsWith('TRK_') || t.includes('TRUCK')) {
+        return '<svg width="34" height="52" viewBox="0 0 34 52" fill="none"><rect x="5" y="18" width="24" height="32" rx="3" fill="#D97706" stroke="#B45309" stroke-width="1.5"/><rect x="6" y="2" width="22" height="15" rx="4" fill="#0F172A"/><rect x="8" y="5" width="18" height="4" rx="1.5" fill="#38BDF8"/><rect x="2" y="8" width="3" height="6" rx="1" fill="#0F172A"/><rect x="29" y="8" width="3" height="6" rx="1" fill="#0F172A"/></svg>';
+      }
+      // 5. LOCAL BUS: Transit City Bus
+      if (t.includes('BUS')) {
+        return '<svg width="32" height="54" viewBox="0 0 32 54" fill="none"><rect x="4" y="2" width="24" height="50" rx="6" fill="#0F172A" stroke="#00D2B8" stroke-width="2"/><rect x="7" y="6" width="18" height="4" rx="1.5" fill="#A3E635"/><rect x="7" y="13" width="18" height="32" rx="3" fill="#1E293B"/><circle cx="8" cy="4" r="1.5" fill="#FACC15"/><circle cx="24" cy="4" r="1.5" fill="#FACC15"/></svg>';
+      }
+      // 6. CAR / PREMIUM / XL (Default Sedan / Uber Silhouette)
+      const isPrem = t.includes('PREMIUM'), isXL = t.includes('XL');
+      const bodyCol = isPrem ? '#0F172A' : isXL ? '#1E293B' : '#0F172A';
+      const trimCol = isPrem ? '#F59E0B' : '#00D2B8';
+      return '<svg width="32" height="48" viewBox="0 0 32 48" fill="none"><rect x="4" y="3" width="24" height="42" rx="8" fill="' + bodyCol + '" stroke="' + trimCol + '" stroke-width="1.8"/><rect x="7" y="11" width="18" height="6" rx="2" fill="#0284C7" opacity="0.85"/><rect x="8" y="21" width="16" height="12" rx="3" fill="#1E293B"/><rect x="7" y="34" width="18" height="4" rx="1.5" fill="#0284C7" opacity="0.7"/><circle cx="7" cy="5" r="1.8" fill="#F8FAFC"/><circle cx="25" cy="5" r="1.8" fill="#F8FAFC"/><circle cx="6" cy="43" r="1.8" fill="#EF4444"/><circle cx="26" cy="43" r="1.8" fill="#EF4444"/><rect x="2" y="12" width="2" height="4" rx="1" fill="' + trimCol + '"/><rect x="28" y="12" width="2" height="4" rx="1" fill="' + trimCol + '"/></svg>';
+    }
+
+    function calcBearing(lat1, lon1, lat2, lon2) {
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+      const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) - Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos(dLon);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+    let map = null, pickupMarker = null, dropMarker = null, driverMarker = null;
+    let stopsMarkers = [], nearbyMarkers = [];
+    let prevDriverLoc = null, animFrame = null, dashStep = 0;
+    let userTouched = false;
+
+    map = new maplibregl.Map({
       container: 'map',
       style: 'https://tiles.openfreemap.org/styles/liberty',
-      center: [${initLng}, ${initLat}],
+      center: [90.4125, 23.8103],
       zoom: 15,
       pitch: 35,
       attributionControl: false
     });
 
-    let pickupMarker = null, dropMarker = null, driverMarker = null;
-    let stopsMarkers = [], nearbyMarkers = [];
-
-    function getVehIconHtml(vType) {
-      const vt = String(vType || '').toUpperCase();
-      if (vt.startsWith('AMB_') || vt.includes('AMBULANCE')) {
-        return '<div style="background:#e11d48;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(225,29,72,0.6);border:2px solid #fff;"><svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M18 18.5a1.5 1.5 0 0 1-1.5-1.5 1.5 1.5 0 0 1 1.5-1.5 1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 1-1.5 1.5m1.5-9 1.96 2.5H18V9.5M6 18.5A1.5 1.5 0 0 1 4.5 17 1.5 1.5 0 0 1 6 15.5 1.5 1.5 0 0 1 7.5 17 1.5 1.5 0 0 1 6 18.5M20 7h-4V4H2v13h2a3 3 0 0 0 6 0h4a3 3 0 0 0 6 0h2v-6l-2-4zM8 6h2v2H8v2H6V8H4V6h2V4h2v2z"/></svg></div>';
-      }
-      if (vt.startsWith('TRK_') || vt.includes('TRUCK')) {
-        return '<div style="background:#f59e0b;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(245,158,11,0.6);border:2px solid #0F172A;"><svg width="20" height="20" viewBox="0 0 24 24" fill="#0F172A"><path d="M18 18.5a1.5 1.5 0 0 1-1.5-1.5 1.5 1.5 0 0 1 1.5-1.5 1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 1-1.5 1.5m1.5-9 1.96 2.5H18V9.5M6 18.5A1.5 1.5 0 0 1 4.5 17 1.5 1.5 0 0 1 6 15.5 1.5 1.5 0 0 1 7.5 17 1.5 1.5 0 0 1 6 18.5M20 8h-3V4H1v13h2a3 3 0 0 0 6 0h6a3 3 0 0 0 6 0h2v-5l-3-4z"/></svg></div>';
-      }
-      if (vt === 'BIKE' || vt === 'BIKE_IC') {
-        return '<div style="background:#00D2B8;width:32px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(0,210,184,0.6);border:2px solid #0F172A;"><svg width="18" height="18" viewBox="0 0 24 24" fill="#0F172A"><path d="M5 20.5A3.5 3.5 0 0 1 1.5 17 3.5 3.5 0 0 1 5 13.5a3.5 3.5 0 0 1 3.5 3.5A3.5 3.5 0 0 1 5 20.5M5 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4m14 5.5a3.5 3.5 0 0 1-3.5-3.5 3.5 3.5 0 0 1 3.5-3.5 3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m0-5.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4m-7.2-2.3L9.5 7.9 11 6.5l2.4 2.4-2.8 2.8 1.2 1.3h4V11h2v4h-6.7l-1.9-2m-2-4.2-1.7 1.7L6.8 9.5l2-2.1 1.2 1.4-1.2 1.4M15 4h3v2h-3z"/></svg></div>';
-      }
-      if (vt === 'CNG' || vt === 'CNG_IC') {
-        return '<div style="background:#10b981;width:32px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(16,185,129,0.6);border:2px solid #fff;"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0m10-7h2.5l1.5 3v2h-1.2a3.5 3.5 0 0 0-6.6 0H8.8a3.5 3.5 0 0 0-6.6 0H1v-5l2-4h11v4M5 6l-1 2h10V6H5m11 2v2h3.5l-1-2H16z"/></svg></div>';
-      }
-      return '<div style="background:#0F172A;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,210,184,0.5);border:2px solid #00D2B8;"><svg width="20" height="20" viewBox="0 0 24 24" fill="#00D2B8"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.85 7h10.29l1.04 3H5.81l1.04-3zM19 17H5v-4.66l.12-.34h13.77l.11.34V17zM7.5 15a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zm9 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg></div>';
-    }
-
+    map.on('touchstart', () => { userTouched = true; });
+    map.on('mousedown', () => { userTouched = true; });
     map.on('moveend', () => {
       const c = map.getCenter();
-      window.ReactNativeWebView?.postMessage(JSON.stringify({ type:'CENTER_CHANGE', lat: c.lat, lng: c.lng }));
+      window.ReactNativeWebView?.postMessage(JSON.stringify({ type: 'CENTER_CHANGE', lat: c.lat, lng: c.lng }));
     });
 
     map.on('load', () => {
       map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+      // 1. Sleek Deep Obsidian Base Line
       map.addLayer({
-        id: 'route-line', type: 'line', source: 'route',
+        id: 'route-base', type: 'line', source: 'route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#0F172A', 'line-width': 5, 'line-opacity': 0.88 }
+        paint: { 'line-color': '#0F172A', 'line-width': 6.5, 'line-opacity': 0.95 }
       });
+      // 2. Uber-style Glowing Cyan Stream Pulse
+      map.addLayer({
+        id: 'route-pulse', type: 'line', source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#00D2B8', 'line-width': 3, 'line-dasharray': [0, 4, 3] }
+      });
+
+      function animateDash() {
+        dashStep = (dashStep + 0.15) % 7;
+        const d0 = Math.max(0, dashStep);
+        if (map.getLayer('route-pulse')) {
+          map.setPaintProperty('route-pulse', 'line-dasharray', [d0, 4, Math.max(0, 3 - d0)]);
+        }
+        animFrame = requestAnimationFrame(animateDash);
+      }
+      animateDash();
+
       window.mapLoaded = true;
       if (window.pendingData) window.updateMapData(window.pendingData);
     });
@@ -75,56 +152,59 @@ function getMapLibreHtml(pickup) {
       if (!window.mapLoaded) { window.pendingData = data; return; }
       if (!data) return;
 
-      document.getElementById('pin').style.display = data.confirmMode ? 'block' : 'none';
+      document.getElementById('centerPinWrap').style.display = data.confirmMode ? 'flex' : 'none';
 
+      // Pickup Marker
       if (data.pickup && !data.confirmMode) {
         if (!pickupMarker) {
-          const el = document.createElement('div'); el.className = 'pulse-dot';
+          const el = document.createElement('div'); el.className = 'pickup-halo';
+          el.innerHTML = '<div class="pickup-core"></div>';
           pickupMarker = new maplibregl.Marker({ element: el }).setLngLat([data.pickup.lng, data.pickup.lat]).addTo(map);
         } else { pickupMarker.setLngLat([data.pickup.lng, data.pickup.lat]); }
       } else if (pickupMarker) { pickupMarker.remove(); pickupMarker = null; }
 
+      // Drop Marker
       if (data.drop) {
         if (!dropMarker) {
-          const el = document.createElement('div'); el.className = 'drop-pin';
+          const el = document.createElement('div'); el.className = 'drop-square';
           dropMarker = new maplibregl.Marker({ element: el }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map);
         } else { dropMarker.setLngLat([data.drop.lng, data.drop.lat]); }
       } else if (dropMarker) { dropMarker.remove(); dropMarker = null; }
 
-      stopsMarkers.forEach(m => m.remove()); stopsMarkers = [];
-      (data.stops || []).forEach((st, i) => {
-        if (st.lat && st.lng) {
-          const el = document.createElement('div'); el.className = 'stop-badge'; el.innerText = String(i + 1);
-          stopsMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([st.lng, st.lat]).addTo(map));
-        }
-      });
-
+      // Nearby Vehicles
       nearbyMarkers.forEach(m => m.remove()); nearbyMarkers = [];
       (data.nearbyDrivers || []).forEach(dr => {
         if (dr.lat && dr.lng) {
-          const el = document.createElement('div'); el.innerHTML = getVehIconHtml(dr.vehicle_type);
+          const el = document.createElement('div'); el.className = 'veh-container';
+          el.innerHTML = getVehSvg(dr.vehicle_type);
           nearbyMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([dr.lng, dr.lat]).addTo(map));
         }
       });
 
+      // Moving Driver Marker with Smooth Heading
       if (data.driverLoc && Number(data.driverLoc.lat) && Number(data.driverLoc.lng)) {
-          const dLat = Number(data.driverLoc.lat), dLng = Number(data.driverLoc.lng);
-          if (!driverMarker) {
-            const el = document.createElement('div');
-            el.innerHTML = getVehIconHtml(data.vehicle_type || 'CAR');
-            driverMarker = new maplibregl.Marker({ element: el }).setLngLat([dLng, dLat]).addTo(map);
-          } else {
-            driverMarker.setLngLat([dLng, dLat]);
-          }
-        } else if (driverMarker) {
-          driverMarker.remove();
-          driverMarker = null;
-        }
+        const dLat = Number(data.driverLoc.lat), dLng = Number(data.driverLoc.lng);
+        let heading = 0;
+        if (prevDriverLoc) heading = calcBearing(prevDriverLoc.lat, prevDriverLoc.lng, dLat, dLng);
+        prevDriverLoc = { lat: dLat, lng: dLng };
 
+        if (!driverMarker) {
+          const el = document.createElement('div'); el.className = 'veh-container';
+          el.id = 'driverVehMarker';
+          el.innerHTML = getVehSvg(data.vehicle_type || 'CAR');
+          driverMarker = new maplibregl.Marker({ element: el }).setLngLat([dLng, dLat]).addTo(map);
+        } else {
+          driverMarker.setLngLat([dLng, dLat]);
+          const el = document.getElementById('driverVehMarker');
+          if (el && heading) el.style.transform = 'rotate(' + Math.round(heading) + 'deg)';
+        }
+      } else if (driverMarker) { driverMarker.remove(); driverMarker = null; prevDriverLoc = null; }
+
+      // Animated Polyline Coordinates
       if (data.routeCoords && data.routeCoords.length >= 2) {
         const lineCoords = data.routeCoords.map(c => [c[1], c[0]]);
         map.getSource('route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: lineCoords } });
-        if (data.fitRoute) {
+        if (data.fitRoute && !userTouched) {
           const bounds = lineCoords.reduce((b, coord) => b.extend(coord), new maplibregl.LngLatBounds(lineCoords[0], lineCoords[0]));
           map.fitBounds(bounds, { padding: 60, maxZoom: 16 });
         }
@@ -133,25 +213,24 @@ function getMapLibreHtml(pickup) {
       }
 
       if (data.recenter && data.pickup) {
-        map.flyTo({ center: [data.pickup.lng, data.pickup.lat], zoom: 15 });
+        userTouched = false;
+        map.flyTo({ center: [data.pickup.lng, data.pickup.lat], zoom: 15.5 });
       }
     };
   </script>
 </body>
 </html>`;
-}
 
 export default function LeafletMap({
   pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [],
-  routeFitKey, recenterCount = 0, confirmMode = false, etaText = '', vehicle_type = 'CAR',
-  onCenterChange
+  routeFitKey, recenterCount = 0, confirmMode = false, vehicle_type = 'CAR', onCenterChange
 }) {
   const webRef = useRef(null);
   const lastFitKeyRef = useRef('');
 
   useEffect(() => {
     if (!webRef.current) return;
-    const shouldFit = !!(routeFitKey && routeFitKey !== lastFitKeyRef.current);
+    const shouldFit = Boolean(routeFitKey && routeFitKey !== lastFitKeyRef.current);
     if (shouldFit) lastFitKeyRef.current = routeFitKey;
 
     const payload = JSON.stringify({
@@ -159,14 +238,16 @@ export default function LeafletMap({
       fitRoute: shouldFit, confirmMode, vehicle_type, recenter: recenterCount > 0
     });
     webRef.current.injectJavaScript(`window.updateMapData && window.updateMapData(${payload}); true;`);
-  }, [pickup?.lat, pickup?.lng, drop?.lat, drop?.lng, stops?.length, driverLoc?.lat, driverLoc?.lng, nearbyDrivers?.length, routeCoords?.length, routeFitKey, recenterCount, confirmMode, vehicle_type]);
+  }, [
+    pickup?.lat, pickup?.lng, drop?.lat, drop?.lng, stops?.length,
+    driverLoc?.lat, driverLoc?.lng, nearbyDrivers?.length, routeCoords?.length,
+    routeFitKey, recenterCount, confirmMode, vehicle_type
+  ]);
 
   const handleMessage = (e) => {
     try {
       const data = JSON.parse(e.nativeEvent.data);
-      if (data.type === 'CENTER_CHANGE' && onCenterChange) {
-        onCenterChange({ lat: Number(data.lat), lng: Number(data.lng) });
-      }
+      if (data.type === 'CENTER_CHANGE' && onCenterChange) onCenterChange({ lat: data.lat, lng: data.lng });
     } catch {}
   };
 
@@ -175,11 +256,12 @@ export default function LeafletMap({
       <WebView
         ref={webRef}
         originWhitelist={['*']}
-        source={{ html: getMapLibreHtml(pickup) }}
+        source={{ html: MAP_HTML }}
         onMessage={handleMessage}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        style={styles.map}
+        style={styles.webview}
+        javaScriptEnabled
+        domStorageEnabled
+        scrollEnabled={false}
       />
     </View>
   );
@@ -187,5 +269,5 @@ export default function LeafletMap({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0F172A' },
-  map: { flex: 1 }
+  webview: { flex: 1, backgroundColor: 'transparent' }
 });
