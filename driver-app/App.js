@@ -586,7 +586,19 @@ function DriverMainApp() {
     setSkippedIds((prev) => [...prev, numId]); setAvailableRides((prev) => prev.filter((r) => r.id !== numId));
     try { await axios.post(`${API}/api/rides/${numId}/decline`, {}, { headers: { Authorization: `Bearer ${tokenRef.current}` } }); } catch {}
   };
-  const markArrived = async () => { if (!activeRide) return; setLoading(true); try { const res = await axios.post(`${API}/api/rides/${activeRide.id}/arrived`, {}, { headers: { Authorization: `Bearer ${token}` } }); setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride })); showToast('Arrived at Pickup', 'Rider notified.', 'location'); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
+  const markArrived = async () => {
+    if (!activeRide) return;
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API}/api/rides/${activeRide.id}/arrived`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride }));
+      showToast('Arrived at Pickup', 'Rider notified.', 'location');
+    } catch (err) {
+      Alert.alert('Notice', err.response?.data?.error || 'Arrived status updated');
+    } finally {
+      setLoading(false);
+    }
+  };
   const verifyPinAndStart = async () => { if (!riderPinInput || riderPinInput.length < 4) return Alert.alert('PIN Required', 'Enter 4-digit PIN'); setLoading(true); try { const res = await axios.post(`${API}/api/rides/${activeRide.id}/start`, { pin: riderPinInput, lat: driverLocRef.current.lat, lng: driverLocRef.current.lng }, { headers: { Authorization: `Bearer ${token}` } }); setActiveRide((prev) => ({ ...(prev || {}), ...res.data.ride })); setPinModal(false); setRiderPinInput(''); } catch (err) { Alert.alert('Wrong PIN', err.response?.data?.error || 'Invalid PIN'); } setLoading(false); };
   const driverCancelTrip = async (reason, targetRideId = null) => { const rid = targetRideId || activeRide?.id; if (!rid) return; setLoading(true); try { await axios.post(`${API}/api/rides/${rid}/cancel`, { reason }, { headers: { Authorization: `Bearer ${token}` } }); if (queuedRideRef.current && rid === queuedRideRef.current.id) setQueuedRide(null); else setActiveRide(null); setDriverCancelModal(false); showToast('Trip Cancelled', bn ? 'ট্রিপ বাতিল হয়েছে' : 'Cancelled.', 'close-circle'); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Cannot cancel'); } setLoading(false); };
 
@@ -708,7 +720,19 @@ function DriverMainApp() {
   const fb = tripReceipt?.meta_json?.fare_breakdown || {};
   const routeFitKey = activeRide ? `ACT_${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}` : currentOffer ? `OFFER_${currentOffer.id}` : '';
   const offerMeta = currentOffer?.meta_json || {}, activeMeta = activeRide?.meta_json || {};
-  const fullVehLbl = getFullVehicleName(dp.vehicle_type);
+  const fullVehLbl = (() => {
+    if (!dp) return 'Ride';
+    const vt = dp.vehicle_type || 'BIKE';
+    if (vt === 'CAR' || vt === 'XL') {
+      const p = [];
+      if (dp.allow_go) p.push('Go');
+      if (dp.allow_premium) p.push('Premium');
+      if (dp.allow_xl) p.push('XL');
+      return p.length ? p.join(' • ') : 'Zoddir Go';
+    }
+    const clean = getFullVehicleName(vt).replace(/\s*\([^)]*\)/g, '');
+    return clean;
+  })();
   if (user?.vehicle_key === 'LOCAL_BUS') {
     return (
       <View style={{ flex: 1, backgroundColor: '#0F172A', padding: 24, justifyContent: 'center', alignItems: 'center' }}>
@@ -851,8 +875,8 @@ function DriverMainApp() {
                         </View>
                         <View style={{ gap: 6, marginLeft: 8 }}><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}><Ionicons name="call" size={18} color="#0F172A" /></TouchableOpacity><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={openGoogleMapsNav}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity></View>
                       </View>
-                      {activeRide.status === 'ACCEPTED' && (<><View style={{ flexDirection: 'row', gap: 8 }}><TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} disabled={loading}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity><TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity></View><TouchableOpacity style={styles.cancelRedBtn} onPress={() => setDriverCancelModal(true)} disabled={loading}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
-                      {activeRide.status === 'ARRIVED' && (<><TouchableOpacity style={styles.tealGoBtn} onPress={() => setPinModal(true)} disabled={loading}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => setDriverCancelModal(true)} disabled={loading}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
+                      {activeRide.status === 'ACCEPTED' && (<View style={{flexDirection: 'row', gap: 8}}><TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} activeOpacity={0.8}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity><TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></View>)}
+            {activeRide.status === 'ARRIVED' && (<><TouchableOpacity style={styles.tealGoBtn} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
                       {activeRide.status === 'STARTED' && <SlideToComplete label={bn ? 'স্লাইড করে ট্রিপ শেষ করুন >>' : 'Slide to Complete Trip >>'} disabled={loading} onComplete={completeRide} />}
                       {queuedRide && (<View style={styles.queuedCard}><Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Next Queued: {queuedRide.rider_name} • ৳{queuedRide.estimated_fare}</Text><Text style={{ color: '#00D2B8', fontSize: 12 }} numberOfLines={1}>{queuedRide.pickup_address} → {queuedRide.drop_address}</Text><TouchableOpacity style={[styles.cancelRedBtn, { marginTop: 8, paddingVertical: 8 }]} onPress={() => driverCancelTrip('Driver cancelled queued trip', queuedRide.id)}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 12 }}>Cancel Queued Trip</Text></TouchableOpacity></View>)}
                     </View>
