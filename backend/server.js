@@ -903,6 +903,18 @@ app.get('/api/rides/my-active', auth(['RIDER', 'DRIVER']), async (req, res) => {
   const rows = (await pool.query(`${RIDE_SELECT_SQL} WHERE ${col} = $1 AND r.status = ANY($2) ORDER BY CASE WHEN r.status = 'STARTED' THEN 0 WHEN r.status = 'ARRIVED' THEN 1 ELSE 2 END, r.created_at ASC LIMIT 2`, [req.user.id, statuses])).rows;
   let ride = rows[0] || null;
   const queued_ride = req.user.role === 'DRIVER' ? (rows[1] || null) : null;
+  if (ride && ride.driver_id && redis) {
+    try {
+      const rawLoc = await redis.get(`driver:loc:${ride.driver_id}`);
+      if (rawLoc) {
+        const dLoc = JSON.parse(rawLoc);
+        if (dLoc?.lat && dLoc?.lng) {
+          ride.driver_lat = Number(dLoc.lat);
+          ride.driver_lng = Number(dLoc.lng);
+        }
+      }
+    } catch {}
+  }
   if (req.user.role === 'RIDER' && ride && ride.driver_id && ride.status === 'ACCEPTED') {
     const drvBusy = await pool.query("SELECT id FROM rides WHERE driver_id = $1 AND id != $2 AND status = 'STARTED' LIMIT 1", [ride.driver_id, ride.id]);
     ride = { ...ride, driver_finishing_prev: drvBusy.rows.length > 0 };

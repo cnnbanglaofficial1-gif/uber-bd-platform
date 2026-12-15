@@ -344,6 +344,7 @@ useEffect(() => {
     });
     socket.on('fare_proposed', (data) => { if (data?.ride && activeRideRef.current?.id === data.ride.id) { setFareProposal(data); try { Vibration.vibrate([0, 300, 150, 300]); } catch {} } });
     socket.on('ride_accepted', (r) => { setActiveRide(r); setIncomingBids([]); setStage('ACTIVE'); showToast('Driver Assigned', r.driver_finishing_prev ? `${r.driver_name} is finishing a nearby trip.` : `${r.driver_name} is on the way.`, 'car-sport', '#00D2B8'); });
+    if (fullRide?.driver_lat && fullRide?.driver_lng) setDriverLoc({ lat: Number(fullRide.driver_lat), lng: Number(fullRide.driver_lng) });
     socket.on('driver_arrived', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); try { Vibration.vibrate([0, 400, 200, 400]); } catch {} showToast('Driver Arrived', 'Driver waiting at pickup.', 'location', '#A3E635'); });
     socket.on('ride_started', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); showToast('Trip Started', 'Live tracking active.', 'navigate', '#00D2B8'); });
     socket.on('ride_route_updated', (data) => { setActiveRide((prev) => ({ ...(prev || {}), ...data.ride })); if (data.route_coords) setRouteCoords(data.route_coords); if (data.stops) setStops(data.stops); showToast('Route Updated', `New Est: BDT ${data.new_fare}`, 'map', '#A3E635'); });
@@ -360,6 +361,7 @@ useEffect(() => {
       try {
         const res = await axios.get(`${API}/api/rides/my-active`, { headers: { Authorization: `Bearer ${token}` } });
         const act = res.data.ride || null, pend = res.data.pending_payment_ride || null;
+        if (act?.driver_lat && act?.driver_lng) setDriverLoc({ lat: Number(act.driver_lat), lng: Number(act.driver_lng) });
         const sig = JSON.stringify({ id: act?.id, st: act?.status, dr: act?.driver_id, fin: act?.driver_finishing_prev, dlat: act?.drop_lat, p: pend?.id });
         if (sig === lastPollHashRef.current) return; lastPollHashRef.current = sig;
         if (act) {
