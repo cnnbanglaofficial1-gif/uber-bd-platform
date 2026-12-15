@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, TextInput, Linking, Image, StyleSheet } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, TextInput, Linking, Image, StyleSheet, Animated, Easing } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
@@ -13,6 +13,21 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
   const [gps, setGps] = useState(null);
   const [gpsBusy, setGpsBusy] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const laserAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (scannerOpen) {
+      laserAnim.setValue(0);
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(laserAnim, { toValue: 205, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+          Animated.timing(laserAnim, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: true })
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    }
+  }, [scannerOpen]);
   const [preview, setPreview] = useState(null);
   const [pin, setPin] = useState('');
   const [pinErr, setPinErr] = useState('');
@@ -301,13 +316,36 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
           <View style={{ flex: 1, backgroundColor: '#000' }}>
             <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={handleQrScanned} />
             <View style={st.scanOverlay}>
-              <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14, marginBottom: 6 }}>
-                {gps ? `✓ GPS Locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)})` : 'Locking GPS...'}
+              {/* Premium Trip Header Badge */}
+              <View style={st.scanHeaderBadge}>
+                <View style={st.pulseDot} />
+                <Text style={st.scanHeaderTxt}>
+                  {activeTrip
+                    ? (bn ? 'ZODDIR TRIP CLOSED' : 'ZODDIR TRIP CLOSED')
+                    : (bn ? 'ZODDIR TRIP START' : 'ZODDIR TRIP START')}
+                </Text>
+              </View>
+
+              {/* Viewfinder Frame with 4 Corners & Moving Laser */}
+              <View style={st.scanFrame}>
+                {/* 4 Corners */}
+                <View style={[st.corner, st.tl]} />
+                <View style={[st.corner, st.tr]} />
+                <View style={[st.corner, st.bl]} />
+                <View style={[st.corner, st.br]} />
+
+                {/* Animated Glowing Laser Beam */}
+                <Animated.View style={[st.laserLine, { transform: [{ translateY: laserAnim }] }]}>
+                  <View style={st.laserGlow} />
+                </Animated.View>
+              </View>
+
+              <Text style={{ color: '#E2E8F0', fontSize: 13, fontWeight: '700', marginTop: 22, textAlign: 'center' }}>
+                {bn ? 'বাসের QR কোডটি ফ্রেমের মাঝে ধরুন' : 'Align Bus QR code inside the frame'}
               </Text>
-              <View style={st.scanFrame} />
-              <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 16 }}>{bn ? 'বাসের QR কোডটি বক্সের মাঝে ধরুন' : 'Align Bus QR code inside the frame'}</Text>
+
               <TouchableOpacity onPress={() => setScannerOpen(false)} style={st.cancelScanBtn}>
-                <Text style={{ color: '#fff', fontWeight: '800' }}>{bn ? 'বাতিল করুন' : 'Cancel'}</Text>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>{bn ? 'বাতিল' : 'Cancel'}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -361,6 +399,23 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
 }
 
 const st = StyleSheet.create({
+  scanHeaderBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: '#0F172A', paddingHorizontal: 16, paddingVertical: 8,
+    borderRadius: 20, borderWidth: 1.5, borderColor: '#00D2B8',
+    marginBottom: 24, shadowColor: '#00D2B8', shadowOpacity: 0.5, shadowRadius: 10, elevation: 6
+  },
+  pulseDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#00D2B8' },
+  scanHeaderTxt: { color: '#00D2B8', fontWeight: '900', fontSize: 13, letterSpacing: 1 },
+  scanFrame: { width: 230, height: 230, position: 'relative', overflow: 'hidden' },
+  corner: { position: 'absolute', width: 26, height: 26, borderColor: '#00D2B8' },
+  tl: { top: 0, left: 0, borderTopWidth: 3.5, borderLeftWidth: 3.5, borderTopLeftRadius: 10 },
+  tr: { top: 0, right: 0, borderTopWidth: 3.5, borderRightWidth: 3.5, borderTopRightRadius: 10 },
+  bl: { bottom: 0, left: 0, borderBottomWidth: 3.5, borderLeftWidth: 3.5, borderBottomLeftRadius: 10 },
+  br: { bottom: 0, right: 0, borderBottomWidth: 3.5, borderRightWidth: 3.5, borderBottomRightRadius: 10 },
+  laserLine: { width: '100%', height: 2.5, backgroundColor: '#00D2B8' },
+  laserGlow: { position: 'absolute', top: -8, left: 0, right: 0, height: 18, backgroundColor: 'rgba(0, 210, 184, 0.35)' },
+  cancelScanBtn: { marginTop: 28, backgroundColor: '#E11D48', paddingHorizontal: 32, paddingVertical: 12, borderRadius: 14 },
   header: { backgroundColor: '#0F172A', paddingTop: 46, paddingBottom: 14, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconBtn: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center' },
   hTitle: { color: '#fff', fontSize: 18, fontWeight: '900' },
