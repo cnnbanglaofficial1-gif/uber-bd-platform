@@ -810,7 +810,6 @@ async function createBusOwner() {
   try { await bwApi('/api/admin/bus-owners', 'POST', { name: document.getElementById('boName').value, phone: document.getElementById('boPhone').value, email: document.getElementById('boEmail').value, password: document.getElementById('boPass').value }); ['boName','boPhone','boEmail','boPass'].forEach(i=>document.getElementById(i).value=''); loadBusWallet(); } catch (e) { alert(e.message); }
 }
 async function toggleBusOwner(id) { await bwApi(`/api/admin/bus-owners/${id}/toggle`, 'POST', {}); loadBusWallet(); }
-async function createLocalBus() {
   function encodeBusLogo(input, hiddenId, prevId) {
   const f = input.files?.[0]; if (!f) return;
   const img = new Image(), r = new FileReader();
