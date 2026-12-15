@@ -280,6 +280,7 @@
       <div><label class="text-slate-400">Min Wallet (৳)</label><input id="bwMinWallet" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
       <div><label class="text-slate-400">Auto-Settle (ঘণ্টা)</label><input id="bwAutoHours" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
       <div><label class="text-slate-400">Grace Distance (m)</label><input id="bwGraceM" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
+      <div><label class="text-slate-400">Free Grace (মিনিট)</label><input id="bwGraceMin" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
       <div><label class="text-slate-400">Max PIN ভুল</label><input id="bwPinMax" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
       <div><label class="text-slate-400">Customer Care নং</label><input id="bwCarePhone" type="text" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700" /></div>
       <div><label class="text-slate-400">Gateway Mode</label>
@@ -688,6 +689,7 @@ async function loadBusWallet() {
     document.getElementById('bwMinWallet').value = s.min_wallet ?? 50;
     document.getElementById('bwAutoHours').value = s.auto_settle_hours ?? 2;
     document.getElementById('bwGraceM').value = s.default_grace_m ?? 80;
+    document.getElementById('bwGraceMin').value = s.grace_minutes ?? 7;
     document.getElementById('bwPinMax').value = s.pin_max_attempts ?? 3;
     document.getElementById('bwCarePhone').value = s.customer_care_phone || '';
     document.getElementById('bwGwMode').value = rm.gateway_mode || 'MANUAL';
@@ -798,7 +800,7 @@ async function saveBusWalletSettings() {
       rocket: { enabled: document.getElementById('gwRkEn').checked, mode: document.getElementById('gwRkMode').value, number: document.getElementById('gwRkNum').value, label: 'Rocket', instruction: document.getElementById('gwRkIns').value },
       bangla_qr: { enabled: document.getElementById('gwBqEn').checked, mode: 'MERCHANT_QR', number: document.getElementById('gwBqNum').value, qr_image_url: document.getElementById('gwBqImg').value, label: 'BanglaQR', instruction: document.getElementById('gwBqIns').value }
     };
-    await bwApi('/api/admin/bus-wallet/settings', 'PUT', { min_wallet: document.getElementById('bwMinWallet').value, auto_settle_hours: document.getElementById('bwAutoHours').value, default_grace_m: document.getElementById('bwGraceM').value, pin_max_attempts: document.getElementById('bwPinMax').value, customer_care_phone: document.getElementById('bwCarePhone').value, recharge_methods });
+    await bwApi('/api/admin/bus-wallet/settings', 'PUT', { min_wallet: document.getElementById('bwMinWallet').value, auto_settle_hours: document.getElementById('bwAutoHours').value, default_grace_m: document.getElementById('bwGraceM').value, grace_minutes: document.getElementById('bwGraceMin').value, pin_max_attempts: document.getElementById('bwPinMax').value, customer_care_phone: document.getElementById('bwCarePhone').value, recharge_methods });
     alert('বাস ও ওয়ালেট সেটিংস সেভ হয়েছে!'); loadBusWallet();
   } catch (e) { alert(e.message); }
 }

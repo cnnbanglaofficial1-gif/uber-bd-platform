@@ -125,7 +125,9 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
     }
     setLoading(true); setPinErr('');
     try {
-      const res = await axios.post(`${API}/api/bus/scan-out/confirm`, { trip_id: preview.trip_id, lat: preview.drop_lat, lng: preview.drop_lng, pin }, { headers });
+      const res = preview.is_forgot_close
+        ? await axios.post(`${API}/api/bus/forgot-scan-out`, { trip_id: preview.trip_id, pin }, { headers })
+        : await axios.post(`${API}/api/bus/scan-out/confirm`, { trip_id: preview.trip_id, lat: preview.drop_lat, lng: preview.drop_lng, pin }, { headers });
       setPreview(null);
       if (res.data.wallet_balance !== null && onBalanceUpdated) onBalanceUpdated(Number(res.data.wallet_balance));
       Alert.alert(
@@ -217,6 +219,17 @@ export default function LocalBusModal({ visible, onClose, token, API, lang = 'en
                 <TouchableOpacity onPress={openScanner} style={[st.primaryBtn, { marginTop: 14, backgroundColor: '#F59E0B' }]}>
                   <Ionicons name="qr-code" size={20} color="#0F172A" />
                   <Text style={st.primaryBtnTxt}>{bn ? 'নামার সময় QR স্ক্যান করুন (Scan-Out)' : 'Scan QR to Exit (Scan-Out)'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setPin(''); setPinErr('');
+                    setPreview({ trip_id: activeTrip.id, transport_name: activeTrip.transport_name, plate_number: activeTrip.plate_number, route_name: activeTrip.route_name, distance_m: 0, distance_km: 0, fare_amount: Number(activeTrip.max_route_fare || 60), is_free_grace: false, is_forgot_close: true });
+                  }}
+                  style={{ marginTop: 10, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: '#475569', alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#CBD5E1', fontSize: 12, fontWeight: '800' }}>
+                    {bn ? `নামার সময় স্ক্যান করতে ভুলে গেছেন? Max ভাড়ায় (৳${activeTrip.max_route_fare}) ক্লোজ করুন` : `Forgot to Scan Out? Close Trip (Max ৳${activeTrip.max_route_fare})`}
+                  </Text>
                 </TouchableOpacity>
               </View>
             ) : (

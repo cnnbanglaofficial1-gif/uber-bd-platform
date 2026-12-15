@@ -35,16 +35,22 @@ function verifyBusQrToken(rawQr) {
   return { busId, plate, version: ver, raw: txt };
 }
 
-function calcLocalBusFare(distanceMeters, route) {
+function calcLocalBusFare(distanceMeters, route, scanInAt = null, graceMinutes = 5) {
   const graceM = Number(route?.grace_distance_m ?? 80);
+  const gMin = Number(graceMinutes ?? 5);
+  const baseFare = Number(route?.base_fare ?? 15);
+  const maxFare = Number(route?.max_route_fare ?? 60);
+  const elapsedMin = scanInAt ? (Date.now() - new Date(scanInAt).getTime()) / 60000 : 0;
   if (distanceMeters <= graceM) {
-    return { distance_m: Math.round(distanceMeters), distance_km: 0, fare_amount: 0, is_free_grace: true };
+    if (elapsedMin <= gMin) {
+      return { distance_m: Math.round(distanceMeters), distance_km: 0, fare_amount: 0, is_free_grace: true };
+    }
+    const roundFare = elapsedMin >= 25 ? maxFare : baseFare;
+    return { distance_m: Math.round(distanceMeters), distance_km: 0, fare_amount: roundFare, is_free_grace: false };
   }
   const distKm = Math.max(0.1, Number((distanceMeters / 1000).toFixed(2)));
-  const baseFare = Number(route?.base_fare ?? 15);
   const minKm = Number(route?.min_km ?? 2);
   const perKm = Number(route?.per_km_rate ?? 3);
-  const maxFare = Number(route?.max_route_fare ?? 60);
   const extraKm = Math.max(0, distKm - minKm);
   const rawFare = baseFare + extraKm * perKm;
   const fare = Math.min(maxFare, Math.max(baseFare, Math.round(rawFare)));
@@ -65,6 +71,7 @@ async function getBusWalletSettings(pool) {
     min_wallet: Number(map.local_bus_min_wallet ?? 50),
     auto_settle_hours: Number(map.local_bus_auto_settle_hours ?? 2),
     default_grace_m: Number(map.local_bus_default_grace_m ?? 80),
+    grace_minutes: Number(map.local_bus_grace_minutes ?? 7),
     pin_max_attempts: Number(map.wallet_pin_max_attempts ?? 3),
     customer_care_phone: String(map.customer_care_phone || map.support_phone || '09600-000000'),
     recharge_methods: methods
@@ -185,6 +192,7 @@ async function initLocalBusAndWallet(pool) {
     ['local_bus_min_wallet', '50'],
     ['local_bus_auto_settle_hours', '2'],
     ['local_bus_default_grace_m', '80'],
+    ['local_bus_grace_minutes', '7'],
     ['wallet_pin_max_attempts', '3'],
     ['customer_care_phone', '09600-000000']
   ];
@@ -362,7 +370,8 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
       if (!trip) return res.status(404).json({ error: 'কোনো চলমান বাস ট্রিপ পাওয়া যায়নি।' });
       if (Number(trip.bus_id) !== parsed.busId) return res.status(400).json({ error: `আপনি ${trip.plate_number} বাসে উঠেছিলেন—নামার সময় একই বাসের QR স্ক্যান করুন!` });
       const distMeters = haversineKm(trip.pickup_lat, trip.pickup_lng, lat, lng) * 1000;
-      const breakdown = calcLocalBusFare(distMeters, trip);
+      const cfg = await getBusWalletSettings(pool);
+      const breakdown = calcLocalBusFare(distMeters, trip, trip.scan_in_at, cfg.grace_minutes);
       res.json({ trip_id: trip.id, transport_name: trip.transport_name, plate_number: trip.plate_number, route_name: trip.route_name, ...breakdown });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -377,7 +386,7 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
       const trip = (await client.query("SELECT bt.*, br.base_fare, br.min_km, br.per_km_rate, br.max_route_fare, br.grace_distance_m, br.commission_percent FROM bus_trips bt JOIN bus_routes br ON bt.route_id = br.id WHERE bt.id = $1 AND bt.rider_id = $2 AND bt.status = 'ACTIVE' FOR UPDATE", [req.body.trip_id, req.user.id])).rows[0];
       if (!trip) throw new Error('ট্রিপ পাওয়া যায়নি বা আগেই সম্পন্ন হয়েছে।');
       const distMeters = haversineKm(trip.pickup_lat, trip.pickup_lng, lat, lng) * 1000;
-      const bd = calcLocalBusFare(distMeters, trip);
+      const bd = calcLocalBusFare(distMeters, trip, trip.scan_in_at, cfg.grace_minutes);
       if (!bd.is_free_grace && bd.fare_amount > 0) {
         const pinChk = await verifyRiderPin(pool, req.user.id, req.body.pin, cfg);
         if (!pinChk.ok) { await client.query('ROLLBACK'); return res.status(pinChk.status).json(pinChk); }
@@ -402,6 +411,32 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
       res.json({ trip: updated, wallet_balance: riderNewBal, breakdown: bd });
     } catch (e) { await client.query('ROLLBACK'); res.status(400).json({ error: e.message }); } finally { client.release(); }
   });
+  app.post('/api/bus/forgot-scan-out', auth(['RIDER']), async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const cfg = await getBusWalletSettings(pool);
+      const pinChk = await verifyRiderPin(pool, req.user.id, req.body.pin, cfg);
+      if (!pinChk.ok) { client.release(); return res.status(pinChk.status).json(pinChk); }
+      await client.query('BEGIN');
+      const trip = (await client.query("SELECT bt.*, br.max_route_fare, br.commission_percent FROM bus_trips bt JOIN bus_routes br ON bt.route_id = br.id WHERE bt.id = $1 AND bt.rider_id = $2 AND bt.status = 'ACTIVE' FOR UPDATE", [req.body.trip_id, req.user.id])).rows[0];
+      if (!trip) throw new Error('চলমান বাস ট্রিপ পাওয়া যায়নি।');
+      const fare = Number(trip.max_route_fare || 60);
+      const rw = await ensureWallet(client, req.user.id);
+      const riderNewBal = Number((Number(rw.balance || 0) - fare).toFixed(2));
+      await client.query('UPDATE wallets SET balance = $1 WHERE user_id = $2', [riderNewBal, req.user.id]);
+      await client.query('INSERT INTO wallet_transactions (user_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5)', [req.user.id, 'BUS_MAX_FORGOT', -fare, riderNewBal, `${trip.transport_name} (${trip.plate_number}) Forgot Scan-Out`]);
+      const comm = Number(((fare * Number(trip.commission_percent || 10)) / 100).toFixed(2));
+      const ownerEarn = Number((fare - comm).toFixed(2));
+      const ow = await ensureWallet(client, trip.owner_id);
+      const ownerNewBal = Number((Number(ow.balance || 0) + ownerEarn).toFixed(2));
+      await client.query('UPDATE wallets SET balance = $1, total_earned = total_earned + $2 WHERE user_id = $3', [ownerNewBal, ownerEarn, trip.owner_id]);
+      await client.query('INSERT INTO wallet_transactions (user_id, type, amount, balance_after, description) VALUES ($1,$2,$3,$4,$5)', [trip.owner_id, 'BUS_EARNING', ownerEarn, ownerNewBal, `Bus ${trip.plate_number} Trip #${trip.id} (Max Fare)`]);
+      const updated = (await client.query("UPDATE bus_trips SET fare_amount=$1, commission_amount=$2, owner_earning=$3, status='COMPLETED', scan_out_at=NOW(), settled_note='Rider closed (forgot scan-out)' WHERE id=$4 RETURNING *", [fare, comm, ownerEarn, trip.id])).rows[0];
+      await client.query('COMMIT');
+      io.to(`bus_owner_${trip.owner_id}`).emit('bus_trip_completed', updated);
+      res.json({ trip: updated, wallet_balance: riderNewBal, breakdown: { is_free_grace: false, distance_km: 0, fare_amount: fare } });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); res.status(400).json({ error: e.message }); } finally { client.release(); }
+  });
   app.get('/api/admin/bus-wallet/overview', auth(['ADMIN']), async (req, res) => {
     try {
       const settings = await getBusWalletSettings(pool);
@@ -422,6 +457,7 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
         ['local_bus_min_wallet', String(req.body.min_wallet ?? 50)],
         ['local_bus_auto_settle_hours', String(req.body.auto_settle_hours ?? 2)],
         ['local_bus_default_grace_m', String(req.body.default_grace_m ?? 80)],
+        ['local_bus_grace_minutes', String(req.body.grace_minutes ?? 7)],
         ['wallet_pin_max_attempts', String(req.body.pin_max_attempts ?? 3)],
         ['customer_care_phone', String(req.body.customer_care_phone || '09600-000000')],
         ['wallet_recharge_methods_json', JSON.stringify(req.body.recharge_methods || DEFAULT_RECHARGE_METHODS)]
