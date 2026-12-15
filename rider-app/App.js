@@ -71,7 +71,7 @@ function getClosestRoutePoint(lat, lng, coords) {
 function getVehicleMeta(vt, rideType) {
   const s = String(vt || '').trim().toUpperCase();
   const isIC = s.endsWith('_IC');
-  const base = s.replace('_IC', '');
+  const base = isIC ? s.slice(0, -3) : s;
   const icTag = isIC ? ' (IC)' : '';
 
   // অ্যাম্বুলেন্স ৬টি ক্যাটাগরি (১০০% নির্ভুল ম্যাপিং)
@@ -647,7 +647,7 @@ useEffect(() => {
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
         <LeafletMap
-          pickup={pickup} drop={drop} stops={validStops} driverLoc={driverLoc} nearbyDrivers={nearbyDrivers}
+          pickup={pickup} drop={drop} stops={validStops} driverLoc={driverLoc || (activeRide?.driver_lat && activeRide?.driver_lng ? { lat: Number(activeRide.driver_lat), lng: Number(activeRide.driver_lng) } : null)}
           routeCoords={routeCoords} routeFitKey={routeFitKey} recenterCount={recenterCount}
           confirmMode={stage === 'CONFIRM_PICKUP'} vehicle_type={activeRide?.vehicle_type || selectedVehicle}
           etaText={tripMeta ? `${tripMeta.min} min • ${tripMeta.km} km` : ''}

@@ -242,6 +242,7 @@ function renderMap() {
   const buses = dashData?.buses || [];
   let liveCount = 0, qrOnlyCount = 0;
   const bounds = new maplibregl.LngLatBounds();
+
   buses.forEach((b) => {
     if (b.has_live_gps && b.lat && b.lng) {
       liveCount++;
@@ -255,8 +256,20 @@ function renderMap() {
       bounds.extend([b.lng, b.lat]);
     } else { qrOnlyCount++; }
   });
+
   document.getElementById('gpsSummaryBadge').textContent = `${liveCount} টি লাইভ GPS | ${qrOnlyCount} টি QR-Only`;
-  if (liveCount > 0) map.fitBounds(bounds, { padding: 45, maxZoom: 14 });
+
+  if (liveCount > 0) {
+    map.fitBounds(bounds, { padding: 45, maxZoom: 14 });
+  } else if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const uLat = pos.coords.latitude, uLng = pos.coords.longitude;
+      map.flyTo({ center: [uLng, uLat], zoom: 13.5 });
+      const el = document.createElement('div');
+      el.innerHTML = '<div style="width:18px;height:18px;border-radius:50%;background:#00D2B8;border:3px solid #fff;box-shadow:0 0 12px #00D2B8;"></div>';
+      new maplibregl.Marker({ element: el }).setLngLat([uLng, uLat]).setPopup(new maplibregl.Popup({ offset: 15 }).setHTML('<b>আপনার বর্তমান লোকেশন</b>')).addTo(map);
+    }, () => {}, { enableHighAccuracy: true });
+  }
   setTimeout(() => map.resize(), 200);
 }
 

@@ -107,14 +107,19 @@ function getMapLibreHtml(pickup) {
         }
       });
 
-      if (data.driverLoc && data.driverLoc.lat) {
-        if (!driverMarker) {
-          const el = document.createElement('div'); el.innerHTML = getVehIconHtml(data.vehicle_type || 'CAR');
-          driverMarker = new maplibregl.Marker({ element: el }).setLngLat([data.driverLoc.lng, data.driverLoc.lat]).addTo(map);
-        } else {
-          driverMarker.setLngLat([data.driverLoc.lng, data.driverLoc.lat]);
+      if (data.driverLoc && Number(data.driverLoc.lat) && Number(data.driverLoc.lng)) {
+          const dLat = Number(data.driverLoc.lat), dLng = Number(data.driverLoc.lng);
+          if (!driverMarker) {
+            const el = document.createElement('div');
+            el.innerHTML = getVehIconHtml(data.vehicle_type || 'CAR');
+            driverMarker = new maplibregl.Marker({ element: el }).setLngLat([dLng, dLat]).addTo(map);
+          } else {
+            driverMarker.setLngLat([dLng, dLat]);
+          }
+        } else if (driverMarker) {
+          driverMarker.remove();
+          driverMarker = null;
         }
-      } else if (driverMarker) { driverMarker.remove(); driverMarker = null; }
 
       if (data.routeCoords && data.routeCoords.length >= 2) {
         const lineCoords = data.routeCoords.map(c => [c[1], c[0]]);
