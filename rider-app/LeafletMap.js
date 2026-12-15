@@ -20,6 +20,7 @@ function getMapLibreHtml(pickup) {
   </style>
 </head>
 <body>
+  <style>.maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important;}</style>
   <div id="map"></div>
   <div id="pin" class="center-pin" style="display:none;">
     <svg width="44" height="44" viewBox="0 0 24 24" fill="#00D2B8"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
@@ -30,7 +31,8 @@ function getMapLibreHtml(pickup) {
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [${initLng}, ${initLat}],
       zoom: 15,
-      pitch: 35
+      pitch: 35,
+      attributionControl: false
     });
 
     let pickupMarker = null, dropMarker = null, driverMarker = null;

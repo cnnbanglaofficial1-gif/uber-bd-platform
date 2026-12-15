@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZODDIR Transit — Bus Owner Portal</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <style>
     body { background: radial-gradient(circle at top right, #0f292e 0%, #07111e 48%, #040912 100%); color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
     .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(14px); border: 1px solid rgba(16, 185, 129, 0.18); }
-    .leaflet-container { background: #0b1628; border-radius: 14px; }
+    #ownerMap { background: #0b1628; border-radius: 14px; overflow: hidden; }
+    .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display: none !important; }
+    .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display: none !important; }
   </style>
 </head>
 <body class="min-h-screen">
@@ -222,32 +224,40 @@ function toggleBankFields() {
 
 function initMap() {
   if (map) return;
-  map = L.map('ownerMap').setView([23.8103, 90.4125], 12);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+  map = new maplibregl.Map({
+    container: 'ownerMap',
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [90.4125, 23.8103],
+    zoom: 12.5,
+    pitch: 45,
+    bearing: -10,
+    attributionControl: false
+  });
 }
 
 function renderMap() {
   initMap();
-  busMarkers.forEach((m) => map.removeLayer(m));
+  busMarkers.forEach((m) => m.remove());
   busMarkers = [];
   const buses = dashData?.buses || [];
   let liveCount = 0, qrOnlyCount = 0;
-  const bounds = [];
+  const bounds = new maplibregl.LngLatBounds();
   buses.forEach((b) => {
     if (b.has_live_gps && b.lat && b.lng) {
       liveCount++;
-      const icon = L.divIcon({
-        className: '',
-        html: `<div style="background:#10b981;color:#022c22;padding:4px 8px;border-radius:10px;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.45);white-space:nowrap;">🚌 ${b.plate_number}</div>`
-      });
-      const mk = L.marker([b.lat, b.lng], { icon }).addTo(map).bindPopup(`<b>${b.transport_name}</b><br/>Plate: ${b.plate_number}<br/>Route: ${b.route_name}`);
+      const el = document.createElement('div');
+      const logoHtml = b.logo_url ? `<img src="${b.logo_url}" style="width:20px;height:20px;border-radius:6px;object-fit:cover;"/>` : '🚌';
+      el.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;"><div style="background:#0F172A;color:#A3E635;padding:3px 7px;border-radius:8px;font-weight:800;font-size:10px;border:1.5px solid #10B981;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,.45);">${b.transport_name}</div><div style="margin-top:2px;background:#10B981;color:#022c22;padding:3px 7px;border-radius:10px;font-weight:900;font-size:10px;border:2px solid #fff;display:flex;align-items:center;gap:4px;">${logoHtml} ${b.plate_number}</div></div>`;
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([b.lng, b.lat])
+        .setPopup(new maplibregl.Popup({ offset: 20 }).setHTML(`<b>${b.transport_name}</b><br/>${b.plate_number}<br/>${b.route_name}`))
+        .addTo(map);
       busMarkers.push(mk);
-      bounds.push([b.lat, b.lng]);
+      bounds.extend([b.lng, b.lat]);
     } else { qrOnlyCount++; }
   });
   document.getElementById('gpsSummaryBadge').textContent = `${liveCount} টি লাইভ GPS | ${qrOnlyCount} টি QR-Only`;
-  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-  setTimeout(() => map.invalidateSize(), 200);
+  if (liveCount > 0) map.fitBounds(bounds, { padding: 45, maxZoom: 14 });
+  setTimeout(() => map.resize(), 200);
 }
 
 function renderBuses() {

@@ -882,7 +882,7 @@ useEffect(() => {
       <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900' }}>{bn ? 'লোকাল বাস ট্রিপ (QR)' : 'Local Bus Transit (QR)'}</Text>
       <View style={[styles.premTag, { backgroundColor: '#10B981' }]}><Text style={{ color: '#0F172A', fontSize: 9, fontWeight: '900' }}>৳{walletBal.toFixed(0)}</Text></View>
     </View>
-    <Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>লাইভ বাস ম্যাপ · QR স্ক্যান ইন/আউট · ওয়ালেট পেমেন্ট</Text>
+    <Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 3 }}>{bn ? 'লাইভ বাস ম্যাপ · QR স্ক্যান ইন/আউট · ওয়ালেট পেমেন্ট' : 'Live 3D bus map · QR scan in/out · Wallet pay'}</Text>
   </View>
   <Ionicons name="chevron-forward" size={20} color="#10B981" />
 </TouchableOpacity>
@@ -948,8 +948,8 @@ useEffect(() => {
         onQuickAmbulanceTo={(hosp) => { const m = { addons: [], hospital: hosp, isBidding: false }; clearSearchPlan(); setRideType('AMBULANCE'); setAmbMeta(m); setIsBidding(false); openChooseRide(pickup, { lat: hosp.lat, lng: hosp.lng }, hosp.name, 'AMB_NON_AC', 'AMBULANCE', 1, m); }}
       />
       <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={(u) => { setUser(u); saveSession(token, u); }} onLogout={clearSession} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={setPromoCode} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
-      <WalletModal visible={walletModal} onClose={() => setWalletModal(false)} token={token} API={API} onBalanceUpdated={(b) => setWalletBal(b)} />
-<LocalBusModal visible={busModal} onClose={() => setBusModal(false)} token={token} API={API} onOpenWallet={() => setWalletModal(true)} onBalanceUpdated={(b) => setWalletBal(b)} />
+      <WalletModal visible={walletModal} onClose={() => setWalletModal(false)} token={token} API={API} lang={lang} onBalanceUpdated={(b) => setWalletBal(b)} />
+<LocalBusModal visible={busModal} onClose={() => setBusModal(false)} token={token} API={API} lang={lang} onOpenWallet={() => setWalletModal(true)} onBalanceUpdated={(b) => setWalletBal(b)} />
       <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
     </View>
   );

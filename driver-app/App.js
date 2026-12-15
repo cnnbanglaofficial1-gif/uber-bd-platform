@@ -698,6 +698,32 @@ function DriverMainApp() {
   const routeFitKey = activeRide ? `ACT_${activeRide.id}_${activeRide.status}_${activeRide.drop_lat}_${activeRide.drop_lng}_${activeStops.length}` : currentOffer ? `OFFER_${currentOffer.id}` : '';
   const offerMeta = currentOffer?.meta_json || {}, activeMeta = activeRide?.meta_json || {};
   const fullVehLbl = getFullVehicleName(dp.vehicle_type);
+  if (user?.vehicle_key === 'LOCAL_BUS') {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#0F172A', padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+        <StatusBar barStyle="light-content" />
+        <View style={{ width: 92, height: 92, borderRadius: 28, backgroundColor: isOnline ? '#10B98122' : '#1E293B', borderWidth: 2, borderColor: isOnline ? '#10B981' : '#334155', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
+          <MaterialCommunityIcons name="bus" size={48} color={isOnline ? '#10B981' : '#94A3B8'} />
+        </View>
+        <Text style={{ color: '#00D2B8', fontSize: 12, fontWeight: '900', letterSpacing: 1.5 }}>ZODDIR BUS GPS TRACKER</Text>
+        <Text style={{ color: '#fff', fontSize: 22, fontWeight: '900', textAlign: 'center', marginTop: 6 }}>{user.name || 'Local Bus'}</Text>
+        <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 4 }}>{user.phone}</Text>
+        <View style={{ marginTop: 18, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: isOnline ? '#10B98122' : '#E11D4822' }}>
+          <Text style={{ color: isOnline ? '#10B981' : '#FB7185', fontWeight: '900', fontSize: 12 }}>
+            {isOnline ? `● LIVE ON MAP (${driverLoc.lat.toFixed(4)}, ${driverLoc.lng.toFixed(4)})` : '○ OFFLINE (GPS PAUSED)'}
+          </Text>
+        </View>
+        <TouchableOpacity activeOpacity={0.88} onPress={() => toggleOnline(!isOnline)} style={{ width: '100%', marginTop: 28, backgroundColor: isOnline ? '#E11D48' : '#10B981', paddingVertical: 18, borderRadius: 18, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
+          <Ionicons name={isOnline ? 'power' : 'radio'} size={22} color={isOnline ? '#fff' : '#0F172A'} />
+          <Text style={{ color: isOnline ? '#fff' : '#0F172A', fontSize: 17, fontWeight: '900' }}>{isOnline ? 'GO OFFLINE' : 'GO ONLINE (START GPS)'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={async () => { if (isOnline) await toggleOnline(false); clearSession(); }} style={{ marginTop: 26, flexDirection: 'row', alignItems: 'center', gap: 6, padding: 10 }}>
+          <Ionicons name="log-out-outline" size={18} color="#94A3B8" />
+          <Text style={{ color: '#94A3B8', fontWeight: '800', fontSize: 13 }}>Sign Out</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: themeBg }}>

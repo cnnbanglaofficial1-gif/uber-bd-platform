@@ -323,6 +323,7 @@
           <label class="flex items-center gap-1"><input id="gwBqEn" type="checkbox" /> চালু</label>
         </div>
         <input id="gwBqImg" placeholder="BanglaQR Image URL (ঐচ্ছিক)" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
+        <div class="flex items-center gap-2"><input type="file" accept="image/*" onchange="encodeBusLogo(this,'gwBqImg','gwBqPrev')" class="text-[10px] text-slate-300 flex-1" /><img id="gwBqPrev" class="hidden h-9 w-9 rounded border border-slate-600 object-cover" /></div>
         <input id="gwBqIns" placeholder="নির্দেশনা" class="w-full p-1.5 rounded bg-slate-900 border border-slate-700" />
       </div>
     </div>
@@ -378,6 +379,7 @@
         <input id="bsPlate" placeholder="নম্বর প্লেট (DHK-METRO-B-11-2233) *" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
         <input id="bsDrvId" type="number" placeholder="Driver User ID (ঐচ্ছিক)" class="p-2 rounded-xl bg-slate-800 border border-slate-700" />
         <label class="flex items-center gap-1.5 p-2 bg-slate-800 rounded-xl"><input id="bsUseApp" type="checkbox" /> Driver App GPS</label>
+        <div class="col-span-2 flex items-center gap-2 bg-slate-800 p-2 rounded-xl"><span class="text-slate-300 text-[11px]">কোম্পানি লোগো:</span><input type="file" accept="image/*" onchange="encodeBusLogo(this,'bsLogoB64','bsLogoPrev')" class="text-[10px] flex-1" /><input type="hidden" id="bsLogoB64" /><img id="bsLogoPrev" class="hidden h-8 w-8 rounded-lg object-cover" /></div>
         <button onclick="createLocalBus()" class="writeOnly col-span-2 bg-amber-400 text-slate-950 font-extrabold p-2 rounded-xl">+ বাস ও ইউনিক QR তৈরি</button>
       </div>
       <div id="bwBusesList" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
@@ -725,17 +727,29 @@ async function loadBusWallet() {
     document.getElementById('bsRoute').innerHTML = routes.map(r => `<option value="${r.id}">${r.name} - ${r.transport_name}</option>`).join('') || '<option value="">আগে রুট তৈরি করুন</option>';
 
     document.getElementById('bwOwnersList').innerHTML = owners.map(o => `
-      <div class="p-2.5 rounded-xl bg-slate-800/80 flex justify-between items-center">
+      <div class="p-2.5 rounded-xl bg-slate-800/80 flex justify-between items-center gap-2">
         <div><b class="text-white">${o.name}</b> (${o.phone})<div class="text-[11px] text-emerald-400">Bal: ৳${Number(o.balance)} · Buses: ${o.bus_count}</div></div>
-        <button onclick="toggleBusOwner(${o.id})" class="writeOnly px-2.5 py-1 rounded-lg font-bold ${o.is_active?'bg-emerald-500/20 text-emerald-300':'bg-rose-500/20 text-rose-300'}">${o.is_active?'Active':'Suspended'}</button>
+        <div class="flex gap-1.5">
+          <button onclick="toggleBusOwner(${o.id})" class="writeOnly px-2.5 py-1 rounded-lg font-bold ${o.is_active?'bg-emerald-500/20 text-emerald-300':'bg-rose-500/20 text-rose-300'}">${o.is_active?'Active':'Suspended'}</button>
+          <button onclick="delBusOwner(${o.id})" class="writeOnly bg-rose-600 text-white px-2 py-1 rounded-lg font-bold">🗑️</button>
+        </div>
       </div>`).join('') || '<p class="text-slate-500">কোনো বাস মালিক নেই</p>';
 
     document.getElementById('bwBusesList').innerHTML = (bwData.buses || []).map(b => `
       <div class="p-2.5 rounded-xl bg-slate-800/80 flex flex-wrap justify-between items-center gap-2">
-        <div><b class="text-amber-300">${b.plate_number}</b> · ${b.transport_name}<div class="text-[11px] text-slate-400">${b.route_name} · Owner: ${b.owner_name} · ${b.uses_driver_app?'Driver GPS':'QR-Only'}</div></div>
-        <div class="flex gap-1.5">
+        <div class="flex items-center gap-2">
+          ${b.logo_url ? `<img src="${b.logo_url}" class="w-9 h-9 rounded-lg object-cover border border-slate-700" />` : ''}
+          <div>
+            <b class="text-amber-300">${b.plate_number}</b> · ${b.transport_name}
+            <div class="text-[11px] text-slate-400">${b.route_name} · Owner: ${b.owner_name}</div>
+            ${b.bus_driver_phone ? `<div class="text-[11px] text-emerald-400 font-bold">GPS ID: ${b.bus_driver_phone} · Pass: ${b.bus_driver_pass_plain}</div>` : ''}
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
           <button onclick="openBusQr(${b.id})" class="bg-cyan-500 text-slate-950 font-bold px-2.5 py-1 rounded-lg">📱 QR</button>
+          <button onclick="genBusDriver(${b.id})" class="writeOnly bg-indigo-500 text-white font-bold px-2 py-1 rounded-lg">🔑 Driver ID</button>
           <button onclick="regenBusQr(${b.id})" class="writeOnly bg-slate-700 text-slate-200 font-bold px-2 py-1 rounded-lg">↻</button>
+          <button onclick="delBus(${b.id})" class="writeOnly bg-rose-600 text-white font-bold px-2 py-1 rounded-lg">🗑️</button>
         </div>
       </div>`).join('') || '<p class="text-slate-500">কোনো বাস নেই</p>';
 
@@ -797,7 +811,31 @@ async function createBusOwner() {
 }
 async function toggleBusOwner(id) { await bwApi(`/api/admin/bus-owners/${id}/toggle`, 'POST', {}); loadBusWallet(); }
 async function createLocalBus() {
-  try { await bwApi('/api/admin/buses', 'POST', { owner_id: document.getElementById('bsOwner').value, route_id: document.getElementById('bsRoute').value, transport_name: document.getElementById('bsTrans').value, plate_number: document.getElementById('bsPlate').value, driver_user_id: document.getElementById('bsDrvId').value || null, uses_driver_app: document.getElementById('bsUseApp').checked }); document.getElementById('bsPlate').value = ''; loadBusWallet(); } catch (e) { alert(e.message); }
+  function encodeBusLogo(input, hiddenId, prevId) {
+  const f = input.files?.[0]; if (!f) return;
+  const img = new Image(), r = new FileReader();
+  r.onload = () => { img.src = r.result; };
+  img.onload = () => {
+    const c = document.createElement('canvas'), sc = Math.min(1, 360 / Math.max(img.width, img.height));
+    c.width = img.width * sc; c.height = img.height * sc;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const dataUrl = c.toDataURL('image/png', 0.85);
+    document.getElementById(hiddenId).value = dataUrl;
+    const pv = document.getElementById(prevId);
+    if (pv) { pv.src = dataUrl; pv.classList.remove('hidden'); }
+  };
+  r.readAsDataURL(f);
+}
+async function delBusOwner(id) { if (!confirm('এই বাস মালিক ও তার বাসগুলো ডিলিট করবেন?')) return; await bwApi(`/api/admin/bus-owners/${id}`, 'DELETE'); loadBusWallet(); }
+async function delBus(id) { if (!confirm('এই বাসটি ডিলিট করবেন?')) return; await bwApi(`/api/admin/buses/${id}`, 'DELETE'); loadBusWallet(); }
+async function genBusDriver(id) { const res = await bwApi(`/api/admin/buses/${id}/gen-driver`, 'POST', {}); alert(`Driver Login তৈরি হয়েছে!\nID/Phone: ${res.bus.bus_driver_phone}\nPassword: ${res.bus.bus_driver_pass_plain}`); loadBusWallet(); }
+async function createLocalBus() {
+  try {
+    const res = await bwApi('/api/admin/buses', 'POST', { owner_id: document.getElementById('bsOwner').value, route_id: document.getElementById('bsRoute').value, transport_name: document.getElementById('bsTrans').value, plate_number: document.getElementById('bsPlate').value, driver_user_id: document.getElementById('bsDrvId').value || null, uses_driver_app: document.getElementById('bsUseApp').checked, logo_url: document.getElementById('bsLogoB64').value || null });
+    document.getElementById('bsPlate').value = ''; document.getElementById('bsLogoB64').value = ''; document.getElementById('bsLogoPrev').classList.add('hidden');
+    if (res.bus?.bus_driver_phone) alert(`বাস ও Driver ID তৈরি হয়েছে!\nID: ${res.bus.bus_driver_phone}\nPassword: ${res.bus.bus_driver_pass_plain}`);
+    loadBusWallet();
+  } catch (e) { alert(e.message); }
 }
 async function regenBusQr(id) { if (!confirm('নতুন Dynamic QR জেনারেট করলে পুরোনো QR বাতিল হবে!')) return; await bwApi(`/api/admin/buses/${id}/regenerate-qr`, 'POST', {}); loadBusWallet(); }
 function openBusQr(id) {

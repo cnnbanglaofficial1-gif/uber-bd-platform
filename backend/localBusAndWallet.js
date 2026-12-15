@@ -74,6 +74,9 @@ async function getBusWalletSettings(pool) {
 async function initLocalBusAndWallet(pool) {
   await pool.query(`
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE local_buses ADD COLUMN IF NOT EXISTS logo_url TEXT;
+    ALTER TABLE local_buses ADD COLUMN IF NOT EXISTS bus_driver_phone VARCHAR(40);
+    ALTER TABLE local_buses ADD COLUMN IF NOT EXISTS bus_driver_pass_plain VARCHAR(40);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_attempts INT DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pin_locked BOOLEAN DEFAULT FALSE;
@@ -304,7 +307,7 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
       const w = await ensureWallet(pool, req.user.id);
       const balance = Number(w.balance || 0);
       const activeTrip = (await pool.query("SELECT bt.*, br.name AS route_name, br.base_fare, br.min_km, br.per_km_rate, br.max_route_fare, br.grace_distance_m FROM bus_trips bt JOIN bus_routes br ON bt.route_id = br.id WHERE bt.rider_id = $1 AND bt.status = 'ACTIVE' ORDER BY bt.id DESC LIMIT 1", [req.user.id])).rows[0] || null;
-      const busesRows = (await pool.query('SELECT b.id, b.transport_name, b.plate_number, b.driver_user_id, b.uses_driver_app, b.is_online, r.id AS route_id, r.name AS route_name, r.start_point, r.end_point, r.base_fare, r.min_km, r.per_km_rate, r.max_route_fare, r.grace_distance_m FROM local_buses b JOIN bus_routes r ON b.route_id = r.id WHERE b.is_online = TRUE AND r.is_active = TRUE ORDER BY b.id DESC')).rows;
+      const busesRows = (await pool.query('SELECT b.id, b.transport_name, b.logo_url, b.plate_number, b.driver_user_id, b.uses_driver_app, b.is_online, r.id AS route_id, r.name AS route_name, r.start_point, r.end_point, r.base_fare, r.min_km, r.per_km_rate, r.max_route_fare, r.grace_distance_m FROM local_buses b JOIN bus_routes r ON b.route_id = r.id WHERE b.is_online = TRUE AND r.is_active = TRUE ORDER BY b.id DESC')).rows;
       const buses = [];
       for (const b of busesRows) {
         let lat = null, lng = null, hasLiveGps = false;
@@ -502,16 +505,56 @@ function registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversine
     res.json({ deleted: true });
   });
 
+  async function createBusDriverAccount(busId, plate, transportName) {
+    const drvPhone = `01999${String(busId).padStart(6, '0')}`;
+    const drvPass = `bus${Math.floor(1000 + Math.random() * 9000)}`;
+    const hash = await bcrypt.hash(drvPass, 10);
+    let u = (await pool.query("SELECT id FROM users WHERE phone=$1 AND role='DRIVER' LIMIT 1", [drvPhone])).rows[0];
+    if (!u) {
+      u = (await pool.query("INSERT INTO users (name, phone, password_hash, role, vehicle_key, is_active) VALUES ($1,$2,$3,'DRIVER','LOCAL_BUS',TRUE) RETURNING id", [`${transportName} (${plate})`, drvPhone, hash])).rows[0];
+      await ensureWallet(pool, u.id);
+      await pool.query("INSERT INTO driver_profiles (user_id, vehicle_type, vehicle_model, plate_number, verification_status, is_approved) VALUES ($1,'LOCAL_BUS',$2,$3,'APPROVED',TRUE) ON CONFLICT DO NOTHING", [u.id, transportName, plate]);
+    } else {
+      await pool.query('UPDATE users SET password_hash=$1, is_active=TRUE WHERE id=$2', [hash, u.id]);
+    }
+    return { driverUserId: u.id, drvPhone, drvPass };
+  }
+
+  app.delete('/api/admin/bus-owners/:id', auth(['ADMIN']), async (req, res) => {
+    await pool.query("DELETE FROM users WHERE id=$1 AND role='BUS_OWNER'", [req.params.id]);
+    res.json({ deleted: true });
+  });
+
+  app.delete('/api/admin/buses/:id', auth(['ADMIN']), async (req, res) => {
+    await pool.query('DELETE FROM local_buses WHERE id=$1', [req.params.id]);
+    res.json({ deleted: true });
+  });
+
   app.post('/api/admin/buses', auth(['ADMIN']), async (req, res) => {
     try {
-      const { owner_id, route_id, transport_name, plate_number, driver_user_id, uses_driver_app } = req.body;
+      const { owner_id, route_id, transport_name, plate_number, driver_user_id, uses_driver_app, logo_url } = req.body;
       const plate = String(plate_number || '').trim().toUpperCase();
+      const trans = transport_name || 'Zoddir Bus';
       if (!owner_id || !route_id || !plate) return res.status(400).json({ error: 'Owner, Route ও Number Plate দিন' });
-      const ins = (await pool.query("INSERT INTO local_buses (owner_id, route_id, transport_name, plate_number, driver_user_id, uses_driver_app, qr_token) VALUES ($1,$2,$3,$4,$5,$6,'TEMP') RETURNING *", [Number(owner_id), Number(route_id), transport_name || 'Zoddir Bus', plate, driver_user_id ? Number(driver_user_id) : null, Boolean(uses_driver_app)])).rows[0];
+      const ins = (await pool.query("INSERT INTO local_buses (owner_id, route_id, transport_name, plate_number, driver_user_id, uses_driver_app, logo_url, qr_token) VALUES ($1,$2,$3,$4,$5,$6,$7,'TEMP') RETURNING *", [Number(owner_id), Number(route_id), trans, plate, driver_user_id ? Number(driver_user_id) : null, Boolean(uses_driver_app), logo_url || null])).rows[0];
       const qr = signBusQrToken(ins.id, ins.plate_number, 1);
-      const bus = (await pool.query('UPDATE local_buses SET qr_token=$1 WHERE id=$2 RETURNING *', [qr, ins.id])).rows[0];
+      let bus = (await pool.query('UPDATE local_buses SET qr_token=$1 WHERE id=$2 RETURNING *', [qr, ins.id])).rows[0];
+      if (Boolean(uses_driver_app) && !driver_user_id) {
+        const drv = await createBusDriverAccount(bus.id, plate, trans);
+        bus = (await pool.query('UPDATE local_buses SET driver_user_id=$1, bus_driver_phone=$2, bus_driver_pass_plain=$3 WHERE id=$4 RETURNING *', [drv.driverUserId, drv.drvPhone, drv.drvPass, bus.id])).rows[0];
+      }
       res.json({ bus });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  app.post('/api/admin/buses/:id/gen-driver', auth(['ADMIN']), async (req, res) => {
+    try {
+      const cur = (await pool.query('SELECT * FROM local_buses WHERE id=$1', [req.params.id])).rows[0];
+      if (!cur) return res.status(404).json({ error: 'Bus not found' });
+      const drv = await createBusDriverAccount(cur.id, cur.plate_number, cur.transport_name);
+      const bus = (await pool.query('UPDATE local_buses SET driver_user_id=$1, uses_driver_app=TRUE, bus_driver_phone=$2, bus_driver_pass_plain=$3 WHERE id=$4 RETURNING *', [drv.driverUserId, drv.drvPhone, drv.drvPass, cur.id])).rows[0];
+      res.json({ bus });
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   app.post('/api/admin/buses/:id/regenerate-qr', auth(['ADMIN']), async (req, res) => {

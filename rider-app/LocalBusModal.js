@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, TextInput, Linking, StyleSheet } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, TextInput, Linking, Image, StyleSheet } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { WebView } from 'react-native-webview';
 import axios from 'axios';
 
-export default function LocalBusModal({ visible, onClose, token, API, onOpenWallet, onBalanceUpdated }) {
+export default function LocalBusModal({ visible, onClose, token, API, lang = 'en', onOpenWallet, onBalanceUpdated }) {
+  const bn = lang === 'bn';
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
   const [gps, setGps] = useState(null);
@@ -15,6 +16,7 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
   const [preview, setPreview] = useState(null);
   const [pin, setPin] = useState('');
   const [pinErr, setPinErr] = useState('');
+  const [expandedBusId, setExpandedBusId] = useState(null);
   const [carePhone, setCarePhone] = useState('09600-000000');
   const [permission, requestPermission] = useCameraPermissions();
   const scanLock = useRef(false);
@@ -41,7 +43,7 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
   const ensureExactGps = async () => {
     if (gps?.lat && gps?.lng && (gps.acc || 99) <= 60) return gps;
     const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') throw new Error('লোকেশন পারমিশন দিন!');
+    if (status !== 'granted') throw new Error(bn ? 'লোকেশন পারমিশন দিন!' : 'Please enable location permission!');
     const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.BestForNavigation });
     const fresh = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 15) };
     setGps(fresh);
@@ -60,18 +62,17 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
       if (walRes?.data?.customer_care_phone) setCarePhone(walRes.data.customer_care_phone);
       if (onBalanceUpdated) onBalanceUpdated(Number(busRes.data.balance || 0));
     } catch (e) {
-      Alert.alert('Error', e.response?.data?.error || 'লোকাল বাস তথ্য লোড করা যায়নি');
+      Alert.alert('Error', e.response?.data?.error || (bn ? 'লোকাল বাস তথ্য লোড করা যায়নি' : 'Failed to load bus data'));
     } finally { setLoading(false); }
   };
 
   useEffect(() => {
     if (visible) {
-      setPreview(null); setPin(''); setPinErr('');
+      setPreview(null); setPin(''); setPinErr(''); setExpandedBusId(null);
       startFastGps();
       loadLive();
     } else if (watchSub.current) {
-      watchSub.current.remove();
-      watchSub.current = null;
+      watchSub.current.remove(); watchSub.current = null;
     }
     return () => { if (watchSub.current) { watchSub.current.remove(); watchSub.current = null; } };
   }, [visible]);
@@ -83,11 +84,11 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
       setGpsBusy(false);
     } catch (e) {
       setGpsBusy(false);
-      return Alert.alert('GPS প্রয়োজন', e.message || 'পিকআপ লোকেশন ক্যাচ করার জন্য GPS চালু করুন।');
+      return Alert.alert(bn ? 'GPS প্রয়োজন' : 'GPS Required', e.message);
     }
     if (!permission?.granted) {
       const p = await requestPermission();
-      if (!p.granted) return Alert.alert('Camera Permission', 'বাস QR স্ক্যান করতে ক্যামেরার অনুমতি দিন।');
+      if (!p.granted) return Alert.alert('Camera Permission', bn ? 'বাস QR স্ক্যান করতে ক্যামেরার অনুমতি দিন।' : 'Allow camera permission to scan Bus QR.');
     }
     scanLock.current = false;
     setScannerOpen(true);
@@ -102,7 +103,10 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
       const loc = await ensureExactGps();
       if (!data?.active_trip) {
         const res = await axios.post(`${API}/api/bus/scan-in`, { qr_data: qrRaw, lat: loc.lat, lng: loc.lng, accuracy: loc.acc }, { headers });
-        Alert.alert('ট্রিপ শুরু হয়েছে!', `${res.data.trip.transport_name} (${res.data.trip.plate_number})\nপিকআপ লোকেশন লক হয়েছে। নামার সময় আবার QR স্ক্যান করুন।`);
+        Alert.alert(
+          bn ? 'ট্রিপ শুরু হয়েছে!' : 'Bus Trip Started!',
+          `${res.data.trip.transport_name} (${res.data.trip.plate_number})\n` + (bn ? 'পিকআপ লোকেশন লক হয়েছে। নামার সময় আবার QR স্ক্যান করুন।' : 'Pickup GPS locked. Scan QR again when getting off.')
+        );
         loadLive();
       } else {
         const res = await axios.post(`${API}/api/bus/scan-out/preview`, { qr_data: qrRaw, lat: loc.lat, lng: loc.lng }, { headers });
@@ -110,35 +114,29 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
         setPreview({ ...res.data, drop_lat: loc.lat, drop_lng: loc.lng });
       }
     } catch (e) {
-      Alert.alert('স্ক্যান ব্যর্থ', e.response?.data?.error || 'QR কোড যাচাই করা যায়নি');
+      Alert.alert(bn ? 'স্ক্যান ব্যর্থ' : 'Scan Failed', e.response?.data?.error || (bn ? 'QR কোড যাচাই করা যায়নি' : 'Invalid QR code'));
     } finally { setLoading(false); }
   };
 
   const confirmScanOut = async () => {
     if (!preview) return;
     if (!preview.is_free_grace && preview.fare_amount > 0 && !/^\d{4}$/.test(pin)) {
-      return setPinErr('ভাড়া পরিশোধ করতে ৪ ডিজিটের Wallet PIN দিন');
+      return setPinErr(bn ? 'ভাড়া পরিশোধ করতে ৪ ডিজিটের Wallet PIN দিন' : 'Enter your 4-digit Wallet PIN to confirm');
     }
     setLoading(true); setPinErr('');
     try {
-      const res = await axios.post(`${API}/api/bus/scan-out/confirm`, {
-        trip_id: preview.trip_id,
-        lat: preview.drop_lat,
-        lng: preview.drop_lng,
-        pin
-      }, { headers });
+      const res = await axios.post(`${API}/api/bus/scan-out/confirm`, { trip_id: preview.trip_id, lat: preview.drop_lat, lng: preview.drop_lng, pin }, { headers });
       setPreview(null);
       if (res.data.wallet_balance !== null && onBalanceUpdated) onBalanceUpdated(Number(res.data.wallet_balance));
       Alert.alert(
-        res.data.breakdown?.is_free_grace ? 'ফ্রি এক্সিট সম্পন্ন' : 'ভাড়া পরিশোধ সফল!',
+        res.data.breakdown?.is_free_grace ? (bn ? 'ফ্রি এক্সিট সম্পন্ন' : 'Free Exit Completed') : (bn ? 'ভাড়া পরিশোধ সফল!' : 'Fare Paid Successfully!'),
         res.data.breakdown?.is_free_grace
-          ? `আপনি ${res.data.breakdown.distance_m} মিটারের মধ্যেই নেমে গেছেন—কোনো বিল কাটা হয়নি।`
-          : `দূরত্ব: ${res.data.breakdown?.distance_km} km\nমোট ভাড়া: ৳${res.data.breakdown?.fare_amount} ওয়ালেট থেকে পরিশোধ হয়েছে।`
+          ? (bn ? `আপনি ${res.data.breakdown.distance_m} মিটারের মধ্যেই নেমে গেছেন—কোনো বিল কাটা হয়নি।` : `Exited within ${res.data.breakdown.distance_m}m — ৳0 charged.`)
+          : (bn ? `দূরত্ব: ${res.data.breakdown?.distance_km} km\nমোট ভাড়া: ৳${res.data.breakdown?.fare_amount} ওয়ালেট থেকে পরিশোধ হয়েছে।` : `Distance: ${res.data.breakdown?.distance_km} km\nFare: ৳${res.data.breakdown?.fare_amount} paid from wallet.`)
       );
       loadLive();
     } catch (e) {
-      const msg = e.response?.data?.error || 'কনফার্ম করা যায়নি';
-      setPinErr(msg);
+      setPinErr(e.response?.data?.error || (bn ? 'কনফার্ম করা যায়নি' : 'Confirmation failed'));
       if (e.response?.data?.customer_care_phone) setCarePhone(e.response.data.customer_care_phone);
     } finally { setLoading(false); }
   };
@@ -147,16 +145,18 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
     const centerLat = gps?.lat || 23.8103, centerLng = gps?.lng || 90.4125;
     const busesJson = JSON.stringify((data?.buses || []).filter(b => b.has_live_gps && b.lat && b.lng));
     return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <style>html,body,#m{margin:0;padding:0;width:100%;height:100%;background:#0f172a;}</style></head><body><div id="m"></div>
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet"/>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <style>html,body,#m{margin:0;padding:0;width:100%;height:100%;background:#0f172a;}.maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important;}</style></head><body><div id="m"></div>
     <script>
-      const map=L.map('m',{zoomControl:false}).setView([${centerLat},${centerLng}],13);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-      L.circleMarker([${centerLat},${centerLng}],{radius:8,color:'#fff',weight:2,fillColor:'#00D2B8',fillOpacity:1}).addTo(map).bindPopup('আপনি');
+      const map=new maplibregl.Map({container:'m',style:'https://tiles.openfreemap.org/styles/liberty',center:[${centerLng},${centerLat}],zoom:14,pitch:45,bearing:-10,attributionControl:false});
+      const me=document.createElement('div');me.innerHTML='<div style="width:16px;height:16px;border-radius:50%;background:#00D2B8;border:3px solid #fff;box-shadow:0 0 10px #00D2B8"></div>';
+      new maplibregl.Marker({element:me}).setLngLat([${centerLng},${centerLat}]).addTo(map);
       ${busesJson}.forEach(b=>{
-        const ic=L.divIcon({className:'',html:'<div style="background:#0F172A;color:#A3E635;padding:3px 7px;border-radius:10px;font-weight:800;font-size:10px;border:2px solid #00D2B8;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.4)">🚌 '+b.transport_name+'</div>'});
-        L.marker([b.lat,b.lng],{icon:ic}).addTo(map).bindPopup('<b>'+b.transport_name+'</b><br/>'+b.plate_number+'<br/>'+b.route_name);
+        const el=document.createElement('div');
+        const logo=b.logo_url?'<img src="'+b.logo_url+'" style="width:22px;height:22px;border-radius:6px;object-fit:cover"/>':'🚌';
+        el.innerHTML='<div style="display:flex;flex-direction:column;align-items:center"><div style="background:#0F172A;color:#A3E635;padding:2px 6px;border-radius:8px;font-weight:800;font-size:10px;border:1.5px solid #00D2B8;white-space:nowrap">'+b.transport_name+'</div><div style="margin-top:2px;background:#10B981;color:#022c22;padding:3px 6px;border-radius:10px;border:2px solid #fff;font-weight:900;font-size:11px;display:flex;align-items:center;gap:4px">'+logo+'</div></div>';
+        new maplibregl.Marker({element:el}).setLngLat([b.lng,b.lat]).setPopup(new maplibregl.Popup({offset:18}).setHTML('<b>'+b.transport_name+'</b><br/>'+b.plate_number+'<br/>'+b.route_name)).addTo(map);
       });
     </script></body></html>`;
   };
@@ -169,11 +169,11 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
         <View style={st.header}>
           <TouchableOpacity onPress={onClose} style={st.iconBtn}><Ionicons name="arrow-back" size={22} color="#fff" /></TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={st.hTitle}>Local Bus Transit</Text>
+            <Text style={st.hTitle}>{bn ? 'লোকাল বাস ট্রানজিট' : 'Local Bus Transit'}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: gps ? '#10B981' : '#F59E0B' }} />
               <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
-                {gps ? `GPS Ready (±${gps.acc}m)` : gpsBusy ? 'GPS লোকেশন খুঁজছে...' : 'GPS Wait'}
+                {gps ? `GPS Ready (±${gps.acc}m)` : gpsBusy ? (bn ? 'GPS লোকেশন খুঁজছে...' : 'Locking GPS...') : 'GPS Wait'}
               </Text>
             </View>
           </View>
@@ -188,79 +188,98 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
           <View style={st.lockWrap}>
             <View style={st.lockCard}>
               <View style={st.lockIcon}><MaterialCommunityIcons name="bus-alert" size={38} color="#F59E0B" /></View>
-              <Text style={st.lockTitle}>ন্যূনতম ওয়ালেট ব্যালেন্স প্রয়োজন</Text>
+              <Text style={st.lockTitle}>{bn ? 'ন্যূনতম ওয়ালেট ব্যালেন্স প্রয়োজন' : 'Minimum Wallet Balance Required'}</Text>
               <Text style={st.lockSub}>
-                লোকাল বাস সার্ভিস চালু করতে আপনার Zoddir Wallet-এ কমপক্ষে <Text style={{ fontWeight: '900', color: '#0F172A' }}>৳{data?.min_wallet ?? 50}</Text> ব্যালেন্স থাকতে হবে।{'\n'}
-                বর্তমান ব্যালেন্স: <Text style={{ fontWeight: '900', color: '#E11D48' }}>৳{Number(data?.balance || 0).toFixed(0)}</Text>
+                {bn ? 'লোকাল বাস সার্ভিস চালু করতে আপনার Zoddir Wallet-এ কমপক্ষে ' : 'You need at least '}
+                <Text style={{ fontWeight: '900', color: '#0F172A' }}>৳{data?.min_wallet ?? 50}</Text>
+                {bn ? ' ব্যালেন্স থাকতে হবে।\nবর্তমান ব্যালেন্স: ' : ' in your Zoddir Wallet to use Local Bus.\nCurrent Balance: '}
+                <Text style={{ fontWeight: '900', color: '#E11D48' }}>৳{Number(data?.balance || 0).toFixed(0)}</Text>
               </Text>
               <TouchableOpacity onPress={() => { onClose(); onOpenWallet(true); }} style={st.primaryBtn}>
                 <Ionicons name="wallet" size={18} color="#0F172A" />
-                <Text style={st.primaryBtnTxt}>এখনই Wallet রিচার্জ করুন</Text>
+                <Text style={st.primaryBtnTxt}>{bn ? 'এখনই Wallet রিচার্জ করুন' : 'Recharge Wallet Now'}</Text>
               </TouchableOpacity>
             </View>
           </View>
         ) : (
           <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 36 }}>
-            {/* Wallet & Active Trip Status */}
             {activeTrip ? (
               <View style={st.activeCard}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 12 }}>● ACTIVE BUS TRIP</Text>
-                  <Text style={{ color: '#CBD5E1', fontSize: 11 }}>Pickup GPS Locked ✓</Text>
+                  <Text style={{ color: '#CBD5E1', fontSize: 11 }}>{bn ? 'পিকআপ GPS লকড ✓' : 'Pickup GPS Locked ✓'}</Text>
                 </View>
                 <Text style={{ color: '#fff', fontSize: 20, fontWeight: '900', marginTop: 6 }}>{activeTrip.transport_name}</Text>
                 <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 13 }}>{activeTrip.plate_number} · {activeTrip.route_name}</Text>
-                <Text style={{ color: '#94A3B8', fontSize: 11, marginTop: 6 }}>নামার সময় একই বাসের QR স্ক্যান করে ভাড়া পরিশোধ করুন (২ ঘণ্টার মধ্যে স্ক্যান না করলে সর্বোচ্চ ভাড়া ৳{activeTrip.max_route_fare} অটো-কাটা হবে)।</Text>
+                <Text style={{ color: '#94A3B8', fontSize: 11, marginTop: 6 }}>
+                  {bn ? `নামার সময় একই বাসের QR স্ক্যান করে ভাড়া পরিশোধ করুন (না নামলে সর্বোচ্চ ৳${activeTrip.max_route_fare} অটো-কাটা হবে)।` : `Scan the same bus QR when getting off (auto-charges max ৳${activeTrip.max_route_fare} if forgotten).`}
+                </Text>
                 <TouchableOpacity onPress={openScanner} style={[st.primaryBtn, { marginTop: 14, backgroundColor: '#F59E0B' }]}>
                   <Ionicons name="qr-code" size={20} color="#0F172A" />
-                  <Text style={st.primaryBtnTxt}>নামার সময় QR স্ক্যান করুন (Scan-Out)</Text>
+                  <Text style={st.primaryBtnTxt}>{bn ? 'নামার সময় QR স্ক্যান করুন (Scan-Out)' : 'Scan QR to Exit (Scan-Out)'}</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <View style={st.scanCard}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                   <View>
-                    <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '700' }}>ওয়ালেট ব্যালেন্স</Text>
+                    <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '700' }}>{bn ? 'ওয়ালেট ব্যালেন্স' : 'Wallet Balance'}</Text>
                     <Text style={{ color: '#fff', fontSize: 22, fontWeight: '900' }}>৳{Number(data?.balance || 0).toFixed(0)}</Text>
                   </View>
                   <TouchableOpacity onPress={() => { onClose(); onOpenWallet(true); }} style={st.topUpPill}>
-                    <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 11 }}>+ রিচার্জ</Text>
+                    <Text style={{ color: '#00D2B8', fontWeight: '800', fontSize: 11 }}>{bn ? '+ রিচার্জ' : '+ Top Up'}</Text>
                   </TouchableOpacity>
                 </View>
                 <TouchableOpacity onPress={openScanner} style={st.primaryBtn}>
                   <Ionicons name="qr-code-outline" size={22} color="#0F172A" />
-                  <Text style={st.primaryBtnTxt}>বাস QR স্ক্যান করুন (যাত্রা শুরু)</Text>
+                  <Text style={st.primaryBtnTxt}>{bn ? 'বাস QR স্ক্যান করুন (যাত্রা শুরু)' : 'Scan Bus QR (Board Bus)'}</Text>
                 </TouchableOpacity>
               </View>
             )}
 
-            {/* Live Bus Map */}
+            {/* 3D Live Bus Map */}
             <View style={st.mapCard}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 14 }}>লাইভ রেজিস্টার্ড বাস ম্যাপ</Text>
-                <Text style={{ fontSize: 11, color: '#059669', fontWeight: '800' }}>{(data?.buses || []).filter(b => b.has_live_gps).length} টি লাইভ</Text>
+                <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 14 }}>{bn ? 'লাইভ 3D বাস ম্যাপ' : 'Live 3D Bus Map'}</Text>
+                <Text style={{ fontSize: 11, color: '#059669', fontWeight: '800' }}>{(data?.buses || []).filter(b => b.has_live_gps).length} {bn ? 'টি লাইভ' : 'Live'}</Text>
               </View>
-              <View style={{ height: 210, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0' }}>
+              <View style={{ height: 220, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0' }}>
                 <WebView originWhitelist={['*']} source={{ html: buildMapHtml() }} style={{ flex: 1 }} />
               </View>
             </View>
 
-            {/* Registered Buses & Routes */}
-            <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 15, marginTop: 14, marginBottom: 8 }}>সক্রিয় লোকাল বাস ও রুটসমূহ</Text>
-            {(data?.buses || []).map(b => (
-              <View key={b.id} style={st.busRow}>
-                <View style={st.busIcon}><MaterialCommunityIcons name="bus" size={22} color="#00D2B8" /></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 14 }}>{b.transport_name} <Text style={{ color: '#0284C7', fontSize: 12 }}>({b.plate_number})</Text></Text>
-                  <Text style={{ fontSize: 12, color: '#475569' }}>{b.route_name}</Text>
-                  <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>Base ৳{b.base_fare} ({b.min_km}km) · +৳{b.per_km_rate}/km · Max ৳{b.max_route_fare} · {b.grace_distance_m}m ফ্রি</Text>
-                </View>
-                <View style={[st.gpsBadge, { backgroundColor: b.has_live_gps ? '#DCFCE7' : '#F1F5F9' }]}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: b.has_live_gps ? '#166534' : '#64748B' }}>{b.has_live_gps ? 'LIVE' : 'QR'}</Text>
-                </View>
-              </View>
-            ))}
-            {!data?.buses?.length && <Text style={{ color: '#94A3B8', textAlign: 'center', marginTop: 12 }}>বর্তমানে কোনো সক্রিয় বাস নেই</Text>}
+            {/* Clean Clickable Buses List */}
+            <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 15, marginTop: 14, marginBottom: 8 }}>{bn ? 'সক্রিয় বাসসমূহ (ভাড়া দেখতে ক্লিক করুন)' : 'Registered Buses (Tap for Fare Info)'}</Text>
+            {(data?.buses || []).map(b => {
+              const open = expandedBusId === b.id;
+              return (
+                <TouchableOpacity key={b.id} activeOpacity={0.85} onPress={() => setExpandedBusId(open ? null : b.id)} style={st.busRowWrap}>
+                  <View style={st.busRow}>
+                    {b.logo_url ? (
+                      <Image source={{ uri: b.logo_url }} style={st.busLogoImg} />
+                    ) : (
+                      <View style={st.busIcon}><MaterialCommunityIcons name="bus" size={22} color="#00D2B8" /></View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 14 }}>{b.transport_name} <Text style={{ color: '#0284C7', fontSize: 12 }}>({b.plate_number})</Text></Text>
+                      <Text style={{ fontSize: 12, color: '#475569' }}>{b.route_name}</Text>
+                    </View>
+                    <View style={[st.gpsBadge, { backgroundColor: b.has_live_gps ? '#DCFCE7' : '#F1F5F9' }]}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: b.has_live_gps ? '#166534' : '#64748B' }}>{b.has_live_gps ? 'LIVE' : 'QR'}</Text>
+                    </View>
+                    <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color="#94A3B8" />
+                  </View>
+                  {open && (
+                    <View style={st.fareDrawer}>
+                      <Text style={st.fareInfoTxt}>{bn ? `• বেস ভাড়া: ৳${b.base_fare} (প্রথম ${b.min_km} কিমি)` : `• Base Fare: ৳${b.base_fare} (First ${b.min_km} km)`}</Text>
+                      <Text style={st.fareInfoTxt}>{bn ? `• পরবর্তী প্রতি কিমি: ৳${b.per_km_rate} | সর্বোচ্চ ভাড়া: ৳${b.max_route_fare}` : `• Per KM: ৳${b.per_km_rate} | Max Route Fare: ৳${b.max_route_fare}`}</Text>
+                      <Text style={st.fareInfoTxt}>{bn ? `• ${b.grace_distance_m} মিটারের মধ্যে নেমে গেলে ফ্রি এক্সিট (৳০)` : `• Free exit within ${b.grace_distance_m}m (৳0)`}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+            {!data?.buses?.length && <Text style={{ color: '#94A3B8', textAlign: 'center', marginTop: 12 }}>{bn ? 'বর্তমানে কোনো সক্রিয় বাস নেই' : 'No active buses available'}</Text>}
           </ScrollView>
         )}
 
@@ -270,12 +289,12 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
             <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={handleQrScanned} />
             <View style={st.scanOverlay}>
               <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14, marginBottom: 6 }}>
-                {gps ? `✓ GPS লকড (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)})` : 'GPS লক হচ্ছে...'}
+                {gps ? `✓ GPS Locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)})` : 'Locking GPS...'}
               </Text>
               <View style={st.scanFrame} />
-              <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 16 }}>বাসের ভেতরের QR কোডটি বক্সের মাঝে ধরুন</Text>
+              <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 16 }}>{bn ? 'বাসের QR কোডটি বক্সের মাঝে ধরুন' : 'Align Bus QR code inside the frame'}</Text>
               <TouchableOpacity onPress={() => setScannerOpen(false)} style={st.cancelScanBtn}>
-                <Text style={{ color: '#fff', fontWeight: '800' }}>বাতিল করুন</Text>
+                <Text style={{ color: '#fff', fontWeight: '800' }}>{bn ? 'বাতিল করুন' : 'Cancel'}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -290,21 +309,24 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
               <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '700' }}>{preview?.plate_number} · {preview?.route_name}</Text>
 
               <View style={st.fareBox}>
-                <Text style={{ fontSize: 12, color: '#475569' }}>অতিক্রান্ত দূরত্ব: <b style={{ color: '#0F172A' }}>{preview?.is_free_grace ? `${preview?.distance_m} মিটার` : `${preview?.distance_km} কিমি`}</b></Text>
-                <Text style={{ fontSize: 32, fontWeight: '900', color: preview?.is_free_grace ? '#059669' : '#0F172A', marginTop: 6 }}>
-                  {preview?.is_free_grace ? '৳0 (ফ্রি)' : `৳${preview?.fare_amount}`}
+                <Text style={{ fontSize: 12, color: '#475569' }}>
+                  {bn ? 'অতিক্রান্ত দূরত্ব: ' : 'Distance Traveled: '}
+                  <Text style={{ fontWeight: '900', color: '#0F172A' }}>{preview?.is_free_grace ? `${preview?.distance_m} m` : `${preview?.distance_km} km`}</Text>
                 </Text>
-                {preview?.is_free_grace && <Text style={{ fontSize: 11, color: '#059669', fontWeight: '700', marginTop: 2 }}>স্বল্প দূরত্বের ভেতরে নেমে যাওয়ায় কোনো ভাড়া প্রযোজ্য নয়</Text>}
+                <Text style={{ fontSize: 32, fontWeight: '900', color: preview?.is_free_grace ? '#059669' : '#0F172A', marginTop: 6 }}>
+                  {preview?.is_free_grace ? (bn ? '৳0 (ফ্রি)' : '৳0 (Free)') : `৳${preview?.fare_amount}`}
+                </Text>
+                {preview?.is_free_grace && <Text style={{ fontSize: 11, color: '#059669', fontWeight: '700', marginTop: 2 }}>{bn ? 'স্বল্প দূরত্বের ভেতরে নেমে যাওয়ায় কোনো ভাড়া প্রযোজ্য নয়' : 'Exited within grace distance — no charge'}</Text>}
               </View>
 
               {!preview?.is_free_grace && Number(preview?.fare_amount || 0) > 0 && (
                 <>
-                  <TextInput value={pin} onChangeText={setPin} keyboardType="number-pad" maxLength={4} secureTextEntry placeholder="৪ ডিজিটের Wallet PIN দিন" style={st.pinInput} />
+                  <TextInput value={pin} onChangeText={setPin} keyboardType="number-pad" maxLength={4} secureTextEntry placeholder={bn ? '৪ ডিজিটের Wallet PIN দিন' : 'Enter 4-digit Wallet PIN'} style={st.pinInput} />
                   {!!pinErr && (
                     <View style={{ marginBottom: 8, alignItems: 'center' }}>
                       <Text style={{ color: '#E11D48', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>{pinErr}</Text>
                       <TouchableOpacity onPress={() => Linking.openURL(`tel:${carePhone.replace(/\s+/g, '')}`)} style={{ marginTop: 4 }}>
-                        <Text style={{ color: '#0284C7', fontSize: 12, fontWeight: '800' }}>📞 কাস্টমার কেয়ার: {carePhone}</Text>
+                        <Text style={{ color: '#0284C7', fontSize: 12, fontWeight: '800' }}>📞 {bn ? 'কাস্টমার কেয়ার' : 'Customer Care'}: {carePhone}</Text>
                       </TouchableOpacity>
                     </View>
                   )}
@@ -312,9 +334,9 @@ export default function LocalBusModal({ visible, onClose, token, API, onOpenWall
               )}
 
               <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
-                <TouchableOpacity onPress={() => setPreview(null)} style={st.cancelPopBtn}><Text style={{ fontWeight: '800', color: '#475569' }}>বাতিল</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => setPreview(null)} style={st.cancelPopBtn}><Text style={{ fontWeight: '800', color: '#475569' }}>{bn ? 'বাতিল' : 'Cancel'}</Text></TouchableOpacity>
                 <TouchableOpacity onPress={confirmScanOut} style={[st.primaryBtn, { flex: 1 }]} disabled={loading}>
-                  <Text style={st.primaryBtnTxt}>{loading ? 'অপেক্ষা...' : 'কনফার্ম করুন'}</Text>
+                  <Text style={st.primaryBtnTxt}>{loading ? (bn ? 'অপেক্ষা...' : 'Processing...') : (bn ? 'কনফার্ম করুন' : 'Confirm Pay')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -341,8 +363,12 @@ const st = StyleSheet.create({
   primaryBtn: { backgroundColor: '#00D2B8', borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' },
   primaryBtnTxt: { color: '#0F172A', fontWeight: '900', fontSize: 14 },
   mapCard: { backgroundColor: '#fff', borderRadius: 20, padding: 12, borderWidth: 1, borderColor: '#E2E8F0' },
-  busRow: { backgroundColor: '#fff', borderRadius: 16, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#E2E8F0' },
+  busRowWrap: { backgroundColor: '#fff', borderRadius: 16, marginBottom: 8, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' },
+  busRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   busIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
+  busLogoImg: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, borderColor: '#CBD5E1' },
+  fareDrawer: { backgroundColor: '#F8FAFC', paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 3 },
+  fareInfoTxt: { fontSize: 12, color: '#334155', fontWeight: '700' },
   gpsBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   scanOverlay: { position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   scanFrame: { width: 230, height: 230, borderRadius: 24, borderWidth: 3, borderColor: '#00D2B8', backgroundColor: 'transparent' },
