@@ -935,13 +935,7 @@ app.post('/api/rides/:id/accept', auth(['DRIVER']), async (req, res) => {
     const result = await pool.query("UPDATE rides SET driver_id = $1, status = 'ACCEPTED', driver_arrived_at = NOW() WHERE id = $2 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '32 seconds') RETURNING *", [req.user.id, req.params.id]);
     if (!result.rows.length) return res.status(400).json({ error: 'Ride expired or taken' });
     if (dp.pref_dest_active) await pool.query('UPDATE driver_profiles SET pref_dest_used_today = COALESCE(pref_dest_used_today, 0) + 1, pref_dest_active = FALSE, pref_dest_date = $1 WHERE user_id = $2', [getBDDateStr(), req.user.id]);
-    if (fullRide && fullRide.driver_id && redis) {
-  try {
-    const rawLoc = await redis.get(`driver:loc:${fullRide.driver_id}`);
-    if (rawLoc) { const dl = JSON.parse(rawLoc); if (dl?.lat && dl?.lng) { fullRide.driver_lat = Number(dl.lat); fullRide.driver_lng = Number(dl.lng); } }
-  } catch {}
-}
-    const fullRide = (await pool.query(`${RIDE_SELECT_SQL} WHERE r.id = $1`, [req.params.id])).rows[0];
+      const fullRide = (await pool.query(`${RIDE_SELECT_SQL} WHERE r.id = $1`, [req.params.id])).rows[0];
 if (req.body?.lat && req.body?.lng && redis) { try { await redis.set(`driver:loc:${req.user.id}`, JSON.stringify({ lat: Number(req.body.lat), lng: Number(req.body.lng), ts: Date.now() }), 'EX', 120); } catch {} }
 if (fullRide && fullRide.driver_id && redis) { try { const dl = JSON.parse((await redis.get(`driver:loc:${fullRide.driver_id}`)) || 'null'); if (dl?.lat && dl?.lng) { fullRide.driver_lat = Number(dl.lat); fullRide.driver_lng = Number(dl.lng); } } catch {} }
 io.emit('ride_offer_cancelled', { id: fullRide.id }); io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
