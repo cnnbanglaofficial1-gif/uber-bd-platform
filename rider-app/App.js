@@ -343,8 +343,13 @@ useEffect(() => {
       }
     });
     socket.on('fare_proposed', (data) => { if (data?.ride && activeRideRef.current?.id === data.ride.id) { setFareProposal(data); try { Vibration.vibrate([0, 300, 150, 300]); } catch {} } });
-    socket.on('ride_accepted', (r) => { setActiveRide(r); setIncomingBids([]); setStage('ACTIVE'); showToast('Driver Assigned', r.driver_finishing_prev ? `${r.driver_name} is finishing a nearby trip.` : `${r.driver_name} is on the way.`, 'car-sport', '#00D2B8'); });
-    if (fullRide?.driver_lat && fullRide?.driver_lng) setDriverLoc({ lat: Number(fullRide.driver_lat), lng: Number(fullRide.driver_lng) });
+    socket.on('ride_accepted', (r) => {
+      setActiveRide(r);
+      if (r?.driver_lat && r?.driver_lng) setDriverLoc({ lat: Number(r.driver_lat), lng: Number(r.driver_lng) });
+      setIncomingBids([]);
+      setStage('ACTIVE');
+      showToast('Driver Assigned', r.driver_finishing_prev ? `${r.driver_name} is finishing a nearby trip.` : `${r.driver_name} is on the way.`, 'car-sport', '#00D2B8');
+    });
     socket.on('driver_arrived', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); try { Vibration.vibrate([0, 400, 200, 400]); } catch {} showToast('Driver Arrived', 'Driver waiting at pickup.', 'location', '#A3E635'); });
     socket.on('ride_started', (r) => { setActiveRide((prev) => ({ ...(prev || {}), ...r, driver_finishing_prev: false })); setStage('ACTIVE'); showToast('Trip Started', 'Live tracking active.', 'navigate', '#00D2B8'); });
     socket.on('ride_route_updated', (data) => { setActiveRide((prev) => ({ ...(prev || {}), ...data.ride })); if (data.route_coords) setRouteCoords(data.route_coords); if (data.stops) setStops(data.stops); showToast('Route Updated', `New Est: BDT ${data.new_fare}`, 'map', '#A3E635'); });
@@ -649,12 +654,20 @@ useEffect(() => {
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
         <LeafletMap
-          pickup={pickup} drop={drop} stops={validStops} driverLoc={driverLoc || (activeRide?.driver_lat && activeRide?.driver_lng ? { lat: Number(activeRide.driver_lat), lng: Number(activeRide.driver_lng) } : null)}
-          routeCoords={routeCoords} routeFitKey={routeFitKey} recenterCount={recenterCount}
-          confirmMode={stage === 'CONFIRM_PICKUP'} vehicle_type={activeRide?.vehicle_type || selectedVehicle}
-          etaText={tripMeta ? `${tripMeta.min} min • ${tripMeta.km} km` : ''}
-          onCenterChange={(c) => { if (stage === 'CONFIRM_PICKUP') { setCenterTemp(c); reverseGeo(c.lat, c.lng, setPickupAddress); } }}
-        />
+            pickup={pickup}
+            drop={drop}
+            stops={validStops}
+            driverLoc={driverLoc || (activeRide?.driver_lat && activeRide?.driver_lng ? { lat: Number(activeRide.driver_lat), lng: Number(activeRide.driver_lng) } : null)}
+            driverName={activeRide?.driver_name || ''}
+            nearbyDrivers={nearbyDrivers}
+            routeCoords={routeCoords}
+            routeFitKey={routeFitKey}
+            recenterCount={recenterCount}
+            confirmMode={stage === 'CONFIRM_PICKUP'}
+            vehicle_type={activeRide?.vehicle_type || selectedVehicle}
+            etaText={tripMeta ? `${tripMeta.min} min • ${tripMeta.km} km` : ''}
+            onCenterChange={(c) => { if (stage === 'CONFIRM_PICKUP') { setCenterTemp(c); reverseGeo(c.lat, c.lng, setPickupAddress); } }}
+          />
 
         {toast && <View style={[styles.customToast, { top: TOP_PAD + 54 }]}><View style={styles.toastIconCircle}><Ionicons name={toast.iconName} size={20} color="#0F172A" /></View><View style={{ flex: 1 }}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>{toast.title}</Text><Text style={{ color: '#cbd5e1', fontSize: 11 }}>{toast.msg}</Text></View></View>}
 
