@@ -669,7 +669,7 @@ app.get('/api/drivers/nearby', async (req, res) => {
     else if (vt === 'PREMIUM') types = ['PREMIUM'];
     else if (vt === 'CAR_IC') types = ['CAR', 'PREMIUM'];
     else if (vt === 'XL' || vt === 'XL_IC') types = ['XL'];
-    else if (vt.startsWith('AMB_') || vt.startsWith('TRK_')) types = [vt.replace('_IC', '')];
+    else if (vt.startsWith('AMB_') || vt.startsWith('TRK_')) types = [vt.endsWith('_IC') ? vt.slice(0, -3) : vt];
     const all = [];
     for (const t of types) for (const item of await redis.georadius(`drivers:online:${t}`, Number(lng), Number(lat), radius, 'km', 'WITHCOORD')) all.push({ id: item[0], vehicle_type: t, lng: Number(item[1][0]), lat: Number(item[1][1]) });
     res.json({ drivers: all, radius_km: radius });
@@ -940,7 +940,9 @@ app.post('/api/rides/:id/accept', auth(['DRIVER']), async (req, res) => {
   } catch {}
 }
     const fullRide = (await pool.query(`${RIDE_SELECT_SQL} WHERE r.id = $1`, [req.params.id])).rows[0];
-    io.emit('ride_offer_cancelled', { id: fullRide.id }); io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
+if (req.body?.lat && req.body?.lng && redis) { try { await redis.set(`driver:loc:${req.user.id}`, JSON.stringify({ lat: Number(req.body.lat), lng: Number(req.body.lng), ts: Date.now() }), 'EX', 120); } catch {} }
+if (fullRide && fullRide.driver_id && redis) { try { const dl = JSON.parse((await redis.get(`driver:loc:${fullRide.driver_id}`)) || 'null'); if (dl?.lat && dl?.lng) { fullRide.driver_lat = Number(dl.lat); fullRide.driver_lng = Number(dl.lng); } } catch {} }
+io.emit('ride_offer_cancelled', { id: fullRide.id }); io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
     res.json({ ride: fullRide, is_queued: !!elig.isQueued });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1099,6 +1101,21 @@ app.get('/api/driver/quests', auth(['DRIVER']), async (req, res) => {
     const { cycleIndex, cycleEndTime } = getQuestCycleInfo(q), prog = (await pool.query('SELECT completed_trips, is_claimed FROM driver_quest_progress WHERE quest_id = $1 AND driver_id = $2 AND cycle_index = $3', [q.id, req.user.id, cycleIndex])).rows[0];
     enriched.push({ ...q, cycle_index: cycleIndex, cycle_end_time: cycleEndTime, completed_trips: prog ? Number(prog.completed_trips) : 0, is_claimed: prog ? !!prog.is_claimed : false });
   }
+  if (req.body.is_online && Number(req.body.lat) && Number(req.body.lng) && redis) {
+  try {
+    const dpInfo = (await pool.query('SELECT vehicle_type, allow_go, allow_premium, allow_xl, allowed_categories FROM driver_profiles WHERE user_id=$1', [req.user.id])).rows[0];
+    await redis.set(`driver:loc:${req.user.id}`, JSON.stringify({ lat: Number(req.body.lat), lng: Number(req.body.lng), ts: Date.now() }), 'EX', 120);
+    const vt = dpInfo?.vehicle_type || 'BIKE';
+    if (vt === 'CAR' || vt === 'XL') {
+      if (dpInfo?.allow_go) await redis.geoadd('drivers:online:CAR', Number(req.body.lng), Number(req.body.lat), req.user.id.toString());
+      if (dpInfo?.allow_premium) await redis.geoadd('drivers:online:PREMIUM', Number(req.body.lng), Number(req.body.lat), req.user.id.toString());
+      if (dpInfo?.allow_xl || vt === 'XL') await redis.geoadd('drivers:online:XL', Number(req.body.lng), Number(req.body.lat), req.user.id.toString());
+    } else if (vt.startsWith('AMB_') || vt.startsWith('TRK_')) {
+      const cats = Array.isArray(dpInfo?.allowed_categories) && dpInfo.allowed_categories.length ? dpInfo.allowed_categories : [vt];
+      for (const c of cats) await redis.geoadd(`drivers:online:${c}`, Number(req.body.lng), Number(req.body.lat), req.user.id.toString());
+    } else await redis.geoadd(`drivers:online:${vt}`, Number(req.body.lng), Number(req.body.lat), req.user.id.toString());
+  } catch {}
+}
   res.json({ quests: enriched });
 });
 

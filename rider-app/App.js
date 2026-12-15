@@ -272,8 +272,8 @@ useEffect(() => {
   useEffect(() => { fetchGPS(); loadSettings(); }, []);
   useEffect(() => {
     if (stage === 'CHOOSE') {
-      loadNearby(pickup.lat, pickup.lng, selectedVehicle); loadSettings();
-      const iv = setInterval(() => loadNearby(pickup.lat, pickup.lng, selectedVehicle), 4000);
+      loadNearby(pickup.lat, pickup.lng, null); loadSettings();
+const iv = setInterval(() => loadNearby(pickup.lat, pickup.lng, null), 4000);
       return () => clearInterval(iv);
     }
   }, [stage, selectedVehicle, pickup.lat, pickup.lng]);

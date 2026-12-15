@@ -526,7 +526,7 @@ function DriverMainApp() {
 
   const toggleOnline = async (val) => {
     try {
-      await axios.post(`${API}/api/driver/status`, { is_online: val }, { headers: { Authorization: `Bearer ${token}` } });
+      await axios.post(`${API}/api/driver/status`, { is_online: val, lat: driverLocRef.current.lat, lng: driverLocRef.current.lng }, { headers: { Authorization: `Bearer ${token}` } });
       setIsOnline(val);
       if (!val) { stopRingtone(); FloatingBubble?.hideBubble?.(); FloatingBubble?.hideRideOffer?.(); setAvailableRides([]); setSkippedIds([]); }
       else if (FloatingBubble) {
