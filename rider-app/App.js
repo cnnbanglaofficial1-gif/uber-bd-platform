@@ -271,9 +271,10 @@ useEffect(() => {
 
   useEffect(() => { fetchGPS(); loadSettings(); }, []);
   useEffect(() => {
-    if (stage === 'CHOOSE') {
-      loadNearby(pickup.lat, pickup.lng, null); loadSettings();
-const iv = setInterval(() => loadNearby(pickup.lat, pickup.lng, null), 4000);
+    if (stage === 'CHOOSE' || stage === 'MAIN') {
+      const nType = stage === 'CHOOSE' ? (rideType === 'AMBULANCE' ? 'AMB_ALL' : rideType === 'TRUCK' ? 'TRK_ALL' : null) : null;
+      loadNearby(pickup.lat, pickup.lng, nType); loadSettings();
+      const iv = setInterval(() => loadNearby(pickup.lat, pickup.lng, nType), 4000);
       return () => clearInterval(iv);
     }
   }, [stage, selectedVehicle, pickup.lat, pickup.lng]);

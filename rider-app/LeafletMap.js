@@ -17,24 +17,29 @@ const MAP_HTML = `<!DOCTYPE html>
       pointer-events: none; z-index: 99; display: none; flex-direction: column; align-items: center;
     }
     .uber-pin-pill {
-      background: #0F172A; color: #FFFFFF; padding: 6px 14px; border-radius: 20px;
+      background: #0B0F17; color: #FFFFFF; padding: 6px 14px; border-radius: 20px;
       font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 900;
-      letter-spacing: 0.5px; border: 2px solid #00D2B8; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+      letter-spacing: 0.5px; border: 1.5px solid #00D2B8; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       white-space: nowrap; margin-bottom: 2px;
     }
-    .uber-pin-pole { width: 3px; height: 18px; background: #0F172A; border-radius: 2px; }
+    .uber-pin-pole { width: 3px; height: 18px; background: #0B0F17; border-radius: 2px; }
     .uber-pin-shadow { width: 12px; height: 5px; background: rgba(0,0,0,0.45); border-radius: 50%; margin-top: -2px; }
-    .pickup-dot {
-      width: 16px; height: 16px; border-radius: 50%; background: #00D2B8;
-      border: 3px solid #0F172A; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    .pickup-ring {
+      width: 20px; height: 20px; border-radius: 50%; background: rgba(11,15,23,0.16);
+      display: flex; align-items: center; justify-content: center;
     }
-    .drop-pin {
-      width: 15px; height: 15px; background: #0F172A; border: 3px solid #FFFFFF;
-      border-radius: 3px; box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    .pickup-core {
+      width: 12px; height: 12px; border-radius: 50%; background: #FFFFFF;
+      border: 4px solid #0B0F17; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
     }
+    .drop-sq {
+      width: 14px; height: 14px; background: #0B0F17; border: 2.5px solid #FFFFFF;
+      border-radius: 2px; box-shadow: 0 3px 8px rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center;
+    }
+    .drop-sq-in { width: 4px; height: 4px; background: #FFFFFF; }
     .veh-sprite {
       display: flex; align-items: center; justify-content: center;
-      filter: drop-shadow(0 5px 6px rgba(0,0,0,0.45));
+      filter: drop-shadow(0 5px 6px rgba(0,0,0,0.42));
       transition: transform 0.45s ease-out;
     }
   </style>
@@ -50,33 +55,30 @@ const MAP_HTML = `<!DOCTYPE html>
     function getVehSvg(type) {
       const t = String(type || '').toUpperCase();
       if (t.includes('BIKE')) {
-        return '<svg width="24" height="44" viewBox="0 0 24 44"><rect x="10" y="1" width="4" height="9" rx="2" fill="#1E293B"/><rect x="4" y="9" width="16" height="3" rx="1.5" fill="#334155"/><rect x="8" y="11" width="8" height="20" rx="4" fill="#0F172A"/><path d="M9 12L12 9L15 12V19H9Z" fill="#00D2B8"/><ellipse cx="12" cy="20" rx="5.5" ry="6.5" fill="#1E293B"/><circle cx="12" cy="18" r="4" fill="#F8FAFC"/><path d="M9 16.5C9.8 15 14.2 15 15 16.5" stroke="#0F172A" stroke-width="1.5" fill="none"/><rect x="10" y="33" width="4" height="10" rx="2" fill="#0F172A"/></svg>';
+        return '<svg width="24" height="46" viewBox="0 0 24 46"><defs><linearGradient id="bk" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#334155"/><stop offset="50%" stop-color="#0F172A"/><stop offset="100%" stop-color="#334155"/></linearGradient></defs><rect x="10" y="1" width="4" height="10" rx="2" fill="#0B0F17"/><rect x="3" y="9" width="18" height="3" rx="1.5" fill="#475569"/><rect x="8" y="11" width="8" height="22" rx="4" fill="url(#bk)"/><path d="M9 12L12 9L15 12V19H9Z" fill="#00D2B8"/><ellipse cx="12" cy="21" rx="6" ry="7" fill="#1E293B"/><circle cx="12" cy="19" r="4.3" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.6"/><path d="M9 16.5C10.5 14.8 13.5 14.8 15 16.5" stroke="#0B0F17" stroke-width="1.8" fill="none"/><rect x="10" y="34" width="4" height="11" rx="2" fill="#0B0F17"/></svg>';
       }
       if (t.includes('CNG')) {
-        return '<svg width="28" height="42" viewBox="0 0 28 42"><rect x="12" y="1" width="4" height="7" rx="2" fill="#0F172A"/><path d="M5 10C5 6 23 6 23 10L24 36C24 39 4 39 4 36Z" fill="#15803D" stroke="#064E3B" stroke-width="1"/><path d="M7 10C7 7.5 21 7.5 21 10L21 14H7Z" fill="#0F172A"/><rect x="6" y="17" width="16" height="17" rx="3" fill="#16A34A"/><line x1="6" y1="25" x2="22" y2="25" stroke="#14532D" stroke-width="1.2"/><rect x="2" y="12" width="2.5" height="4" rx="1" fill="#0F172A"/><rect x="23.5" y="12" width="2.5" height="4" rx="1" fill="#0F172A"/></svg>';
+        return '<svg width="28" height="44" viewBox="0 0 28 44"><defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#14532D"/><stop offset="50%" stop-color="#22C55E"/><stop offset="100%" stop-color="#14532D"/></linearGradient></defs><rect x="12" y="1" width="4" height="8" rx="2" fill="#0B0F17"/><path d="M5 10C5 5.5 23 5.5 23 10L24 38C24 41 4 41 4 38Z" fill="url(#cg)" stroke="#052E16" stroke-width="0.8"/><path d="M7 10.5C7 8 21 8 21 10.5L21 15H7Z" fill="#0B0F17"/><path d="M8.5 10.5L13 10.5L10.5 14.5H8.5Z" fill="#475569" opacity="0.5"/><rect x="6.5" y="18" width="15" height="18" rx="3" fill="#16A34A" opacity="0.7"/><line x1="6.5" y1="24" x2="21.5" y2="24" stroke="#052E16" stroke-width="1"/><line x1="6.5" y1="30" x2="21.5" y2="30" stroke="#052E16" stroke-width="1"/><rect x="1.5" y="12" width="2.5" height="4.5" rx="1" fill="#0B0F17"/><rect x="24" y="12" width="2.5" height="4.5" rx="1" fill="#0B0F17"/></svg>';
       }
       if (t.startsWith('AMB_') || t.includes('AMBULANCE')) {
         const pod = t.includes('FREEZ') ? '#38BDF8' : t.includes('NICU') ? '#F59E0B' : t.includes('VIP') ? '#B91C1C' : '#0284C7';
-        return '<svg width="30" height="52" viewBox="0 0 30 52"><rect x="3" y="2" width="24" height="48" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/><rect x="5" y="9" width="20" height="7" rx="2" fill="#0F172A"/><rect x="7" y="18" width="16" height="4" rx="1.5" fill="' + pod + '"/><rect x="13" y="27" width="4" height="12" fill="#E11D48"/><rect x="9" y="31" width="12" height="4" fill="#E11D48"/><rect x="8" y="14" width="6" height="2" rx="1" fill="#EF4444"/><rect x="16" y="14" width="6" height="2" rx="1" fill="#3B82F6"/><rect x="1" y="11" width="2" height="4" rx="1" fill="#94A3B8"/><rect x="27" y="11" width="2" height="4" rx="1" fill="#94A3B8"/></svg>';
+        return '<svg width="30" height="54" viewBox="0 0 30 54"><defs><linearGradient id="am" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#E2E8F0"/><stop offset="50%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E2E8F0"/></linearGradient></defs><rect x="3" y="2" width="24" height="50" rx="6" fill="url(#am)" stroke="#94A3B8" stroke-width="0.9"/><path d="M5 11C5 8 25 8 25 11L23.5 17H6.5Z" fill="#0B0F17"/><rect x="7" y="19" width="16" height="4" rx="1.5" fill="' + pod + '"/><rect x="13" y="28" width="4" height="13" fill="#DC2626"/><rect x="8.5" y="32.5" width="13" height="4" fill="#DC2626"/><rect x="8" y="15" width="6" height="2" rx="1" fill="#EF4444"/><rect x="16" y="15" width="6" height="2" rx="1" fill="#3B82F6"/><rect x="1" y="12" width="2" height="4" rx="1" fill="#64748B"/><rect x="27" y="12" width="2" height="4" rx="1" fill="#64748B"/></svg>';
       }
       if (t.startsWith('TRK_') || t.includes('TRUCK')) {
         const isLong = t.includes('15T') || t.includes('HVY');
-        const h = isLong ? 62 : 52;
-        const boxCol = t.includes('FREEZ') ? '#E0F2FE' : t.includes('DUMP') ? '#F59E0B' : t.includes('COV') ? '#F1F5F9' : '#B45309';
-        const cabCol = t.includes('DUMP') ? '#1E293B' : '#0F172A';
-        return '<svg width="32" height="' + h + '" viewBox="0 0 32 ' + h + '"><rect x="4" y="2" width="24" height="14" rx="4" fill="' + cabCol + '"/><rect x="6" y="5" width="20" height="5" rx="1.5" fill="#334155"/><rect x="3" y="17" width="26" height="' + (h - 19) + '" rx="2.5" fill="' + boxCol + '" stroke="#64748B" stroke-width="1.2"/><line x1="6" y1="24" x2="26" y2="24" stroke="#94A3B8" stroke-width="1"/><line x1="6" y1="34" x2="26" y2="34" stroke="#94A3B8" stroke-width="1"/><rect x="1" y="7" width="2" height="5" rx="1" fill="#334155"/><rect x="29" y="7" width="2" height="5" rx="1" fill="#334155"/></svg>';
+        const h = isLong ? 64 : 54;
+        const boxCol = t.includes('FREEZ') ? '#E0F2FE' : t.includes('DUMP') ? '#F59E0B' : t.includes('COV') ? '#F8FAFC' : '#92400E';
+        return '<svg width="32" height="' + h + '" viewBox="0 0 32 ' + h + '"><rect x="4" y="2" width="24" height="14" rx="4" fill="#0F172A"/><path d="M6 6C6 4.5 26 4.5 26 6L24.5 11H7.5Z" fill="#334155"/><rect x="3" y="17" width="26" height="' + (h - 19) + '" rx="2.5" fill="' + boxCol + '" stroke="#475569" stroke-width="1"/><line x1="5" y1="24" x2="27" y2="24" stroke="#64748B" stroke-width="0.9"/><line x1="5" y1="33" x2="27" y2="33" stroke="#64748B" stroke-width="0.9"/><line x1="5" y1="42" x2="27" y2="42" stroke="#64748B" stroke-width="0.9"/><rect x="1" y="7" width="2" height="5" rx="1" fill="#1E293B"/><rect x="29" y="7" width="2" height="5" rx="1" fill="#1E293B"/></svg>';
       }
       if (t.includes('BUS')) {
-        return '<svg width="32" height="62" viewBox="0 0 32 62"><rect x="3" y="2" width="26" height="58" rx="5" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/><rect x="5" y="4" width="22" height="6" rx="2" fill="#0F172A"/><rect x="8" y="16" width="16" height="10" rx="2" fill="#CBD5E1"/><rect x="8" y="34" width="16" height="12" rx="2" fill="#CBD5E1"/><rect x="5" y="53" width="22" height="4" rx="1.5" fill="#1E293B"/></svg>';
+        return '<svg width="32" height="64" viewBox="0 0 32 64"><rect x="3" y="2" width="26" height="60" rx="5" fill="#F8FAFC" stroke="#0B0F17" stroke-width="1.2"/><rect x="5" y="4" width="22" height="7" rx="2" fill="#0B0F17"/><rect x="8" y="16" width="16" height="11" rx="2" fill="#CBD5E1"/><rect x="8" y="34" width="16" height="13" rx="2" fill="#CBD5E1"/><rect x="5" y="55" width="22" height="4" rx="1.5" fill="#1E293B"/></svg>';
       }
       if (t.includes('XL')) {
-        return '<svg width="30" height="54" viewBox="0 0 30 54"><rect x="3" y="2" width="24" height="50" rx="7" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.2"/><path d="M5 10C5 8 25 8 25 10L24 17H6Z" fill="#0F172A"/><rect x="6" y="19" width="18" height="25" rx="3" fill="#F8FAFC"/><rect x="6" y="45" width="18" height="4" rx="1.5" fill="#1E293B"/><rect x="1" y="12" width="2" height="4" rx="1" fill="#64748B"/><rect x="27" y="12" width="2" height="4" rx="1" fill="#64748B"/></svg>';
+        return '<svg width="30" height="56" viewBox="0 0 30 56"><defs><linearGradient id="xl" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#CBD5E1"/><stop offset="50%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#CBD5E1"/></linearGradient></defs><rect x="3" y="2" width="24" height="52" rx="7" fill="url(#xl)" stroke="#64748B" stroke-width="0.9"/><path d="M5 11C5 8 25 8 25 11L23.5 18H6.5Z" fill="#0B0F17"/><rect x="6" y="20" width="18" height="25" rx="3" fill="#F8FAFC"/><rect x="6" y="46" width="18" height="4.5" rx="1.5" fill="#0B0F17"/><rect x="1" y="12" width="2" height="4" rx="1" fill="#475569"/><rect x="27" y="12" width="2" height="4" rx="1" fill="#475569"/></svg>';
       }
       const isPrem = t.includes('PREMIUM');
-      const body = isPrem ? '#0F172A' : '#F8FAFC';
-      const stroke = isPrem ? '#334155' : '#94A3B8';
-      const roof = isPrem ? '#1E293B' : '#FFFFFF';
-      return '<svg width="28" height="50" viewBox="0 0 28 50"><rect x="3" y="2" width="22" height="46" rx="8" fill="' + body + '" stroke="' + stroke + '" stroke-width="1.2"/><path d="M5 12C5 9 23 9 23 12L21 19H7Z" fill="#0F172A"/><rect x="6" y="20" width="16" height="14" rx="3" fill="' + roof + '"/><path d="M7 35H21L22 41C22 43 6 43 6 41Z" fill="#0F172A"/><rect x="1" y="13" width="2" height="4" rx="1" fill="' + stroke + '"/><rect x="25" y="13" width="2" height="4" rx="1" fill="' + stroke + '"/></svg>';
+      const g1 = isPrem ? '#090D16' : '#CBD5E1', g2 = isPrem ? '#1E293B' : '#FFFFFF', str = isPrem ? '#334155' : '#94A3B8', rf = isPrem ? '#0F172A' : '#F8FAFC';
+      return '<svg width="28" height="52" viewBox="0 0 28 52"><defs><linearGradient id="cr_' + (isPrem ? 'p' : 'g') + '" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="' + g1 + '"/><stop offset="50%" stop-color="' + g2 + '"/><stop offset="100%" stop-color="' + g1 + '"/></linearGradient></defs><rect x="3" y="2" width="22" height="48" rx="9" fill="url(#cr_' + (isPrem ? 'p' : 'g') + ')" stroke="' + str + '" stroke-width="0.9"/><path d="M7 5L8 12M21 5L20 12" stroke="' + str + '" stroke-width="0.7" opacity="0.55"/><path d="M5 13C5 9.5 23 9.5 23 13L21 20H7Z" fill="#0B0F17"/><path d="M8 13.5L13 13.5L10.5 19H7.5Z" fill="#64748B" opacity="0.35"/><rect x="6.5" y="21" width="15" height="14" rx="3" fill="' + rf + '"/><path d="M7 36H21L22 42.5C22 44.5 6 44.5 6 42.5Z" fill="#0B0F17"/><rect x="6" y="47" width="3.5" height="1.5" rx="0.5" fill="#EF4444"/><rect x="18.5" y="47" width="3.5" height="1.5" rx="0.5" fill="#EF4444"/><rect x="1" y="14" width="2.2" height="4.5" rx="1" fill="' + str + '"/><rect x="24.8" y="14" width="2.2" height="4.5" rx="1" fill="' + str + '"/></svg>';
     }
 
     function calcBearing(lat1, lon1, lat2, lon2) {
@@ -86,8 +88,10 @@ const MAP_HTML = `<!DOCTYPE html>
       return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
     }
     let map = null, pickupMarker = null, dropMarker = null, driverMarker = null;
-    let nearbyMarkers = [], prevDriverLoc = null, userTouched = false, pulseOffset = 0, wasConfirm = false;
+    let nearbyMarkers = [], prevDriverLoc = null, userTouched = false, wasConfirm = false;
+    let shimmerT = 0;
     window._confirmMode = false;
+    window._lineCoords = [];
 
     map = new maplibregl.Map({
       container: 'map',
@@ -114,32 +118,38 @@ const MAP_HTML = `<!DOCTYPE html>
       map.addLayer({
         id: 'walk-dots', type: 'line', source: 'walk-route',
         layout: { 'line-cap': 'round' },
-        paint: { 'line-color': '#0F172A', 'line-width': 4, 'line-dasharray': [0.5, 2.2] }
+        paint: { 'line-color': '#0B0F17', 'line-width': 3.5, 'line-dasharray': [0.5, 2.2] }
       });
 
       map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
       map.addLayer({
         id: 'route-base', type: 'line', source: 'route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#0F172A', 'line-width': 7.5, 'line-opacity': 0.96 }
+        paint: { 'line-color': '#0B0F17', 'line-width': 5.8, 'line-opacity': 0.96 }
       });
+
+      map.addSource('route-shimmer', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
       map.addLayer({
-        id: 'route-core', type: 'line', source: 'route',
+        id: 'route-shimmer-layer', type: 'line', source: 'route-shimmer',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#00D2B8', 'line-width': 4.5, 'line-opacity': 1.0 }
-      });
-      map.addLayer({
-        id: 'route-pulse', type: 'line', source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#FFFFFF', 'line-width': 2.6, 'line-opacity': 0.9, 'line-dasharray': [1, 3] }
+        paint: { 'line-color': '#00D2B8', 'line-width': 4.0, 'line-opacity': 0.72, 'line-blur': 1.2 }
       });
 
       setInterval(() => {
-        pulseOffset = (pulseOffset + 1) % 8;
-        if (map.getLayer('route-pulse')) {
-          map.setPaintProperty('route-pulse', 'line-dasharray', [pulseOffset * 0.4 + 0.2, 3, (8 - pulseOffset) * 0.4 + 0.2, 3]);
-        }
-      }, 60);
+        const pts = window._lineCoords;
+        if (!pts || pts.length < 2) return;
+        shimmerT = (shimmerT + 0.035) % 1.25;
+        const total = pts.length;
+        const startRatio = Math.max(0, shimmerT - 0.22);
+        const endRatio = Math.min(1, shimmerT);
+        const i0 = Math.floor(startRatio * (total - 1));
+        const i1 = Math.max(i0 + 1, Math.ceil(endRatio * (total - 1)));
+        const slice = shimmerT <= 1.05 ? pts.slice(i0, i1 + 1) : [];
+        map.getSource('route-shimmer')?.setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: slice.length >= 2 ? slice : [] }
+        });
+      }, 45);
 
       window.mapLoaded = true;
       if (window.pendingData) window.updateMapData(window.pendingData);
@@ -161,14 +171,16 @@ const MAP_HTML = `<!DOCTYPE html>
 
       if (data.pickup && Number(data.pickup.lat) && Number(data.pickup.lng) && !data.confirmMode) {
         if (!pickupMarker) {
-          const el = document.createElement('div'); el.className = 'pickup-dot';
+          const el = document.createElement('div'); el.className = 'pickup-ring';
+          el.innerHTML = '<div class="pickup-core"></div>';
           pickupMarker = new maplibregl.Marker({ element: el }).setLngLat([data.pickup.lng, data.pickup.lat]).addTo(map);
         } else { pickupMarker.setLngLat([data.pickup.lng, data.pickup.lat]); }
       } else if (pickupMarker) { pickupMarker.remove(); pickupMarker = null; }
 
       if (data.drop && Number(data.drop.lat) && Number(data.drop.lng)) {
         if (!dropMarker) {
-          const el = document.createElement('div'); el.className = 'drop-pin';
+          const el = document.createElement('div'); el.className = 'drop-sq';
+          el.innerHTML = '<div class="drop-sq-in"></div>';
           dropMarker = new maplibregl.Marker({ element: el }).setLngLat([data.drop.lng, data.drop.lat]).addTo(map);
         } else { dropMarker.setLngLat([data.drop.lng, data.drop.lat]); }
       } else if (dropMarker) { dropMarker.remove(); dropMarker = null; }
@@ -200,6 +212,7 @@ const MAP_HTML = `<!DOCTYPE html>
 
       if (data.routeCoords && data.routeCoords.length >= 2) {
         const lineCoords = data.routeCoords.map(c => [c[1], c[0]]);
+        window._lineCoords = lineCoords;
         map.getSource('route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: lineCoords } });
         if (data.pickup && Number(data.pickup.lat) && !data.confirmMode) {
           const pk = [data.pickup.lng, data.pickup.lat];
@@ -215,7 +228,9 @@ const MAP_HTML = `<!DOCTYPE html>
           map.fitBounds(bounds, { padding: 65, maxZoom: 16 });
         }
       } else {
+        window._lineCoords = [];
         map.getSource('route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
+        map.getSource('route-shimmer')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
         map.getSource('walk-route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
       }
 

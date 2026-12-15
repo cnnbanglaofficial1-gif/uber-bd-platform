@@ -669,6 +669,8 @@ app.get('/api/drivers/nearby', async (req, res) => {
     else if (vt === 'PREMIUM') types = ['PREMIUM'];
     else if (vt === 'CAR_IC') types = ['CAR', 'PREMIUM'];
     else if (vt === 'XL' || vt === 'XL_IC') types = ['XL'];
+    else if (vt === 'AMB_ALL') types = AMBULANCE_TYPES;
+    else if (vt === 'TRK_ALL') types = TRUCK_TYPES;
     else if (vt.startsWith('AMB_') || vt.startsWith('TRK_')) types = [vt.endsWith('_IC') ? vt.slice(0, -3) : vt];
     const all = [];
     for (const t of types) for (const item of await redis.georadius(`drivers:online:${t}`, Number(lng), Number(lat), radius, 'km', 'WITHCOORD')) all.push({ id: item[0], vehicle_type: t, lng: Number(item[1][0]), lat: Number(item[1][1]) });
@@ -943,7 +945,6 @@ app.post('/api/rides/:id/accept', auth(['DRIVER']), async (req, res) => {
 if (req.body?.lat && req.body?.lng && redis) { try { await redis.set(`driver:loc:${req.user.id}`, JSON.stringify({ lat: Number(req.body.lat), lng: Number(req.body.lng), ts: Date.now() }), 'EX', 120); } catch {} }
 if (fullRide && fullRide.driver_id && redis) { try { const dl = JSON.parse((await redis.get(`driver:loc:${fullRide.driver_id}`)) || 'null'); if (dl?.lat && dl?.lng) { fullRide.driver_lat = Number(dl.lat); fullRide.driver_lng = Number(dl.lng); } } catch {} }
 io.emit('ride_offer_cancelled', { id: fullRide.id }); io.to(`rider_${result.rows[0].rider_id}`).emit('ride_accepted', { ...fullRide, driver_finishing_prev: !!elig.isQueued });
-    res.json({ ride: fullRide, is_queued: !!elig.isQueued });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

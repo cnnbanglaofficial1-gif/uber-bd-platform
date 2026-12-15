@@ -59,7 +59,7 @@ try {
     if (bgBridge.appState !== 'active' && bgBridge.isOnline && bgBridge.token && (!bgBridge.activeRide || (bgBridge.activeRide.status === 'STARTED' && !bgBridge.queuedRide))) {
       try {
         const res = await axios.get(`${API}/api/rides/available?lat=${bgBridge.loc.lat}&lng=${bgBridge.loc.lng}`, { headers: { Authorization: `Bearer ${bgBridge.token}` }, timeout: 3000 });
-        if (res.data?.rides?.length) showOverlayOfferNow(res.data.rides[0]);
+        if (res.data?.rides?.length) { showOverlayOfferNow(res.data.rides[0]); Notifications.scheduleNotificationAsync({ content: { title: 'New Ride Request!', body: `${res.data.rides[0].pickup_address} -> ${res.data.rides[0].drop_address}`, sound: 'default' }, trigger: null }).catch(()=>{}); }
       } catch {}
     }
   });
@@ -319,6 +319,13 @@ function DriverMainApp() {
     };
     syncBgService(); if (!isOnline) FloatingBubble?.hideBubble?.();
   }, [isOnline]);
+  useEffect(() => {
+    if (!isOnline || !user?.id) return;
+    const hb = setInterval(() => {
+      axios.post(`${API}/api/driver/status`, { is_online: true, lat: driverLocRef.current.lat, lng: driverLocRef.current.lng }, { headers: { Authorization: `Bearer ${tokenRef.current}` } }).catch(() => {});
+    }, 45000);
+    return () => clearInterval(hb);
+  }, [isOnline, user?.id]);
 
   useEffect(() => {
     const syncTripAudio = async () => {
@@ -335,11 +342,14 @@ function DriverMainApp() {
   useEffect(() => {
     if (!currentOffer) { stopRingtone(); FloatingBubble?.hideRideOffer?.(); setOfferSec(10); return; }
     const dur = currentOffer.is_bidding ? 45 : 10;
-    setOfferSec(dur); setBidAmount(String(currentOffer.estimated_fare || '')); setBidNote(''); startRingtone();
-    if (appStateRef.current !== 'active') showOverlayOfferNow(currentOffer);
-    const iv = setInterval(() => {
-      setOfferSec((prev) => { if (prev <= 1) { clearInterval(iv); stopRingtone(); declineRide(currentOffer.id); return 0; } return prev - 1; });
-    }, 1000);
+      const expiresAt = Date.now() + dur * 1000;
+      setOfferSec(dur); setBidAmount(String(currentOffer.estimated_fare || '')); setBidNote(''); startRingtone();
+      if (appStateRef.current !== 'active') showOverlayOfferNow(currentOffer);
+      const iv = setInterval(() => {
+        const rem = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+        setOfferSec(rem);
+        if (rem <= 0) { clearInterval(iv); stopRingtone(); declineRide(currentOffer.id); }
+      }, 400);
     return () => { clearInterval(iv); stopRingtone(); FloatingBubble?.hideRideOffer?.(); };
   }, [currentOffer?.id]);
 
