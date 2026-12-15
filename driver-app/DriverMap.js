@@ -54,10 +54,26 @@ export default function DriverMap({
             map.addSource('surge-outer', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
             map.addLayer({ id: 'surge-outer-fill', type: 'fill', source: 'surge-outer', paint: { 'fill-color': '#00D2B8', 'fill-opacity': 0.16 } });
           }
-          if (!map.getSource('surge-inner')) {
-            map.addSource('surge-inner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-            map.addLayer({ id: 'surge-inner-fill', type: 'fill', source: 'surge-inner', paint: { 'fill-color': '#f97316', 'fill-opacity': 0.24 } });
-          }
+          if (!map.getSource('route')) {
+        map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+        map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0B0F17', 'line-width': 6 } });
+      }
+      if (!map.getSource('route-shimmer')) {
+        map.addSource('route-shimmer', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+        map.addLayer({ id: 'route-shimmer-layer', type: 'line', source: 'route-shimmer', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#00D2B8', 'line-width': 4, 'line-opacity': 0.78, 'line-blur': 1.2 } });
+      }
+      if (!window._drvShim) {
+        window._drvShimT = 0;
+        window._drvShim = setInterval(() => {
+          const pts = window._drvLineCoords;
+          if (!pts || pts.length < 2) return;
+          window._drvShimT = (window._drvShimT + 0.035) % 1.25;
+          const t = window._drvShimT, tot = pts.length;
+          const i0 = Math.floor(Math.max(0, t - 0.22) * (tot - 1)), i1 = Math.max(i0 + 1, Math.ceil(Math.min(1, t) * (tot - 1)));
+          const sl = t <= 1.05 ? pts.slice(i0, i1 + 1) : [];
+          map.getSource('route-shimmer')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: sl.length >= 2 ? sl : [] } });
+        }, 45);
+      }
           if (!map.getSource('route')) {
             map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
             map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0F172A', 'line-width': 5 } });
@@ -120,7 +136,9 @@ export default function DriverMap({
           const src = map.getSource('route');
           if (src) {
             const coords = (data.routeCoords && data.routeCoords.length > 1) ? data.routeCoords.map(c => [c[1], c[0]]) : [];
-            src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
+      window._drvLineCoords = coords;
+      src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
+      if (!coords.length) map.getSource('route-shimmer')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
             const rKey = data.routeFitKey || (coords.length > 1 ? (coords[coords.length - 1][0].toFixed(4) + '_' + coords[coords.length - 1][1].toFixed(4)) : '');
             if (coords.length > 1 && rKey && rKey !== lastRouteKey) {
               lastRouteKey = rKey;
