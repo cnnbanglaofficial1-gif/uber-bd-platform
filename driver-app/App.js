@@ -147,7 +147,6 @@ function OnlineScanner({ title, sub }) {
 function SlideToComplete({ label, onComplete }) {
   const panX = useRef(new Animated.Value(0)).current;
   const maxSlideRef = useRef(220);
-  const [sliding, setSliding] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   busyRef.current = busy;
@@ -156,66 +155,64 @@ function SlideToComplete({ label, onComplete }) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => !busyRef.current,
       onMoveShouldSetPanResponder: (_, g) => !busyRef.current && Math.abs(g.dx) > 6,
-      onPanResponderGrant: () => setSliding(true),
       onPanResponderMove: (_, g) => {
         if (busyRef.current) return;
         panX.setValue(Math.max(0, Math.min(maxSlideRef.current, g.dx)));
       },
       onPanResponderRelease: (_, g) => {
-        setSliding(false);
         if (busyRef.current) return;
         if (g.dx >= maxSlideRef.current * 0.70) {
           setBusy(true);
-          Animated.timing(panX, { toValue: maxSlideRef.current, duration: 120, useNativeDriver: true }).start(async () => {
-            try {
-              if (onComplete) await onComplete();
-            } finally {
-              Animated.spring(panX, { toValue: 0, useNativeDriver: true }).start(() => setBusy(false));
-            }
+          Animated.timing(panX, { toValue: maxSlideRef.current, duration: 120, useNativeDriver: false }).start(async () => {
+            try { if (onComplete) await onComplete(); }
+            finally { Animated.spring(panX, { toValue: 0, useNativeDriver: false }).start(() => setBusy(false)); }
           });
-          // Safety fallback: if anything hangs, force reset after 6s
-          setTimeout(() => {
-            Animated.spring(panX, { toValue: 0, useNativeDriver: true }).start(() => setBusy(false));
-          }, 6000);
+          setTimeout(() => { Animated.spring(panX, { toValue: 0, useNativeDriver: false }).start(() => setBusy(false)); }, 6000);
         } else {
-          Animated.spring(panX, { toValue: 0, friction: 6, useNativeDriver: true }).start();
+          Animated.spring(panX, { toValue: 0, friction: 6, useNativeDriver: false }).start();
         }
       },
-      onPanResponderTerminate: () => {
-        setSliding(false);
-        Animated.spring(panX, { toValue: 0, useNativeDriver: true }).start();
-      }
+      onPanResponderTerminate: () => { Animated.spring(panX, { toValue: 0, useNativeDriver: false }).start(); }
     })
   ).current;
+
+  const fillWidth = panX.interpolate({
+    inputRange: [0, 220],
+    outputRange: [54, 274],
+    extrapolate: 'clamp'
+  });
 
   return (
     <View
       style={{
         height: 56, borderRadius: 28, backgroundColor: '#0B0F17',
-        borderWidth: 1.5, borderColor: sliding ? '#10B981' : '#1E293B',
-        justifyContent: 'center', paddingHorizontal: 4, position: 'relative', overflow: 'hidden'
+        borderWidth: 1.5, borderColor: '#1E293B',
+        justifyContent: 'center', paddingHorizontal: 3, position: 'relative', overflow: 'hidden'
       }}
       onLayout={(e) => { maxSlideRef.current = Math.max(120, e.nativeEvent.layout.width - 56); }}
     >
+      {/* Dynamic Animated Green Fill Behind Thumb */}
+      <Animated.View
+        style={{
+          position: 'absolute', left: 0, top: 0, bottom: 0,
+          width: fillWidth, backgroundColor: '#10B981', borderRadius: 28, opacity: 0.88
+        }}
+      />
       <View style={{ position: 'absolute', left: 0, right: 0, alignItems: 'center' }}>
-        <Text style={{ color: busy ? '#10B981' : '#E2E8F0', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 }}>
+        <Text style={{ color: busy ? '#FFFFFF' : '#E2E8F0', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 }}>
           {busy ? 'Completing Trip...' : label}
         </Text>
       </View>
       <Animated.View
         {...panResponder.panHandlers}
         style={{
-          width: 48, height: 48, borderRadius: 24, backgroundColor: busy ? '#10B981' : '#E11D48',
+          width: 50, height: 50, borderRadius: 25, backgroundColor: busy ? '#059669' : '#E11D48',
           alignItems: 'center', justifyContent: 'center', elevation: 6,
-          shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 6,
+          shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 6,
           transform: [{ translateX: panX }]
         }}
       >
-        {busy ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <Ionicons name="chevron-forward" size={24} color="#FFFFFF" />
-        )}
+        {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="chevron-forward" size={26} color="#FFFFFF" />}
       </Animated.View>
     </View>
   );
@@ -935,8 +932,35 @@ function DriverMainApp() {
                         </View>
                         <View style={{ gap: 6, marginLeft: 8 }}><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}><Ionicons name="call" size={18} color="#0F172A" /></TouchableOpacity><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={openGoogleMapsNav}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity></View>
                       </View>
-                      {activeRide.status === 'ACCEPTED' && (<View style={{flexDirection: 'row', gap: 8}}><TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A' }]} onPress={markArrived} activeOpacity={0.8}><Ionicons name="location" size={18} color="#A3E635" /><Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text></TouchableOpacity><TouchableOpacity style={[styles.tealGoBtn, { flex: 1 }]} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={18} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></View>)}
-            {activeRide.status === 'ARRIVED' && (<><TouchableOpacity style={styles.tealGoBtn} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
+                      {activeRide.status === 'ACCEPTED' && (
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, backgroundColor: '#0F172A', height: 48, borderRadius: 14 }]} onPress={markArrived} activeOpacity={0.8}>
+                    <Ionicons name="location" size={18} color="#A3E635" />
+                    <Text style={{ color: '#A3E635', fontWeight: '900', fontSize: 14 }}>{bn ? 'আমি পৌঁছেছি' : "I've Arrived"}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.tealGoBtn, { flex: 1, height: 48, borderRadius: 14 }]} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}>
+                    <Ionicons name="key" size={18} color="#0F172A" />
+                    <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 14 }}>{t.startTrip} (PIN)</Text>
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity style={[styles.cancelRedBtn, { width: '100%', height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }]} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}>
+                  <Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {activeRide.status === 'ARRIVED' && (
+              <View style={{ gap: 8 }}>
+                <TouchableOpacity style={[styles.tealGoBtn, { width: '100%', height: 48, borderRadius: 14 }]} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}>
+                  <Ionicons name="key" size={20} color="#0F172A" />
+                  <Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.cancelRedBtn, { width: '100%', height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }]} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}>
+                  <Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+                      {activeRide.status === 'ARRIVED' && (<><TouchableOpacity style={styles.tealGoBtn} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
                       {activeRide.status === 'STARTED' && <SlideToComplete label={bn ? 'স্লাইড করে ট্রিপ শেষ করুন >>' : 'Slide to Complete Trip >>'} onComplete={completeRide} />}
                       {queuedRide && (
               <View style={styles.queuedCard}>
@@ -951,9 +975,9 @@ function DriverMainApp() {
                         <Ionicons name="call" size={18} color="#0F172A" />
                       </TouchableOpacity>
                     )}
-                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => openGoogleMapsNav(queuedRide.pickup_lat, queuedRide.pickup_lng)}>
-                      <Ionicons name="navigate" size={18} color="#00D2B8" />
-                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#00D2B8', borderWidth: 1.5, borderColor: '#FFFFFF' }]} onPress={() => openGoogleMapsNav(queuedRide.pickup_lat, queuedRide.pickup_lng)}>
+  <Ionicons name="navigate" size={18} color="#0F172A" />
+</TouchableOpacity>
                   </View>
                 </View>
                 <TouchableOpacity style={[styles.cancelRedBtn, { marginTop: 10 }]} onPress={() => driverCancelTrip('Driver cancelled queued trip', queuedRide.id)}>
