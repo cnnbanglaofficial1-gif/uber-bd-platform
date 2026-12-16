@@ -11,11 +11,11 @@
     },
     "android": {
       "package": "com.zoddir.driver",
-      "versionCode": 4,
+      "versionCode": 5,
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
-        "backgroundColor": "#0F172A",
-        "foregroundImage": "./assets/icon.png"
+        "backgroundColor": "#0C1829",
+        "foregroundImage": "./assets/adaptive-icon.png"
       },
       "permissions": [
         "ACCESS_FINE_LOCATION",
