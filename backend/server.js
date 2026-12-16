@@ -219,8 +219,15 @@ async function getSettingsMap() {
   return map;
 }
 function getQueueKmForTrip(cfg, rideScope, vehicleType) {
-  if (rideScope === 'INTERCITY' || String(vehicleType).endsWith('_IC')) return Number(cfg.queue_km_INTERCITY || 5);
-  return Number(cfg[`queue_km_${String(vehicleType || 'CAR').replace('_IC', '')}`] || 2);
+  const vt = String(vehicleType || 'CAR').toUpperCase();
+  if (rideScope === 'INTERCITY' || vt.endsWith('_IC')) return Number(cfg.queue_km_INTERCITY || 5);
+  if (vt.startsWith('AMB_') || vt.includes('AMBULANCE')) {
+    return Number(cfg.queue_km_AMBULANCE || cfg[`queue_km_${vt.replace('_IC', '')}`] || 5);
+  }
+  if (vt.startsWith('TRK_') || vt.includes('TRUCK')) {
+    return Number(cfg.queue_km_TRUCK || cfg[`queue_km_${vt.replace('_IC', '')}`] || 5);
+  }
+  return Number(cfg[`queue_km_${vt.replace('_IC', '')}`] || 2);
 }
 
 async function syncDriverDestQuota(driverId, dpRow) {
