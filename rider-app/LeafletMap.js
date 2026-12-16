@@ -161,6 +161,7 @@ const MAP_HTML = `<!DOCTYPE html>
 
       window._confirmMode = Boolean(data.confirmMode);
       document.getElementById('centerPinWrap').style.display = data.confirmMode ? 'flex' : 'none';
+      if (data.pinLabel) document.querySelector('.uber-pin-pill').textContent = data.pinLabel;
 
       if (data.confirmMode && !wasConfirm && data.pickup && Number(data.pickup.lat) && Number(data.pickup.lng)) {
         const rect = document.getElementById('map').getBoundingClientRect();
@@ -251,24 +252,27 @@ const MAP_HTML = `<!DOCTYPE html>
 
 export default function LeafletMap({
   pickup, drop, stops = [], driverLoc, nearbyDrivers = [], routeCoords = [],
-  routeFitKey, recenterCount = 0, confirmMode = false, vehicle_type = 'CAR', onCenterChange
+  routeFitKey, recenterCount = 0, confirmMode = false, pinLabel = 'PICKUP SPOT', vehicle_type = 'CAR', onCenterChange
 }) {
   const webRef = useRef(null);
   const lastFitKeyRef = useRef('');
+  const lastRecenterRef = useRef(0);
 
   useEffect(() => {
     if (!webRef.current) return;
     const shouldFit = Boolean(routeFitKey && routeFitKey !== lastFitKeyRef.current);
     if (shouldFit) lastFitKeyRef.current = routeFitKey;
+    const didRecenter = recenterCount !== lastRecenterRef.current;
+    if (didRecenter) lastRecenterRef.current = recenterCount;
     const payload = JSON.stringify({
       pickup, drop, stops, driverLoc, nearbyDrivers, routeCoords,
-      fitRoute: shouldFit, confirmMode, vehicle_type, recenter: recenterCount > 0
+      fitRoute: shouldFit, confirmMode, pinLabel, vehicle_type, recenter: didRecenter
     });
     webRef.current.injectJavaScript(`window.updateMapData && window.updateMapData(${payload}); true;`);
   }, [
     pickup?.lat, pickup?.lng, drop?.lat, drop?.lng, stops?.length,
     driverLoc?.lat, driverLoc?.lng, nearbyDrivers?.length, routeCoords?.length,
-    routeFitKey, recenterCount, confirmMode, vehicle_type
+    routeFitKey, recenterCount, confirmMode, pinLabel, vehicle_type
   ]);
 
   const handleMessage = (e) => {

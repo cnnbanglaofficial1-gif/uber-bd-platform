@@ -59,7 +59,18 @@ try {
     if (bgBridge.appState !== 'active' && bgBridge.isOnline && bgBridge.token && (!bgBridge.activeRide || (bgBridge.activeRide.status === 'STARTED' && !bgBridge.queuedRide))) {
       try {
         const res = await axios.get(`${API}/api/rides/available?lat=${bgBridge.loc.lat}&lng=${bgBridge.loc.lng}`, { headers: { Authorization: `Bearer ${bgBridge.token}` }, timeout: 3000 });
-        if (res.data?.rides?.length) { showOverlayOfferNow(res.data.rides[0]); Notifications.scheduleNotificationAsync({ content: { title: 'New Ride Request!', body: `${res.data.rides[0].pickup_address} -> ${res.data.rides[0].drop_address}`, sound: 'default' }, trigger: null }).catch(()=>{}); }
+        if (res.data?.rides?.length) {
+            const r0 = res.data.rides[0];
+            if (bgBridge.lastBgOfferId !== r0.id) {
+              bgBridge.lastBgOfferId = r0.id;
+              if (bgBridge.triggerBgAlert) bgBridge.triggerBgAlert(r0);
+              else {
+                showOverlayOfferNow(r0);
+                try { Vibration.vibrate([0, 600, 350, 600]); } catch {}
+                Notifications.scheduleNotificationAsync({ content: { title: 'New Ride Request!', body: `${r0.pickup_address} -> ${r0.drop_address}`, sound: 'default' }, trigger: null }).catch(()=>{});
+              }
+            }
+          }
       } catch {}
     }
   });
@@ -392,6 +403,15 @@ function DriverMainApp() {
     };
     syncTripAudio();
   }, [activeRide?.status, recordOnTrip]);
+  useEffect(() => {
+    bgBridge.triggerBgAlert = (r) => {
+      setAvailableRides((prev) => [r, ...prev.filter((x) => x.id !== r.id)]);
+      triggerRidePopup(r);
+      startRingtone();
+      showOverlayOfferNow(r);
+    };
+    return () => { bgBridge.triggerBgAlert = null; };
+  }, []);
 
   useEffect(() => {
     if (!currentOffer) { stopRingtone(); FloatingBubble?.hideRideOffer?.(); setOfferSec(10); return; }
@@ -552,8 +572,10 @@ function DriverMainApp() {
       if (!idToken) {
         gs.configure({ webClientId: webId }); await gs.hasPlayServices({ showPlayServicesUpdateDialog: true });
         try { await gs.signOut(); } catch {}
-        const resp = await gs.signIn(); idToken = resp?.data?.idToken || resp?.idToken;
-        if (!idToken) throw new Error('Could not get Google ID Token'); setGIdToken(idToken);
+        const resp = await gs.signIn(), idToken = resp?.data?.idToken || resp?.idToken;
+          if (resp?.type === 'cancelled') { setLoading(false); return; }
+          if (!idToken) { setLoading(false); return Alert.alert('Google Sign-In', bn ? 'কোনো Gmail অ্যাকাউন্ট নির্বাচন করা হয়নি। এগিয়ে যেতে একটি Google অ্যাকাউন্ট বেছে নিন।' : 'No Gmail account selected. Please choose a Google account to continue.'); }
+          setGIdToken(idToken);
       }
       const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'DRIVER', vehicle_type: chosenVehicle || undefined, mode: (isRegMode || (!chosenVehicle && isRegister)) ? 'REGISTER' : 'LOGIN' });
       if (res.data.choose_vehicle) { setGMultiVehicles(res.data.vehicles); setLoading(false); return; }

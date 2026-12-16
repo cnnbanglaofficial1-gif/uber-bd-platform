@@ -315,7 +315,7 @@ useEffect(() => {
     }
     lastLiveRouteRef.current = { key: routeKey, lat: origLat, lng: origLng, time: now };
     const waypoints = ['ACCEPTED', 'ARRIVED'].includes(activeRide.status) ? [[origLng, origLat], [activeRide.pickup_lng, activeRide.pickup_lat]] : [[origLng, origLat], ...stList.map((s) => [s.lng, s.lat]), [activeRide.drop_lng, activeRide.drop_lat]];
-    axios.get(`${API}/api/route/shortest?waypoints=${encodeURIComponent(waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';'))}`, { timeout: 3500 })
+    axios.get(`${API}/api/route/shortest?waypoints=${encodeURIComponent(waypoints.map(([lng, lat]) => `${lng},${lat}`).join(';'))}`, { timeout: 12000 })
       .then((r) => { if (r.data.route_coords?.length) { setRouteCoords([[origLat, origLng], ...r.data.route_coords]); setTripMeta((old) => ({ ...(old || {}), km: r.data.distance_km, min: r.data.duration_min })); } })
       .catch(() => { if (!curCoords.length) setRouteCoords(waypoints.map(([lng, lat]) => [lat, lng])); });
   }, [stage, activeRide?.id, activeRide?.status, activeRide?.drop_lat, activeRide?.drop_lng, activeRide?.meta_json, driverLoc?.lat, driverLoc?.lng]);
@@ -424,7 +424,8 @@ useEffect(() => {
       await gs.hasPlayServices({ showPlayServicesUpdateDialog: true });
       try { await gs.signOut(); } catch {}
       const resp = await gs.signIn(), idToken = resp?.data?.idToken || resp?.idToken;
-      if (!idToken) throw new Error('Could not get Google ID Token');
+      if (resp?.type === 'cancelled') { setLoading(false); return; }
+      if (!idToken) { setLoading(false); return Alert.alert('Google Sign-In', bn ? 'কোনো Gmail অ্যাকাউন্ট নির্বাচন করা হয়নি। এগিয়ে যেতে একটি Google অ্যাকাউন্ট বেছে নিন।' : 'No Gmail account selected. Please choose a Google account to continue.'); }
       const res = await axios.post(`${API}/api/auth/google`, { id_token: idToken, role: 'RIDER', mode: isRegMode ? 'REGISTER' : 'LOGIN' });
       if (res.data.needs_completion) {
         setGIdToken(idToken); setGName(res.data.google_profile?.name || ''); setGEmail(res.data.google_profile?.email || ''); setGPhone(''); setGFinishModal(true);
@@ -613,7 +614,7 @@ useEffect(() => {
           <View style={styles.planRow}><View style={styles.sqNavy} /><TextInput style={styles.planInput} value={dropQuery} onFocus={() => setActiveField('DROP')} onChangeText={(tx) => searchPlace(tx, 'DROP')} placeholder={t.whereTo} autoFocus />{!!dropQuery && <TouchableOpacity onPress={() => { setDropQuery(''); setDrop(null); setDropAddress(''); setActiveField('DROP'); setSearchResults([]); }}><Ionicons name="close-circle" size={18} color="#94a3b8" /></TouchableOpacity>}</View>
         </View>
         <ScrollView style={{ flex: 1, paddingHorizontal: 18, marginTop: 8 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none">
-          <TouchableOpacity style={styles.setMapRow} onPress={() => { setCenterTemp(pickup); setMapPinLabel(pickupAddress); setStage('PICK_ON_MAP'); }}>
+          <TouchableOpacity style={styles.setMapRow} onPress={() => { const b = activeField === 'PICKUP' ? pickup : (drop || pickup); const l = activeField === 'PICKUP' ? pickupAddress : (dropAddress || pickupAddress); setCenterTemp(b); setMapPinLabel(l); setStage('PICK_ON_MAP'); }}>
             <View style={[styles.placeIcon, { backgroundColor: '#0F172A' }]}><Ionicons name="pin" size={18} color="#00D2B8" /></View>
             <Text style={{ fontWeight: '800', fontSize: 15, color: '#0F172A', flex: 1 }}>{bn ? 'ম্যাপে লোকেশন সেট করুন' : 'Set location on map'}</Text>
             <Ionicons name="chevron-forward" size={18} color="#64748b" />
@@ -635,7 +636,7 @@ useEffect(() => {
     return (
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
-        <LeafletMap pickup={centerTemp || pickup} confirmMode={true} recenterCount={recenterCount} onCenterChange={(c) => { setCenterTemp(c); reverseGeo(c.lat, c.lng, setMapPinLabel); }} />
+        <LeafletMap pickup={activeField === 'PICKUP' ? pickup : (drop || pickup)} confirmMode={true} pinLabel={activeField === 'PICKUP' ? 'PICKUP SPOT' : activeField.startsWith('STOP') ? 'STOP POINT' : 'DROP SPOT'} recenterCount={recenterCount} onCenterChange={(c) => { setCenterTemp(c); reverseGeo(c.lat, c.lng, setMapPinLabel); }} />
         <View style={[styles.mapTopBar, { top: TOP_PAD }]}><TouchableOpacity style={styles.roundBtn} onPress={() => setStage('PLAN')}><Ionicons name="arrow-back" size={22} color="#0F172A" /></TouchableOpacity><TouchableOpacity style={styles.roundBtn} onPress={() => { fetchGPS(); setRecenterCount((c) => c + 1); }}><Ionicons name="locate" size={22} color="#0F172A" /></TouchableOpacity></View>
         <View style={[styles.zoddirSheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
           <View style={styles.sheetHandle} /><Text style={styles.sheetTitle}>{activeField === 'PICKUP' ? 'Set your pickup' : 'Set your destination'}</Text>

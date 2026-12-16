@@ -680,7 +680,13 @@ app.get('/api/drivers/nearby', async (req, res) => {
     else if (vt === 'TRK_ALL') types = TRUCK_TYPES;
     else if (vt.startsWith('AMB_') || vt.startsWith('TRK_')) types = [vt.endsWith('_IC') ? vt.slice(0, -3) : vt];
     const all = [];
-    for (const t of types) for (const item of await redis.georadius(`drivers:online:${t}`, Number(lng), Number(lat), radius, 'km', 'WITHCOORD')) all.push({ id: item[0], vehicle_type: t, lng: Number(item[1][0]), lat: Number(item[1][1]) });
+    for (const t of types) {
+        for (const item of await redis.georadius(`drivers:online:${t}`, Number(lng), Number(lat), radius, 'km', 'WITHCOORD')) {
+          const alive = await redis.get(`driver:loc:${item[0]}`);
+          if (alive) all.push({ id: item[0], vehicle_type: t, lng: Number(item[1][0]), lat: Number(item[1][1]) });
+          else await redis.zrem(`drivers:online:${t}`, item[0]);
+        }
+      }
     res.json({ drivers: all, radius_km: radius });
   } catch { res.json({ drivers: [] }); }
 });
@@ -859,7 +865,7 @@ app.put('/api/rides/:id/edit-route', auth(['RIDER']), async (req, res) => {
 
 app.post('/api/rides/:id/expire-search', auth(['RIDER']), async (req, res) => { const r = (await pool.query("UPDATE rides SET status = 'EXPIRED' WHERE id = $1 AND rider_id = $2 AND status = 'SEARCHING' RETURNING *", [req.params.id, req.user.id])).rows[0]; if (r) io.emit('ride_offer_cancelled', { id: r.id }); res.json({ expired: !!r, ride: r || null }); });
 app.post('/api/rides/:id/retry', auth(['RIDER']), async (req, res) => { await redis.del(`ride:declined:${req.params.id}`); const rRes = await pool.query("UPDATE rides SET status = 'SEARCHING', created_at = NOW() WHERE id = $1 AND rider_id = $2 AND status IN ('SEARCHING','EXPIRED') RETURNING *", [req.params.id, req.user.id]); if (!rRes.rows.length) return res.status(404).json({ error: 'Not found' }); res.json({ ride: rRes.rows[0], notified_drivers: await broadcastRideToNextDrivers(rRes.rows[0]) }); });
-app.post('/api/rides/:id/decline', auth(['DRIVER']), async (req, res) => { await redis.sadd(`ride:declined:${req.params.id}`, req.user.id.toString()); await redis.expire(`ride:declined:${req.params.id}`, 3600); const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '28 seconds')", [req.params.id]); if (rRes.rows.length) await broadcastRideToNextDrivers(rRes.rows[0]); res.json({ declined: true }); });
+app.post('/api/rides/:id/decline', auth(['DRIVER']), async (req, res) => { await redis.sadd(`ride:declined:${req.params.id}`, req.user.id.toString()); await redis.expire(`ride:declined:${req.params.id}`, 3600); const rRes = await pool.query("SELECT * FROM rides WHERE id = $1 AND status = 'SEARCHING' AND ((is_bidding = TRUE AND created_at >= NOW() - INTERVAL '5 minutes') OR created_at >= NOW() - INTERVAL '35 seconds')", [req.params.id]); if (rRes.rows.length) await broadcastRideToNextDrivers(rRes.rows[0]); res.json({ declined: true }); });
 
 app.get('/api/rides/available', auth(['DRIVER']), async (req, res) => {
   try {
