@@ -88,6 +88,31 @@ export default function DriverMenus({
 
   const [pName, setPName] = useState(user?.name || '');
   const [pPhone, setPPhone] = useState(user?.phone || '');
+  const [pEditOpen, setPEditOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState('');
+  const [pOtp, setPOtp] = useState('');
+  const [pOtpSent, setPOtpSent] = useState(false);
+
+  const sendDriverPhoneOtp = async () => {
+    if (!newPhone.trim()) return Alert.alert('Required', bn ? 'নতুন মোবাইল নম্বর দিন' : 'Enter new mobile number');
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/profile/phone-otp/send`, { new_phone: newPhone.trim(), dial_code: '+880' }, { headers: { Authorization: `Bearer ${token}` } });
+      setPOtpSent(true); Alert.alert('OTP Sent', bn ? 'নতুন নম্বরের WhatsApp-এ ৬ ডিজিটের কোড পাঠানো হয়েছে!' : '6-digit code sent to your new WhatsApp!');
+    } catch (e) { Alert.alert('Error', e.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+  const verifyDriverPhoneOtp = async () => {
+    if (!pOtp.trim()) return Alert.alert('Required', bn ? '৬ ডিজিটের কোড দিন' : 'Enter 6-digit code');
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API}/api/profile/phone-otp/verify`, { new_phone: newPhone.trim(), dial_code: '+880', code: pOtp.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+      setPPhone(res.data.user.phone); if (onRefreshUser) onRefreshUser();
+      setPEditOpen(false); setPOtpSent(false); setNewPhone(''); setPOtp('');
+      Alert.alert('Success', bn ? 'মোবাইল নম্বর সফলভাবে পরিবর্তন হয়েছে!' : 'Phone number updated!');
+    } catch (e) { Alert.alert('Error', e.response?.data?.error || 'Invalid code'); }
+    setLoading(false);
+  };
   const [pEmail, setPEmail] = useState(user?.email || '');
   const [pBkash, setPBkash] = useState(user?.bkash_number || '');
   const [pNagad, setPNagad] = useState(user?.nagad_number || '');
@@ -135,7 +160,7 @@ export default function DriverMenus({
     setLoading(true);
     try {
       await axios.put(`${API}/api/driver/profile`, {
-        name: pName.trim(), phone: pPhone.trim(), email: pEmail.trim().toLowerCase(),
+        name: pName.trim(), phone: user?.phone || pPhone.trim(), email: pEmail.trim().toLowerCase(),
         avatar_url: extra.avatar_url !== undefined ? extra.avatar_url : pAvatar,
         bkash_number: pBkash.trim(), nagad_number: pNagad.trim(),
         vehicle_type: vType, vehicle_model: extra.vehicle_model || vModel, plate_number: vPlate, license_number: vLicense,
@@ -333,7 +358,26 @@ export default function DriverMenus({
             <View style={styles.pubBanner}><TouchableOpacity onPress={() => { setDocTarget('AVATAR'); setScreen('DOC_CAPTURE'); }} style={{ alignItems: 'center' }}>{pAvatar ? <Image source={{ uri: pAvatar }} style={{ width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: '#00D2B8' }} /> : <View style={styles.bigAvatar}><Ionicons name="person" size={40} color="#00D2B8" /></View>}</TouchableOpacity><Text style={{ color: '#fff', fontSize: 22, fontWeight: '800', marginTop: 6 }}>{user?.name}</Text></View>
             <View style={{ padding: 20 }}>
               <Text style={[styles.lbl, { color: subTxt }]}>Full Name</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} value={pName} onChangeText={setPName} />
-              <Text style={[styles.lbl, { color: subTxt }]}>Mobile Number</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="phone-pad" value={pPhone} onChangeText={setPPhone} />
+              <Text style={[styles.lbl, { color: subTxt }]}>Mobile Number</Text>
+<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+  <TextInput style={[styles.input, { flex: 1, marginBottom: 0, backgroundColor: inpBg, color: subTxt }]} value={pPhone} editable={false} />
+  <TouchableOpacity onPress={() => { setPEditOpen(!pEditOpen); setPOtpSent(false); }} style={{ backgroundColor: '#059669', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12 }}>
+    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 11 }}>{pEditOpen ? 'Close' : 'WhatsApp Change'}</Text>
+  </TouchableOpacity>
+</View>
+{pEditOpen && (
+  <View style={{ backgroundColor: '#05966918', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#10B981', marginBottom: 14 }}>
+    <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholder={bn ? 'নতুন নম্বর (017XXXXXXXX)' : 'New Number (017XXXXXXXX)'} keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
+    {!pOtpSent ? (
+      <TouchableOpacity onPress={sendDriverPhoneOtp} style={[styles.navyBtn, { backgroundColor: '#059669' }]} disabled={loading}><Text style={styles.navyBtnTxt}>{bn ? 'WhatsApp-এ কোড পাঠান' : 'Send WhatsApp OTP'}</Text></TouchableOpacity>
+    ) : (
+      <>
+        <TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} placeholder={bn ? '৬ ডিজিটের WhatsApp কোড' : '6-Digit WhatsApp Code'} keyboardType="number-pad" value={pOtp} onChangeText={setPOtp} />
+        <TouchableOpacity onPress={verifyDriverPhoneOtp} style={styles.navyBtn} disabled={loading}><Text style={styles.navyBtnTxt}>{bn ? 'যাচাই ও নম্বর পরিবর্তন' : 'Verify & Change Number'}</Text></TouchableOpacity>
+      </>
+    )}
+  </View>
+)}
               <Text style={[styles.lbl, { color: subTxt }]}>Email Address</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="email-address" autoCapitalize="none" value={pEmail} onChangeText={setPEmail} />
               <TouchableOpacity style={[styles.grayBtn, { backgroundColor: cardBg, borderWidth: 1, borderColor: '#00D2B8', marginTop: 0, marginBottom: 12 }]} onPress={relinkGoogle} disabled={loading}><Text style={{ fontWeight: '900', color: '#00D2B8' }}>🔗 {bn ? 'Google অ্যাকাউন্ট লিংক / পরিবর্তন করুন' : 'Link / Switch Google Account'}</Text></TouchableOpacity>
               <Text style={[styles.lbl, { color: subTxt }]}>Personal bKash</Text><TextInput style={[styles.input, { backgroundColor: inpBg, color: txt }]} keyboardType="phone-pad" value={pBkash} onChangeText={setPBkash} />

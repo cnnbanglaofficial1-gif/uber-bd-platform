@@ -141,7 +141,7 @@ function RiderMainApp() {
   const [toast, setToast] = useState(null);
   const showToast = (title, msg, iconName = 'checkmark-circle', iconColor = '#00D2B8') => { setToast({ title, msg, iconName, iconColor }); setTimeout(() => setToast(null), 4000); };
 
-  const [forgotOpen, setForgotOpen] = useState(false); const [fEmail, setFEmail] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false); const [fEmail, setFEmail] = useState('');const [fMode, setFMode] = useState('WA'); const [fPhone, setFPhone] = useState('');
   const [fCode, setFCode] = useState(''); const [fNewPass, setFNewPass] = useState(''); const [fSent, setFSent] = useState(false);
   const [mainTab, setMainTab] = useState('HOME'); const [stage, setStage] = useState('MAIN');
 
@@ -444,9 +444,30 @@ useEffect(() => {
     } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Could not complete registration'); }
     setLoading(false);
   };
-  const sendForgotCode = async () => { if (!fEmail) return Alert.alert('Required', 'Enter email'); setLoading(true); try { const res = await axios.post(`${API}/api/auth/forgot-password`, { email: fEmail, role: 'RIDER' }); setFSent(true); Alert.alert('Sent', res.data.message); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
-  const submitResetPassword = async () => { if (!fCode || !fNewPass) return Alert.alert('Required', 'Enter code & new password'); setLoading(true); try { await axios.post(`${API}/api/auth/reset-password`, { email: fEmail, role: 'RIDER', code: fCode, new_password: fNewPass }); Alert.alert('Success', 'Password changed!'); setForgotOpen(false); setFSent(false); setFCode(''); setFNewPass(''); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Invalid code'); } setLoading(false); };
-
+  const sendForgotCode = async () => {
+    if (fMode === 'WA' && !fPhone.trim()) return Alert.alert('Required', bn ? 'আপনার মোবাইল নম্বর দিন' : 'Enter your mobile number');
+    if (fMode === 'EMAIL' && !fEmail.trim()) return Alert.alert('Required', 'Enter email');
+    setLoading(true);
+    try {
+      const res = fMode === 'WA'
+        ? await axios.post(`${API}/api/auth/forgot-whatsapp`, { phone: fPhone.trim(), dial_code: country.code, role: 'RIDER' })
+        : await axios.post(`${API}/api/auth/forgot-password`, { email: fEmail, role: 'RIDER' });
+      setFSent(true); Alert.alert('Sent', res.data.message || 'OTP sent!');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+  const submitResetPassword = async () => {
+    if (!fCode || !fNewPass) return Alert.alert('Required', 'Enter code & new password');
+    setLoading(true);
+    try {
+      if (fMode === 'WA') await axios.post(`${API}/api/auth/reset-whatsapp`, { phone: fPhone.trim(), dial_code: country.code, role: 'RIDER', code: fCode, new_password: fNewPass });
+      else await axios.post(`${API}/api/auth/reset-password`, { email: fEmail, role: 'RIDER', code: fCode, new_password: fNewPass });
+      Alert.alert('Success', bn ? 'পাসওয়ার্ড পরিবর্তন হয়েছে!' : 'Password changed!');
+      setForgotOpen(false); setFSent(false); setFCode(''); setFNewPass('');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Invalid code'); }
+    setLoading(false);
+  };
+  
   const searchPlace = (text, field) => {
     setActiveField(field);
     if (field === 'PICKUP') setPickupQuery(text);
@@ -580,7 +601,28 @@ useEffect(() => {
         </ScrollView>
         <Modal visible={gFinishModal} transparent animationType="slide"><View style={styles.modalBg}><View style={[styles.cancelCard, { borderRadius: 24, margin: 16 }]}><Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A' }}>{bn ? 'আপনার তথ্য সম্পূর্ণ করুন' : 'Complete Your Profile'}</Text>{!!gEmail && <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800', marginTop: 4 }}>{gEmail}</Text>}<TextInput style={[styles.authInput, { marginTop: 10 }]} placeholder={t.fullName} value={gName} onChangeText={setGName} /><View style={[styles.phoneRow, { marginBottom: 10 }]}><TouchableOpacity style={styles.flagBox} onPress={() => setCountryModal(true)}><Text style={{ fontSize: 14, fontWeight: '800' }}>{country.flag} {country.code}</Text></TouchableOpacity><TextInput style={[styles.authInput, { flex: 1, marginBottom: 0 }]} placeholder={t.mobilePh} keyboardType="phone-pad" value={gPhone} onChangeText={setGPhone} /></View><TouchableOpacity style={styles.navyBtn} onPress={submitGoogleFinish} disabled={loading}>{loading ? <ActivityIndicator color="#00D2B8" /> : <Text style={styles.navyBtnTxt}>{bn ? 'সম্পন্ন করুন' : 'Finish Sign Up'}</Text>}</TouchableOpacity><TouchableOpacity style={{ padding: 10, alignItems: 'center' }} onPress={() => setGFinishModal(false)}><Text style={{ fontWeight: '700', color: '#64748b' }}>Cancel</Text></TouchableOpacity></View></View></Modal>
         <Modal visible={countryModal} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.cancelCard}><Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 10 }}>{t.selectCountry}</Text><ScrollView style={{ maxHeight: 320 }}>{COUNTRIES.map((c) => <TouchableOpacity key={c.code} style={styles.reasonRow} onPress={() => { setCountry(c); setCountryModal(false); }}><Text style={{ fontSize: 16, fontWeight: '700' }}>{c.flag}  {c.name} ({c.code})</Text></TouchableOpacity>)}</ScrollView><TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => setCountryModal(false)}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity></View></View></Modal>
-        <Modal visible={forgotOpen} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.cancelCard}><Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text><TextInput style={styles.authInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />{!fSent ? <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity> : (<><TextInput style={styles.authInput} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} /><TextInput style={styles.authInput} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} /><TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity></>)}<TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity></View></View></Modal>
+        <Modal visible={forgotOpen} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.cancelCard}>
+        <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          <TouchableOpacity onPress={() => { setFMode('WA'); setFSent(false); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: fMode === 'WA' ? '#059669' : '#E2E8F0', alignItems: 'center' }}><Text style={{ color: fMode === 'WA' ? '#fff' : '#0F172A', fontWeight: '800', fontSize: 12 }}>💬 WhatsApp OTP</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { setFMode('EMAIL'); setFSent(false); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: fMode === 'EMAIL' ? '#0F172A' : '#E2E8F0', alignItems: 'center' }}><Text style={{ color: fMode === 'EMAIL' ? '#fff' : '#0F172A', fontWeight: '800', fontSize: 12 }}>✉️ Email</Text></TouchableOpacity>
+        </View>
+        {fMode === 'WA' ? (
+          <TextInput style={styles.authInput} placeholder={t.mobilePh} keyboardType="phone-pad" value={fPhone} onChangeText={setFPhone} />
+        ) : (
+          <TextInput style={styles.authInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />
+        )}
+        {!fSent ? (
+          <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity>
+        ) : (
+          <>
+            <TextInput style={styles.authInput} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} />
+            <TextInput style={styles.authInput} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} />
+            <TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity>
+          </>
+        )}
+        <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity>
+      </View></View></Modal>
       </View>
     );
   }

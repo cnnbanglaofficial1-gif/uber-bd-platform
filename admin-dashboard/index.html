@@ -240,7 +240,26 @@
           <div><label class="text-amber-300 font-bold">লিফট না থাকলে প্রতি তলা/লেবার সিঁড়ি চার্জ (৳)</label><input id="trk_lb_stair" type="number" class="w-full mt-1 p-2 rounded-xl bg-slate-800 border border-slate-700 font-bold" /></div>
         </div>
       </div>
-
+      <div class="bg-emerald-950/30 p-4 rounded-2xl border border-emerald-500/40 space-y-3">
+  <div class="flex flex-wrap justify-between items-center gap-2">
+    <div>
+      <h2 class="font-extrabold text-emerald-400 text-base">💬 ফ্রি WhatsApp OTP সার্ভার</h2>
+      <p id="waStatusTxt" class="text-xs text-slate-300 mt-0.5">স্ট্যাটাস চেক হচ্ছে...</p>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="waConnect()" class="bg-emerald-500 text-slate-950 font-extrabold px-3.5 py-2 rounded-xl text-xs">📲 QR জেনারেট / কানেক্ট</button>
+      <button onclick="waLogout()" class="bg-rose-600 text-white font-bold px-3 py-2 rounded-xl text-xs">ডিসকানেক্ট</button>
+    </div>
+  </div>
+  <div id="waQrWrap" class="hidden bg-white p-3 rounded-2xl inline-block text-center">
+    <div id="waQrBox"></div>
+    <p class="text-[11px] text-slate-700 font-bold mt-1.5">WhatsApp -> Linked Devices দিয়ে এই QR স্ক্যান করুন</p>
+  </div>
+  <div class="flex gap-2 pt-1">
+    <input id="waTestPhone" placeholder="টেস্ট নম্বর (017XXXXXXXX)" class="p-2 rounded-xl bg-slate-800 border border-slate-700 text-xs w-48" />
+    <button onclick="waTestSend()" class="bg-slate-700 text-white font-bold px-3 py-2 rounded-xl text-xs">টেস্ট মেসেজ পাঠান</button>
+  </div>
+</div>
       <div class="bg-slate-800/80 p-4 rounded-2xl border border-slate-700 space-y-2"><h2 class="font-extrabold text-[#00D2B8] text-base">Google Sign-In সেটিংস</h2><div><label class="text-slate-300 font-bold">Google Web Client ID</label><input id="set_google_web_client_id" class="w-full mt-1 p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-[#A3E635] font-bold" /></div></div>
       <div class="bg-emerald-950/30 p-4 rounded-2xl border border-emerald-500/40 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h2 class="font-extrabold text-[#A3E635] text-base">Destination মোড</h2><label class="flex items-center gap-2 font-extrabold text-sm text-[#00D2B8] bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700"><input type="checkbox" id="en_driver_dest" class="w-4 h-4" /> চালু (ON/OFF)</label></div><div class="grid md:grid-cols-3 gap-3"><div><label>দৈনিক লিমিট</label><input id="set_daily_dest_limit" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-extrabold" /></div><div><label>ম্যাচ (KM)</label><input id="set_dest_match_km" type="number" step="0.5" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" /></div><div><label>পিকআপ রেঞ্জ (KM)</label><input id="set_dest_pickup_km" type="number" step="0.5" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold" /></div></div></div>
       <div class="bg-rose-950/30 p-4 rounded-2xl border border-rose-500/40 space-y-3"><h2 class="font-extrabold text-rose-400 text-base">Due অটো-Suspend ও Reactivate</h2><div class="grid md:grid-cols-2 gap-3"><div><label>Suspend সীমা (৳)</label><input id="set_max_due_suspend" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-extrabold" /></div><div><label>সর্বনিম্ন পেমেন্টে অটো চালু (৳)</label><input id="set_min_due_reactivate" type="number" class="w-full mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-700 font-extrabold" /></div></div></div>
@@ -861,6 +880,33 @@ function downloadBusQr() {
 }
 async function approveBusWd(id) { const trx = prompt('Admin TrxID / রেফারেন্স দিন:'); if (!trx) return; await bwApi(`/api/admin/bus-withdraws/${id}/approve`, 'POST', { admin_trx_id: trx }); loadBusWallet(); }
 async function rejectBusWd(id) { const n = prompt('বাতিলের কারণ লিখুন:'); if (n === null) return; await bwApi(`/api/admin/bus-withdraws/${id}/reject`, 'POST', { admin_note: n }); loadBusWallet(); }
+let waPollTimer = null;
+async function loadWaStatus() {
+  try {
+    const d = await bwApi('/api/admin/whatsapp/status');
+    const stEl = document.getElementById('waStatusTxt'), qrWrap = document.getElementById('waQrWrap'), qrBox = document.getElementById('waQrBox');
+    if (d.status === 'CONNECTED') {
+      stEl.innerHTML = `<span class="text-emerald-400 font-bold">● কানেক্টেড</span> (${d.phone || 'WhatsApp Active'})`;
+      qrWrap.classList.add('hidden');
+      if (waPollTimer) { clearInterval(waPollTimer); waPollTimer = null; }
+    } else if (d.status === 'QR_READY' && d.qr) {
+      stEl.innerHTML = '<span class="text-amber-400 font-bold">QR প্রস্তুত — এখনই WhatsApp দিয়ে স্ক্যান করুন!</span>';
+      qrBox.innerHTML = ''; new QRCode(qrBox, { text: d.qr, width: 200, height: 200 });
+      qrWrap.classList.remove('hidden');
+    } else {
+      stEl.innerHTML = `<span class="text-slate-400">${d.status || 'DISCONNECTED'}</span>`;
+      qrWrap.classList.add('hidden');
+    }
+  } catch {}
+}
+async function waConnect() {
+  await bwApi('/api/admin/whatsapp/connect', 'POST', {});
+  loadWaStatus();
+  if (waPollTimer) clearInterval(waPollTimer);
+  waPollTimer = setInterval(loadWaStatus, 3000);
+}
+async function waLogout() { if (!confirm('WhatsApp ডিসকানেক্ট করবেন?')) return; await bwApi('/api/admin/whatsapp/logout', 'POST', {}); loadWaStatus(); }
+async function waTestSend() { try { await bwApi('/api/admin/whatsapp/test', 'POST', { phone: document.getElementById('waTestPhone').value }); alert('✅ WhatsApp মেসেজ পাঠানো হয়েছে!'); } catch (e) { alert(e.message); } }
   </script>
 </body>
 </html>

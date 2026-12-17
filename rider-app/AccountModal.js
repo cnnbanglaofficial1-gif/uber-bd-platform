@@ -37,6 +37,31 @@ export default function AccountModal({
   const [newPass, setNewPass] = useState('');
   const [promoInput, setPromoInput] = useState(promoCode || '');
   const [loading, setLoading] = useState(false);
+  const [pEditOpen, setPEditOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState('');
+  const [pOtp, setPOtp] = useState('');
+  const [pOtpSent, setPOtpSent] = useState(false);
+
+  const sendPhoneOtp = async () => {
+    if (!newPhone.trim()) return Alert.alert('Required', bn ? 'নতুন মোবাইল নম্বর দিন' : 'Enter new mobile number');
+    setLoading(true);
+    try {
+      await axios.post(`${API}/api/profile/phone-otp/send`, { new_phone: newPhone.trim(), dial_code: '+880' }, { headers: { Authorization: `Bearer ${token}` } });
+      setPOtpSent(true); Alert.alert('OTP Sent', bn ? 'নতুন নম্বরের WhatsApp-এ ৬ ডিজিটের কোড পাঠানো হয়েছে!' : '6-digit code sent to your new WhatsApp!');
+    } catch (e) { Alert.alert('Error', e.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+  const verifyPhoneOtp = async () => {
+    if (!pOtp.trim()) return Alert.alert('Required', bn ? '৬ ডিজিটের কোড দিন' : 'Enter 6-digit code');
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API}/api/profile/phone-otp/verify`, { new_phone: newPhone.trim(), dial_code: '+880', code: pOtp.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+      setPhone(res.data.user.phone); onUpdateUser(res.data.user);
+      setPEditOpen(false); setPOtpSent(false); setNewPhone(''); setPOtp('');
+      Alert.alert('Success', bn ? 'মোবাইল নম্বর সফলভাবে পরিবর্তন হয়েছে!' : 'Phone number updated!');
+    } catch (e) { Alert.alert('Error', e.response?.data?.error || 'Invalid code'); }
+    setLoading(false);
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -66,7 +91,7 @@ export default function AccountModal({
     setLoading(true);
     try {
       const res = await axios.put(`${API}/api/auth/profile`, {
-        name: name.trim(), gender, phone: phone.trim(),
+        name: name.trim(), gender, phone: user?.phone || phone.trim(),
         email: email.trim().toLowerCase(), avatar_url: avatar
       }, { headers: { Authorization: `Bearer ${token}` } });
       onUpdateUser(res.data.user);
@@ -222,7 +247,25 @@ export default function AccountModal({
                   </View>
 
                   <Text style={styles.lbl}>Phone number</Text>
-                  <TextInput style={styles.input} keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+  <TextInput style={[styles.input, { flex: 1, marginBottom: 0, backgroundColor: '#F1F5F9', color: '#475569' }]} value={phone} editable={false} />
+  <TouchableOpacity onPress={() => { setPEditOpen(!pEditOpen); setPOtpSent(false); }} style={{ backgroundColor: '#059669', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12 }}>
+    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 11 }}>{pEditOpen ? 'Close' : 'WhatsApp Change'}</Text>
+  </TouchableOpacity>
+</View>
+{pEditOpen && (
+  <View style={{ backgroundColor: '#ECFDF5', padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#10B981', marginBottom: 14 }}>
+    <TextInput style={styles.input} placeholder={bn ? 'নতুন নম্বর (017XXXXXXXX)' : 'New Number (017XXXXXXXX)'} keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
+    {!pOtpSent ? (
+      <TouchableOpacity onPress={sendPhoneOtp} style={[styles.navyBtn, { backgroundColor: '#059669' }]} disabled={loading}><Text style={styles.navyBtnTxt}>{bn ? 'WhatsApp-এ কোড পাঠান' : 'Send WhatsApp OTP'}</Text></TouchableOpacity>
+    ) : (
+      <>
+        <TextInput style={styles.input} placeholder={bn ? '৬ ডিজিটের WhatsApp কোড' : '6-Digit WhatsApp Code'} keyboardType="number-pad" value={pOtp} onChangeText={setPOtp} />
+        <TouchableOpacity onPress={verifyPhoneOtp} style={[styles.navyBtn, { backgroundColor: '#0F172A' }]} disabled={loading}><Text style={styles.navyBtnTxt}>{bn ? 'যাচাই ও নম্বর পরিবর্তন' : 'Verify & Change Number'}</Text></TouchableOpacity>
+      </>
+    )}
+  </View>
+)}
 
                   <Text style={styles.lbl}>Email</Text>
                   <TextInput style={styles.input} keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} placeholder="example@gmail.com" />

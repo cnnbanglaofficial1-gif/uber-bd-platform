@@ -252,7 +252,7 @@ function DriverMainApp() {
   const [toast, setToast] = useState(null);
   const showToast = (title, msg, iconName = 'checkmark-circle') => { setToast({ title, msg, iconName }); setTimeout(() => setToast(null), 4000); };
 
-  const [forgotOpen, setForgotOpen] = useState(false); const [fEmail, setFEmail] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false); const [fEmail, setFEmail] = useState('');const [fMode, setFMode] = useState('WA'); const [fPhone, setFPhone] = useState('');
   const [fCode, setFCode] = useState(''); const [fNewPass, setFNewPass] = useState(''); const [fSent, setFSent] = useState(false);
 
   const [tab, setTab] = useState('HOME'); const [menuScreen, setMenuScreen] = useState(null);
@@ -607,9 +607,30 @@ function DriverMainApp() {
     setLoading(false);
   };
 
-  const sendForgotCode = async () => { if (!fEmail) return Alert.alert('Required', 'Enter email'); setLoading(true); try { const res = await axios.post(`${API}/api/auth/forgot-password`, { email: fEmail, role: 'DRIVER' }); setFSent(true); Alert.alert('Sent', res.data.message); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); } setLoading(false); };
-  const submitResetPassword = async () => { if (!fCode || !fNewPass) return Alert.alert('Required', 'Enter code & new password'); setLoading(true); try { await axios.post(`${API}/api/auth/reset-password`, { email: fEmail, role: 'DRIVER', code: fCode, new_password: fNewPass }); Alert.alert('Success', 'Password changed!'); setForgotOpen(false); setFSent(false); setFCode(''); setFNewPass(''); } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Invalid code'); } setLoading(false); };
-
+  const sendForgotCode = async () => {
+    if (fMode === 'WA' && !fPhone.trim()) return Alert.alert('Required', bn ? 'আপনার মোবাইল নম্বর দিন' : 'Enter your mobile number');
+    if (fMode === 'EMAIL' && !fEmail.trim()) return Alert.alert('Required', 'Enter email');
+    setLoading(true);
+    try {
+      const res = fMode === 'WA'
+        ? await axios.post(`${API}/api/auth/forgot-whatsapp`, { phone: fPhone.trim(), dial_code: country.code, role: 'DRIVER' })
+        : await axios.post(`${API}/api/auth/forgot-password`, { email: fEmail, role: 'DRIVER' });
+      setFSent(true); Alert.alert('Sent', res.data.message || 'OTP sent!');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Failed'); }
+    setLoading(false);
+  };
+  const submitResetPassword = async () => {
+    if (!fCode || !fNewPass) return Alert.alert('Required', 'Enter code & new password');
+    setLoading(true);
+    try {
+      if (fMode === 'WA') await axios.post(`${API}/api/auth/reset-whatsapp`, { phone: fPhone.trim(), dial_code: country.code, role: 'DRIVER', code: fCode, new_password: fNewPass });
+      else await axios.post(`${API}/api/auth/reset-password`, { email: fEmail, role: 'DRIVER', code: fCode, new_password: fNewPass });
+      Alert.alert('Success', bn ? 'পাসওয়ার্ড পরিবর্তন হয়েছে!' : 'Password changed!');
+      setForgotOpen(false); setFSent(false); setFCode(''); setFNewPass('');
+    } catch (err) { Alert.alert('Error', err.response?.data?.error || 'Invalid code'); }
+    setLoading(false);
+  };
+  
   const toggleOnline = async (val) => {
     try {
       await axios.post(`${API}/api/driver/status`, { is_online: val, lat: driverLocRef.current.lat, lng: driverLocRef.current.lng }, { headers: { Authorization: `Bearer ${token}` } });
@@ -782,7 +803,28 @@ function DriverMainApp() {
         </Modal>
 
         <Modal visible={countryModal} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.receiptCard}><Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 10 }}>{t.selectCountry}</Text><ScrollView style={{ maxHeight: 300 }}>{COUNTRIES.map((c) => <TouchableOpacity key={c.code} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: '#f1f5f9' }} onPress={() => { setCountry(c); setCountryModal(false); }}><Text style={{ fontSize: 16, fontWeight: '700' }}>{c.flag}  {c.name} ({c.code})</Text></TouchableOpacity>)}</ScrollView><TouchableOpacity style={[styles.navyBtn, { marginTop: 10 }]} onPress={() => setCountryModal(false)}><Text style={styles.navyBtnTxt}>Close</Text></TouchableOpacity></View></View></Modal>
-        <Modal visible={forgotOpen} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.receiptCard}><Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text><TextInput style={styles.input} placeholder="Email" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />{!fSent ? <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity> : (<><TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} /><TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} /><TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity></>)}<TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity></View></View></Modal>
+        <Modal visible={forgotOpen} transparent animationType="slide"><View style={styles.modalBg}><View style={styles.receiptCard}>
+        <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{t.resetTitle}</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          <TouchableOpacity onPress={() => { setFMode('WA'); setFSent(false); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: fMode === 'WA' ? '#059669' : '#E2E8F0', alignItems: 'center' }}><Text style={{ color: fMode === 'WA' ? '#fff' : '#0F172A', fontWeight: '800', fontSize: 12 }}>💬 WhatsApp OTP</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { setFMode('EMAIL'); setFSent(false); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: fMode === 'EMAIL' ? '#0F172A' : '#E2E8F0', alignItems: 'center' }}><Text style={{ color: fMode === 'EMAIL' ? '#fff' : '#0F172A', fontWeight: '800', fontSize: 12 }}>✉️ Email</Text></TouchableOpacity>
+        </View>
+        {fMode === 'WA' ? (
+          <TextInput style={styles.input} placeholder={t.mobilePh} keyboardType="phone-pad" value={fPhone} onChangeText={setFPhone} />
+        ) : (
+          <TextInput style={styles.input} placeholder="Email" keyboardType="email-address" autoCapitalize="none" value={fEmail} onChangeText={setFEmail} />
+        )}
+        {!fSent ? (
+          <TouchableOpacity style={styles.navyBtn} onPress={sendForgotCode} disabled={loading}><Text style={styles.navyBtnTxt}>{t.sendCode}</Text></TouchableOpacity>
+        ) : (
+          <>
+            <TextInput style={styles.input} placeholder={t.codePh} keyboardType="number-pad" value={fCode} onChangeText={setFCode} />
+            <TextInput style={styles.input} placeholder={t.newPassPh} secureTextEntry value={fNewPass} onChangeText={setFNewPass} />
+            <TouchableOpacity style={styles.navyBtn} onPress={submitResetPassword} disabled={loading}><Text style={styles.navyBtnTxt}>{t.resetBtn}</Text></TouchableOpacity>
+          </>
+        )}
+        <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setForgotOpen(false)}><Text style={{ fontWeight: '700' }}>Close</Text></TouchableOpacity>
+      </View></View></Modal>
       </View>
     );
   }
@@ -982,14 +1024,13 @@ function DriverMainApp() {
                 </TouchableOpacity>
               </View>
             )}
-                      {activeRide.status === 'ARRIVED' && (<><TouchableOpacity style={styles.tealGoBtn} onPress={() => { setLoading(false); setPinModal(true); }} activeOpacity={0.8}><Ionicons name="key" size={20} color="#0F172A" /><Text style={{ color: '#0F172A', fontWeight: '900', fontSize: 16 }}>{t.startTrip} (PIN)</Text></TouchableOpacity><TouchableOpacity style={styles.cancelRedBtn} onPress={() => { setLoading(false); setDriverCancelModal(true); }} activeOpacity={0.8}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{bn ? 'ট্রিপ বাতিল করুন' : 'Cancel Trip'}</Text></TouchableOpacity></>)}
                       {activeRide.status === 'STARTED' && <SlideToComplete label={bn ? 'স্লাইড করে ট্রিপ শেষ করুন >>' : 'Slide to Complete Trip >>'} onComplete={completeRide} />}
                       {queuedRide && (
               <View style={styles.queuedCard}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Next Queued: {queuedRide.rider_name} • ৳{queuedRide.estimated_fare}</Text>
-                    <Text style={{ color: '#00D2B8', fontSize: 12 }} numberOfLines={1}>{queuedRide.pickup_address} -> {queuedRide.drop_address}</Text>
+                    <Text style={{ color: '#00D2B8', fontSize: 12 }} numberOfLines={1}>{queuedRide.pickup_address} - {queuedRide.drop_address}</Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {!!queuedRide.rider_phone && (

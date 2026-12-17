@@ -15,6 +15,7 @@ const {
   DEFAULT_HEALTHCARE_CATS, initLogisticsAndHospital, registerHospitalAndLogisticsRoutes
 } = require('./logisticsAndHospital');
 const { initLocalBusAndWallet, registerLocalBusAndWalletRoutes } = require('./localBusAndWallet');
+const { initWhatsAppOtp, registerWhatsAppOtpRoutes } = require('./whatsappOtp');
 
 const app = express();
 app.use(cors());
@@ -166,6 +167,7 @@ const BD_PLACES = [
     }
     await initLogisticsAndHospital(pool);
     await initLocalBusAndWallet(pool);
+    await initWhatsAppOtp(pool);
   } catch (e) { console.error('Migration note:', e.message); }
 })();
 
@@ -570,6 +572,69 @@ app.post('/api/auth/google', async (req, res) => {
       if (u.role === 'DRIVER') { dp = (await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1', [u.id])).rows[0] || null; dp = await syncDriverDestQuota(u.id, dp); }
       return res.json({ user: { id: u.id, name: u.name, phone: u.phone, email: u.email, gender: u.gender, role: u.role, is_active: u.is_active, avatar_url: u.avatar_url, bkash_number: u.bkash_number, nagad_number: u.nagad_number, driverProfile: dp }, token: jwt.sign({ id: u.id, role: u.role }, process.env.JWT_SECRET, { expiresIn: '30d' }) });
     }
+    // Google Web Sign-In Route (For zoddir.com Website Only)
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const { idToken, role } = req.body;
+    if (!idToken) return res.status(400).json({ error: 'Google token required' });
+
+    const gRes = await axios.get(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    const gData = gRes.data;
+    if (!gData || !gData.email || gData.email_verified !== 'true') {
+      return res.status(401).json({ error: 'Invalid Google account' });
+    }
+    if (gData.aud !== '123939175728-9eir3b8aaloknq6hr4calmctvnabv6mq.apps.googleusercontent.com') {
+      return res.status(401).json({ error: 'Google client mismatch' });
+    }
+
+    const targetRole = (role || 'RIDER').toUpperCase();
+    const uRes = await pool.query(
+      'SELECT * FROM users WHERE LOWER(email) = LOWER($1) AND role = $2 LIMIT 1',
+      [gData.email, targetRole]
+    );
+
+    if (!uRes.rows.length) {
+      return res.status(404).json({ needs_signup: true });
+    }
+
+    const user = uRes.rows[0];
+    if (user.is_active === false) {
+      return res.status(403).json({ error: 'Account is deactivated' });
+    }
+
+    let driverProfile = null;
+    if (user.role === 'DRIVER') {
+      const dpRes = await pool.query('SELECT * FROM driver_profiles WHERE user_id = $1 LIMIT 1', [user.id]);
+      driverProfile = dpRes.rows[0] || null;
+    }
+
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    res.json({
+      user: {
+        id: user.id,
+        name: user.name,
+        phone: user.phone,
+        email: user.email,
+        gender: user.gender,
+        role: user.role,
+        is_active: user.is_active,
+        avatar_url: user.avatar_url,
+        bkash_number: user.bkash_number,
+        nagad_number: user.nagad_number,
+        driverProfile
+      },
+      token
+    });
+  } catch (err) {
+    console.error('Google auth error:', err.message);
+    res.status(500).json({ error: 'Google verification failed' });
+  }
+});
     res.json({ needs_completion: true, google_profile: gUser, existing_vehicles: [] });
   } catch (err) { res.status(400).json({ error: err.response?.data?.error_description || err.message }); }
 });
@@ -1228,6 +1293,7 @@ app.post('/api/admin/withdraws/:id/reject', auth(['ADMIN']), async (req, res) =>
 
 registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm });
 registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversineKm });
+registerWhatsAppOtpRoutes(app, { pool, auth, normalizePhoneCandidates });
 
 io.on('connection', (socket) => {
   socket.on('join_room', ({ role, userId }) => socket.join(`${role.toLowerCase()}_${userId}`));
