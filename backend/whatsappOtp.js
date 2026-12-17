@@ -2,11 +2,12 @@ const bcrypt = require('bcryptjs');
 
 let waState = {
   sock: null,
-  status: 'DISCONNECTED', // 'DISCONNECTED' | 'CONNECTING' | 'QR_READY' | 'CONNECTED'
+  status: 'DISCONNECTED',
   qr: null,
   phone: null,
   name: null,
-  connecting: false
+  connecting: false,
+  lastError: null
 };
 
 function toWaJid(rawPhone, dialCode = '+880') {
@@ -48,20 +49,22 @@ async function initWhatsAppOtp(pool) {
 }
 
 async function usePgAuthState(pool, BufferJSON, initAuthCreds, proto) {
-  const readData = async (key) => {
-    const res = await pool.query('SELECT value FROM wa_auth_store WHERE key = $1', [key]);
-    if (!res.rows.length) return null;
-    try { return JSON.parse(res.rows[0].value, BufferJSON.reviver); } catch { return null; }
-  };
+  const rowsRes = await pool.query('SELECT key, value FROM wa_auth_store');
+  const cache = new Map();
+  for (const row of rowsRes.rows) {
+    try { cache.set(row.key, JSON.parse(row.value, BufferJSON.reviver)); } catch {}
+  }
   const writeData = async (key, data) => {
+    cache.set(key, data);
     const val = JSON.stringify(data, BufferJSON.replacer);
     await pool.query('INSERT INTO wa_auth_store (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [key, val]);
   };
   const removeData = async (key) => {
+    cache.delete(key);
     await pool.query('DELETE FROM wa_auth_store WHERE key = $1', [key]);
   };
 
-  const creds = (await readData('creds')) || initAuthCreds();
+  const creds = cache.get('creds') || initAuthCreds();
   return {
     state: {
       creds,
@@ -69,20 +72,21 @@ async function usePgAuthState(pool, BufferJSON, initAuthCreds, proto) {
         get: async (type, ids) => {
           const data = {};
           for (const id of ids) {
-            let val = await readData(`${type}-${id}`);
+            let val = cache.get(`${type}-${id}`) || null;
             if (type === 'app-state-sync-key' && val) val = proto.Message.AppStateSyncKeyData.fromObject(val);
             data[id] = val;
           }
           return data;
         },
         set: async (data) => {
+          const tasks = [];
           for (const category of Object.keys(data)) {
             for (const id of Object.keys(data[category])) {
               const val = data[category][id];
-              if (val) await writeData(`${category}-${id}`, val);
-              else await removeData(`${category}-${id}`);
+              tasks.push(val ? writeData(`${category}-${id}`, val) : removeData(`${category}-${id}`));
             }
           }
+          await Promise.all(tasks);
         }
       }
     },
@@ -122,10 +126,12 @@ async function startWhatsAppBot(pool) {
       if (connection === 'open') {
         waState.status = 'CONNECTED';
         waState.qr = null;
+        waState.lastError = null;
         waState.phone = sock.user?.id?.split(':')[0] || sock.user?.id || '';
         waState.name = sock.user?.name || 'ZODDIR WhatsApp';
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
+        waState.lastError = lastDisconnect?.error?.message || ('Code ' + code);
         waState.status = 'DISCONNECTED';
         waState.qr = null;
         waState.sock = null;
@@ -145,6 +151,7 @@ async function startWhatsAppBot(pool) {
 }
 
 async function sendWhatsAppMessage(phone, dialCode, text) {
+  for (let i = 0; i < 5 && waState.status === 'CONNECTING'; i++) await new Promise(r => setTimeout(r, 500));
   if (!waState.sock || waState.status !== 'CONNECTED') {
     throw new Error('WhatsApp সার্ভার কানেক্ট করা নেই! অ্যাডমিন প্যানেল থেকে QR স্ক্যান করে কানেক্ট করুন।');
   }
@@ -165,7 +172,7 @@ function registerWhatsAppOtpRoutes(app, { pool, auth, normalizePhoneCandidates }
     .catch(() => {});
 
   app.get('/api/admin/whatsapp/status', auth(['ADMIN']), (req, res) => {
-    res.json({ status: waState.status, qr: waState.qr, phone: waState.phone, name: waState.name });
+    res.json({ status: waState.status, qr: waState.qr, phone: waState.phone, name: waState.name, last_error: waState.lastError });
   });
 
   app.post('/api/admin/whatsapp/connect', auth(['ADMIN']), async (req, res) => {
