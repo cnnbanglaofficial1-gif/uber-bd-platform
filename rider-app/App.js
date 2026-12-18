@@ -849,26 +849,30 @@ useEffect(() => {
                   <View style={styles.routeIconRow}><View style={styles.sqNavy} /><Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '800', flex: 1 }} numberOfLines={1}>{activeRide.drop_address}</Text></View>
                 </View>
                 <TouchableOpacity style={styles.driverStrip} onPress={() => setModalMode('DRIVER_PROFILE')}>
-                  {activeRide.driver_avatar ? <Image source={{ uri: activeRide.driver_avatar }} style={styles.drvImg} /> : <View style={styles.drvImgPlaceholder}><Ionicons name="person" size={24} color="#00D2B8" /></View>}
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{activeRide.driver_name} • {activeRide.driver_rating || '4.9'} ★</Text><Text style={{ fontSize: 12, fontWeight: '700', color: '#00D2B8' }}>{activeRide.plate_number}</Text></View>
-                {/* 1. Free Online Audio Call (Indigo) */}
+              {activeRide.driver_avatar ? <Image source={{ uri: activeRide.driver_avatar }} style={styles.drvImg} /> : <View style={styles.drvImgPlaceholder}><Ionicons name="person" size={24} color="#00D2B8" /></View>}
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{activeRide.driver_name} • {activeRide.driver_rating || '4.9'} ★</Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#00D2B8' }}>{activeRide.plate_number}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+            </TouchableOpacity>
+
+            {/* Uber-Style Horizontal Action Bar */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <TouchableOpacity onPress={() => setCommModal({ visible: true, mode: 'CHAT' })} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#F1F5F9', paddingHorizontal: 14, paddingVertical: 11, borderRadius: 22, borderWidth: 1, borderColor: '#CBD5E1' }}>
+                <Ionicons name="chatbubble-ellipses" size={18} color="#00D2B8" />
+                <Text style={{ color: '#0F172A', fontWeight: '700', fontSize: 13 }}>{bn ? 'মেসেজ পাঠান...' : 'Send a message...'}</Text>
+              </TouchableOpacity>
               <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#6366F1' }]} onPress={() => setCommModal({ visible: true, mode: 'CALL' })}>
                 <Ionicons name="call" size={18} color="#FFFFFF" />
               </TouchableOpacity>
-              {/* 2. In-App Live Chat (Teal) */}
-              <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#00D2B8' }]} onPress={() => setCommModal({ visible: true, mode: 'CHAT' })}>
-                <Ionicons name="chatbubble-ellipses" size={18} color="#0F172A" />
-              </TouchableOpacity>
-              {/* 3. Regular SIM Call (Lime Green) */}
               <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.driver_phone}`)}>
                 <Ionicons name="call" size={18} color="#0F172A" />
               </TouchableOpacity>
-              {/* 4. Navigation (Dark) */}
               <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#0F172A' }]} onPress={openRiderNavigation}>
                 <Ionicons name="navigate" size={18} color="#00D2B8" />
               </TouchableOpacity>
-                <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#0F172A' }]} onPress={openRiderNavigation}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
-                </TouchableOpacity>
+            </View>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <TouchableOpacity style={[styles.grayPillBtn, { flex: 1 }]} onPress={() => Share.share({ message: `Zoddir Trip: ${activeRide.driver_name} (${activeRide.plate_number})` })}><Ionicons name="share-social" size={16} color="#0F172A" /><Text style={{ fontWeight: '700', fontSize: 13 }}>{t.shareTrip}</Text></TouchableOpacity>
                   {['ACCEPTED', 'ARRIVED'].includes(activeRide.status) && <TouchableOpacity style={[styles.cancelRedBtn, { flex: 1 }]} onPress={() => setCancelStep(1)}><Text style={{ color: '#e11d48', fontWeight: '800', fontSize: 13 }}>{t.cancelRide}</Text></TouchableOpacity>}

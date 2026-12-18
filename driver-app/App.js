@@ -999,25 +999,24 @@ function DriverMainApp() {
                           <View style={styles.routeIconRow}><View style={styles.sqNavy} /><Text style={{ fontSize: 12, color: themeTxt, fontWeight: '800', flex: 1 }} numberOfLines={2}>Drop: {activeRide.drop_address}</Text></View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}><PaymentLogo method={activeRide.payment_method} size={22} /><Text style={{ fontSize: 14, fontWeight: '900', color: '#10b981' }}>৳{Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare}</Text></View>
                         </View>
-                        <View style={{ gap: 6, marginLeft: 8 }}>
-                        {/* 1. Free Online Audio Call (Indigo) */}
-                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#6366F1' }]} onPress={() => setCommModal({ visible: true, mode: 'CALL' })}>
-                      <Ionicons name="call" size={18} color="#FFFFFF" />
-                    </TouchableOpacity>
-                    {/* 2. In-App Live Chat (Teal) */}
-                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#00D2B8' }]} onPress={() => setCommModal({ visible: true, mode: 'CHAT' })}>
-                      <Ionicons name="chatbubble-ellipses" size={18} color="#0F172A" />
-                    </TouchableOpacity>
-                    {/* 3. Regular SIM Call (Lime Green) */}
-                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}>
-                      <Ionicons name="call" size={18} color="#0F172A" />
-                    </TouchableOpacity>
-                    {/* 4. Navigation (Dark) */}
-                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => openGoogleMapsNav()}>
-                      <Ionicons name="navigate" size={18} color="#00D2B8" />
-                    </TouchableOpacity>
                         </View>
-                      </View>
+
+              {/* Uber-Style Horizontal Action Bar */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TouchableOpacity onPress={() => setCommModal({ visible: true, mode: 'CHAT' })} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#00D2B818', paddingHorizontal: 14, paddingVertical: 11, borderRadius: 22, borderWidth: 1, borderColor: '#00D2B8' }}>
+                  <Ionicons name="chatbubble-ellipses" size={18} color="#00D2B8" />
+                  <Text style={{ color: themeTxt, fontWeight: '800', fontSize: 13 }}>{bn ? 'যাত্রীকে মেসেজ...' : 'Message rider...'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#6366F1' }]} onPress={() => setCommModal({ visible: true, mode: 'CALL' })}>
+                  <Ionicons name="call" size={18} color="#FFFFFF" />
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}>
+                  <Ionicons name="call" size={18} color="#0F172A" />
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => openGoogleMapsNav()}>
+                  <Ionicons name="navigate" size={18} color="#00D2B8" />
+                </TouchableOpacity>
+              </View>
                       {activeRide.status === 'ACCEPTED' && (
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', gap: 8 }}>

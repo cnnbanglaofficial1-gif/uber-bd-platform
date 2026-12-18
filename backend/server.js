@@ -16,6 +16,7 @@ const {
 } = require('./logisticsAndHospital');
 const { initLocalBusAndWallet, registerLocalBusAndWalletRoutes } = require('./localBusAndWallet');
 const { initWhatsAppOtp, registerWhatsAppOtpRoutes } = require('./whatsappOtp');
+const { initRideChat, registerRideChatRoutes } = require('./rideChat');
 
 const app = express();
 app.use(cors());
@@ -168,6 +169,7 @@ const BD_PLACES = [
     await initLogisticsAndHospital(pool);
     await initLocalBusAndWallet(pool);
     await initWhatsAppOtp(pool);
+    await initRideChat(pool);
   } catch (e) { console.error('Migration note:', e.message); }
 })();
 
@@ -1294,6 +1296,7 @@ app.post('/api/admin/withdraws/:id/reject', auth(['ADMIN']), async (req, res) =>
 registerHospitalAndLogisticsRoutes(app, { pool, io, auth, haversineKm });
 registerLocalBusAndWalletRoutes(app, { pool, redis, io, auth, haversineKm });
 registerWhatsAppOtpRoutes(app, { pool, auth, normalizePhoneCandidates });
+registerRideChatRoutes(app, { pool, io, auth });
 
 io.on('connection', (socket) => {
   socket.on('join_room', ({ role, userId }) => socket.join(`${role.toLowerCase()}_${userId}`));
