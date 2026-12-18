@@ -6,6 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import axios from 'axios';
+import { AudioModule, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 
 const WEBRTC_AUDIO_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/></head><body>
 <audio id="remoteAudio" autoplay playsinline></audio>
@@ -132,6 +133,7 @@ export default function RideCommModal({
   const [callSec, setCallSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(true);
+  const [audioStatus, setAudioStatus] = useState('');
 
   const webRtcRef = useRef(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -209,7 +211,12 @@ export default function RideCommModal({
     const onCallAns = (d) => {
       if (Number(d.rideId) === Number(rideId)) {
         setCallState('CONNECTED');
-        webRtcRef.current?.injectJavaScript?.('window.startCallOffer && window.startCallOffer(); true;');
+        stopRing();
+        setAudioStatus('Connecting audio...');
+        setTimeout(() => {
+          AudioModule.requestRecordingPermissionsAsync().catch(() => {});
+          webRtcRef.current?.injectJavaScript?.('window.startCallOffer && window.startCallOffer(); true;');
+        }, 300);
       }
     };
     const onCallEnd = (d) => {
@@ -246,6 +253,10 @@ export default function RideCommModal({
       const data = JSON.parse(e.nativeEvent.data);
       if (data.type === 'OFFER' || data.type === 'ANSWER' || data.type === 'ICE') {
         socket?.emit('online_call_signal', { rideId, toRole: peerRole, type: data.type, payload: data.payload });
+      } else if (data.type === 'STATUS') {
+        setAudioStatus(String(data.payload || ''));
+      } else if (data.type === 'ERR') {
+        setAudioStatus('⚠️ ' + String(data.payload || 'Audio error'));
       }
     } catch {}
   };
@@ -254,7 +265,10 @@ export default function RideCommModal({
     setCallState('DIALING');
     socket?.emit('online_call_ring', { rideId, fromRole: role, toRole: peerRole, fromName: role === 'RIDER' ? 'Rider' : 'Driver' });
   };
-  const acceptCall = () => {
+  const acceptCall = async () => {
+    try { await AudioModule.requestRecordingPermissionsAsync(); } catch {}
+    stopRing();
+    setAudioStatus('Connecting audio...');
     setCallState('CONNECTED');
     socket?.emit('online_call_answer', { rideId, toRole: peerRole });
   };
@@ -294,7 +308,7 @@ export default function RideCommModal({
         <View style={{ width: 1, height: 1, opacity: 0.01, position: 'absolute' }}>
           <WebView
             ref={webRtcRef}
-            source={{ html: WEBRTC_AUDIO_HTML, baseUrl: 'https://uber-bd-platform.onrender.com' }}
+            source={{ uri: `${API}/webrtc-call.html` }}
             onMessage={onWebRtcBridgeMessage}
             mediaCapturePermissionGrantType="grant"
             onPermissionRequest={(req) => req.grant(req.getResources())}
@@ -341,6 +355,9 @@ export default function RideCommModal({
               {callState === 'DIALING' && (bn ? 'কল হচ্ছে... (Ringing)' : 'Ringing...')}
               {callState === 'INCOMING' && (bn ? 'ইনকামিং অনলাইন কল...' : 'Incoming Online Call...')}
               {callState === 'CONNECTED' && `Connected • ${formatSec(callSec)}`}
+              {callState === 'CONNECTED' && !!audioStatus && (
+              <Text style={{ color: audioStatus.includes('⚠️') ? '#FB7185' : '#00D2B8', fontSize: 12, fontWeight: '700', marginTop: 6 }}>{audioStatus}</Text>
+            )}
               {callState === 'IDLE' && (bn ? 'অনলাইন অডিও কল' : 'Zoddir Audio Call')}
             </Text>
 

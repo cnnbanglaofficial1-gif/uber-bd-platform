@@ -1,3 +1,4 @@
+const path = require('path');
 async function initRideChat(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ride_messages (
@@ -14,6 +15,7 @@ async function initRideChat(pool) {
 }
 
 function registerRideChatRoutes(app, { pool, io, auth }) {
+  app.get('/webrtc-call.html', (req, res) => res.sendFile(path.join(__dirname, 'webrtc-call.html')));
   app.get('/api/rides/:id/chat', auth(['RIDER', 'DRIVER']), async (req, res) => {
     try {
       const r = (await pool.query('SELECT id, rider_id, driver_id FROM rides WHERE id = $1', [req.params.id])).rows[0];

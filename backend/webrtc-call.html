@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;background:transparent;">
+<audio id="remoteAudio" autoplay playsinline></audio>
+<script>
+  let pc = null, localStream = null, pendingIce = [];
+  const cfg = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:openrelay.metered.ca:80' },
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
+    ]
+  };
+  function post(type, payload) { window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload })); }
+
+  async function getStream() {
+    if (!localStream) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('WebRTC mic unavailable on this WebView');
+      }
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      post('STATUS', 'Mic Active');
+    }
+    return localStream;
+  }
+
+  function setupPeer() {
+    if (pc) return pc;
+    pc = new RTCPeerConnection(cfg);
+    pc.ontrack = (e) => {
+      const el = document.getElementById('remoteAudio');
+      if (el && e.streams[0]) {
+        el.srcObject = e.streams[0];
+        el.volume = 1.0;
+        el.muted = false;
+        el.play().then(() => post('STATUS', 'Live Audio')).catch((err) => post('ERR', 'Play: ' + err.message));
+      }
+    };
+    pc.onicecandidate = (e) => { if (e.candidate) post('ICE', e.candidate); };
+    pc.onconnectionstatechange = () => {
+      post('STATUS', pc.connectionState === 'connected' ? 'Live Audio' : pc.connectionState);
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') post('STATUS', 'Live Audio');
+      else if (pc.iceConnectionState === 'failed') post('ERR', 'Network blocked audio');
+    };
+    return pc;
+  }
+
+  async function flushIce() {
+    while (pendingIce.length && pc && pc.remoteDescription) {
+      const c = pendingIce.shift();
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
+    }
+  }
+
+  window.startCallOffer = async function() {
+    try {
+      const s = await getStream();
+      const p = setupPeer();
+      if (p.getSenders().length === 0) s.getTracks().forEach(t => p.addTrack(t, s));
+      const off = await p.createOffer({ offerToReceiveAudio: true });
+      await p.setLocalDescription(off);
+      post('OFFER', off);
+      post('STATUS', 'Connecting audio...');
+    } catch (e) { post('ERR', e.message); }
+  };
+
+  window.handleOffer = async function(off) {
+    try {
+      const s = await getStream();
+      const p = setupPeer();
+      if (p.getSenders().length === 0) s.getTracks().forEach(t => p.addTrack(t, s));
+      await p.setRemoteDescription(new RTCSessionDescription(off));
+      await flushIce();
+      const ans = await p.createAnswer();
+      await p.setLocalDescription(ans);
+      post('ANSWER', ans);
+      post('STATUS', 'Connecting audio...');
+    } catch (e) { post('ERR', e.message); }
+  };
+
+  window.handleAnswer = async function(ans) {
+    try {
+      if (pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(ans));
+        await flushIce();
+      }
+    } catch (e) { post('ERR', e.message); }
+  };
+
+  window.handleIce = async function(cand) {
+    try {
+      if (pc && pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(cand));
+      else pendingIce.push(cand);
+    } catch {}
+  };
+
+  window.setMicMuted = function(muted) {
+    if (localStream) localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+  };
+
+  window.closeCall = function() {
+    pendingIce = [];
+    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+    if (pc) { pc.close(); pc = null; }
+    const el = document.getElementById('remoteAudio');
+    if (el) el.srcObject = null;
+  };
+</script>
+</body>
+</html>
