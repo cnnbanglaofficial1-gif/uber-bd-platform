@@ -272,12 +272,7 @@ function DriverMainApp() {
   const [proposeAmt, setProposeAmt] = useState('');
   const [activeRide, setActiveRide] = useState(null); const [queuedRide, setQueuedRide] = useState(null);
   const [commModal, setCommModal] = useState({ visible: false, mode: 'CHAT' });
-  useEffect(() => {
-    if (!socket) return;
-    const onIncoming = () => setCommModal({ visible: true, mode: 'CALL' });
-    socket.on('online_call_incoming', onIncoming);
-    return () => socket.off('online_call_incoming', onIncoming);
-  }, [socket]);
+  const [commSocket, setCommSocket] = useState(null);
   const activeRideRef = useRef(null); const queuedRideRef = useRef(null); const isOnlineRef = useRef(false);
   const tokenRef = useRef(''); const appStateRef = useRef(AppState.currentState);
   const currentOfferRef = useRef(null);
@@ -486,14 +481,16 @@ function DriverMainApp() {
   useEffect(() => {
     if (!user?.id || !token) return; loadWallet(); loadQuests(); loadSurge();
     const socket = io(API, { transports: ['websocket'] });
-    socket.on('connect', () => socket.emit('join_room', { role: 'DRIVER', userId: user.id }));
-    socket.on('new_ride_request', (ride) => {
+      setCommSocket(socket);
+      socket.on('connect', () => socket.emit('join_room', { role: 'DRIVER', userId: user.id }));
+      socket.on('new_ride_request', (ride) => {
       const cur = activeRideRef.current; if (cur && (cur.status !== 'STARTED' || queuedRideRef.current)) return;
       setAvailableRides((prev) => [ride, ...prev.filter((r) => r.id !== ride.id)]);
       triggerRidePopup(ride);
       if (appStateRef.current !== 'active') showOverlayOfferNow(ride);
     });
     socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
+    socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL' }));
     socket.on('bid_accepted', (ride) => { stopRingtone(); FloatingBubble?.hideRideOffer?.(); setActiveRide(ride); setAvailableRides([]); setSkippedIds([]); showToast('Bid Accepted!', 'Rider chose your bid!', 'checkmark-circle'); });
     socket.on('fare_proposal_responded', (d) => {
       if (d?.ride) setActiveRide((prev) => ({ ...(prev || {}), ...d.ride }));
@@ -1207,7 +1204,7 @@ function DriverMainApp() {
           peerPhone={activeRide.rider_phone}
           token={token}
           API={API}
-          socket={socket}
+          socket={commSocket}
           lang={lang}
         />
       )}

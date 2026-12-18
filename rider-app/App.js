@@ -171,12 +171,7 @@ function RiderMainApp() {
   const [walletModal, setWalletModal] = useState(false);
 const [busModal, setBusModal] = useState(false);
 const [commModal, setCommModal] = useState({ visible: false, mode: 'CHAT' });
-  useEffect(() => {
-    if (!socket) return;
-    const onIncoming = () => setCommModal({ visible: true, mode: 'CALL' });
-    socket.on('online_call_incoming', onIncoming);
-    return () => socket.off('online_call_incoming', onIncoming);
-  }, [socket]);
+const [commSocket, setCommSocket] = useState(null);
 const [walletBal, setWalletBal] = useState(0);
 useEffect(() => {
   if (!token) return;
@@ -343,6 +338,8 @@ useEffect(() => {
     if (!user?.id || !token) return;
     loadHistory();
     const socket = io(API, { transports: ['websocket'] });
+    setCommSocket(socket);
+      socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL' }));
     socket.on('connect', () => socket.emit('join_room', { role: 'RIDER', userId: user.id }));
     socket.on('new_ride_bid', (data) => {
       if (data?.bid && activeRideRef.current?.id === data.ride_id) {
@@ -1032,7 +1029,7 @@ useEffect(() => {
       <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={(u) => { setUser(u); saveSession(token, u); }} onLogout={clearSession} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={setPromoCode} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
       <WalletModal visible={walletModal} onClose={() => setWalletModal(false)} token={token} API={API} lang={lang} onBalanceUpdated={(b) => setWalletBal(b)} />
 <LocalBusModal visible={busModal} onClose={() => setBusModal(false)} token={token} API={API} lang={lang} onOpenWallet={() => setWalletModal(true)} onBalanceUpdated={(b) => setWalletBal(b)} />
-      {activeRide && <RideCommModal visible={commModal.visible} mode={commModal.mode} onClose={() => setCommModal({ visible: false, mode: 'CHAT' })} rideId={activeRide.id} role="RIDER" peerName={activeRide.driver_name} peerAvatar={activeRide.driver_avatar} peerPhone={activeRide.driver_phone} token={token} API={API} socket={socket} lang={lang} />}
+      {activeRide && <RideCommModal visible={commModal.visible} mode={commModal.mode} onClose={() => setCommModal({ visible: false, mode: 'CHAT' })} rideId={activeRide.id} role="RIDER" peerName={activeRide.driver_name} peerAvatar={activeRide.driver_avatar} peerPhone={activeRide.driver_phone} token={token} API={API} socket={commSocket} lang={lang} />}
       <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
     </View>
   );
