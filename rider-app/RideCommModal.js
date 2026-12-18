@@ -1,15 +1,47 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal, View, Text, TouchableOpacity, TextInput, FlatList,
-  ActivityIndicator, Alert, StyleSheet, KeyboardAvoidingView, Platform, Animated
+  ActivityIndicator, Alert, StyleSheet, KeyboardAvoidingView, Platform, Animated, Vibration
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, createAudioPlayer } from 'expo-audio';
 import * as FileSystem from 'expo-file-system/legacy';
 import axios from 'axios';
 
+function makeToneWavB64(isIncoming) {
+  const sr = 8000, dur = isIncoming ? 1.4 : 1.6, n = Math.floor(sr * dur);
+  const buf = new Uint8Array(44 + n * 2);
+  const w32 = (o, v) => { buf[o]=v&255; buf[o+1]=(v>>8)&255; buf[o+2]=(v>>16)&255; buf[o+3]=(v>>24)&255; };
+  const w16 = (o, v) => { buf[o]=v&255; buf[o+1]=(v>>8)&255; };
+  'RIFF'.split('').forEach((c,i)=>buf[i]=c.charCodeAt(0)); w32(4, 36 + n*2);
+  'WAVEfmt '.split('').forEach((c,i)=>buf[8+i]=c.charCodeAt(0)); w32(16,16); w16(20,1); w16(22,1); w32(24,sr); w32(28,sr*2); w16(32,2); w16(34,16);
+  'data'.split('').forEach((c,i)=>buf[36+i]=c.charCodeAt(0)); w32(40, n*2);
+  const notes = isIncoming ? [523.25, 659.25, 783.99, 1046.5] : [440, 480];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr; let s = 0;
+    if (isIncoming) {
+      const idx = Math.floor(t / 0.22);
+      if (idx < notes.length) {
+        const lt = t - idx * 0.22, env = Math.exp(-lt * 6);
+        s = Math.sin(2 * Math.PI * notes[idx] * t) * 0.45 * env;
+      }
+    } else if (t < 0.75) {
+      s = (Math.sin(2 * Math.PI * 440 * t) + Math.sin(2 * Math.PI * 480 * t)) * 0.18;
+    }
+    const val = Math.max(-32767, Math.min(32767, Math.round(s * 32767)));
+    w16(44 + i * 2, val < 0 ? val + 65536 : val);
+  }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < buf.length; i += 3) {
+    const a = buf[i], b = i+1 < buf.length ? buf[i+1] : 0, c = i+2 < buf.length ? buf[i+2] : 0;
+    out += chars[a>>2] + chars[((a&3)<<4)|(b>>4)] + (i+1<buf.length?chars[((b&15)<<2)|(c>>6)]:'=') + (i+2<buf.length?chars[c&63]:'=');
+  }
+  return out;
+}
+
 export default function RideCommModal({
-  visible, mode = 'CHAT', onClose, rideId, role,
+  visible, mode = 'CHAT', incoming = false, onClose, rideId, role,
   peerName, peerAvatar, peerPhone, peerRating = '5.0',
   token, API, socket, lang = 'bn'
 }) {
@@ -18,7 +50,7 @@ export default function RideCommModal({
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [callState, setCallState] = useState('IDLE'); // 'IDLE' | 'DIALING' | 'INCOMING' | 'CONNECTED'
+  const [callState, setCallState] = useState('IDLE');
   const [callSec, setCallSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(true);
@@ -29,9 +61,41 @@ export default function RideCommModal({
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const flatListRef = useRef(null);
   const timerRef = useRef(null);
+  const ringRef = useRef(null);
   const peerRole = role === 'RIDER' ? 'DRIVER' : 'RIDER';
 
-  useEffect(() => { setActiveTab(mode); }, [mode, visible]);
+  const stopRing = () => {
+    try { ringRef.current?.pause(); ringRef.current?.remove?.(); } catch {}
+    ringRef.current = null;
+    try { Vibration.cancel(); } catch {}
+  };
+
+  useEffect(() => {
+    setActiveTab(mode);
+    if (visible && incoming) { setCallState('INCOMING'); setActiveTab('CALL'); }
+    if (!visible) stopRing();
+  }, [mode, visible, incoming]);
+
+  useEffect(() => {
+    if (visible && (callState === 'INCOMING' || callState === 'DIALING')) {
+      (async () => {
+        try {
+          stopRing();
+          await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+          const fname = callState === 'INCOMING' ? 'z_in_ring.wav' : 'z_out_dial.wav';
+          const uri = `${FileSystem.cacheDirectory}${fname}`;
+          await FileSystem.writeAsStringAsync(uri, makeToneWavB64(callState === 'INCOMING'), { encoding: 'base64' });
+          const p = createAudioPlayer({ uri });
+          p.loop = true; p.volume = 1.0; p.play();
+          ringRef.current = p;
+        } catch {}
+      })();
+      if (callState === 'INCOMING') { try { Vibration.vibrate([0, 600, 400], true); } catch {} }
+      return () => stopRing();
+    } else {
+      stopRing();
+    }
+  }, [visible, callState]);
 
   useEffect(() => {
     if (callState === 'DIALING' || callState === 'INCOMING') {

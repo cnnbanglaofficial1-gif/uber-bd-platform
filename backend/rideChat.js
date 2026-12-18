@@ -50,18 +50,37 @@ function registerRideChatRoutes(app, { pool, io, auth }) {
       res.json({ message: msg });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  const ridePeersCache = new Map();
+  async function getTargetRoom(d) {
+    if (d?.toRole && d?.toId) return `${d.toRole.toLowerCase()}_${d.toId}`;
+    if (!d?.rideId) return null;
+    let peers = ridePeersCache.get(Number(d.rideId));
+    if (!peers) {
+      const r = (await pool.query('SELECT rider_id, driver_id FROM rides WHERE id = $1', [d.rideId])).rows[0];
+      if (r) { peers = r; ridePeersCache.set(Number(d.rideId), peers); }
+    }
+    if (!peers) return null;
+    if (d.toRole === 'DRIVER' && peers.driver_id) return `driver_${peers.driver_id}`;
+    if (d.toRole === 'RIDER' && peers.rider_id) return `rider_${peers.rider_id}`;
+    return null;
+  }
+
   io.on('connection', (socket) => {
-    socket.on('online_call_ring', (d) => {
-      if (d?.toRole && d?.toId) io.to(`${d.toRole.toLowerCase()}_${d.toId}`).emit('online_call_incoming', d);
+    socket.on('online_call_ring', async (d) => {
+      const rm = await getTargetRoom(d);
+      if (rm) io.to(rm).emit('online_call_incoming', d);
     });
-    socket.on('online_call_answer', (d) => {
-      if (d?.toRole && d?.toId) io.to(`${d.toRole.toLowerCase()}_${d.toId}`).emit('online_call_answered', d);
+    socket.on('online_call_answer', async (d) => {
+      const rm = await getTargetRoom(d);
+      if (rm) io.to(rm).emit('online_call_answered', d);
     });
-    socket.on('online_call_end', (d) => {
-      if (d?.toRole && d?.toId) io.to(`${d.toRole.toLowerCase()}_${d.toId}`).emit('online_call_ended', d);
+    socket.on('online_call_end', async (d) => {
+      const rm = await getTargetRoom(d);
+      if (rm) io.to(rm).emit('online_call_ended', d);
     });
-    socket.on('online_call_voice', (d) => {
-      if (d?.toRole && d?.toId) io.to(`${d.toRole.toLowerCase()}_${d.toId}`).emit('online_call_voice_chunk', d);
+    socket.on('online_call_voice', async (d) => {
+      const rm = await getTargetRoom(d);
+      if (rm) io.to(rm).emit('online_call_voice_chunk', d);
     });
   });
 }

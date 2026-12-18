@@ -339,7 +339,7 @@ useEffect(() => {
     loadHistory();
     const socket = io(API, { transports: ['websocket'] });
     setCommSocket(socket);
-      socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL' }));
+      socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL', incoming: true }));
     socket.on('connect', () => socket.emit('join_room', { role: 'RIDER', userId: user.id }));
     socket.on('new_ride_bid', (data) => {
       if (data?.bid && activeRideRef.current?.id === data.ride_id) {
@@ -885,7 +885,8 @@ useEffect(() => {
         <RideCommModal
           visible={commModal.visible}
           mode={commModal.mode}
-          onClose={() => setCommModal({ visible: false, mode: 'CHAT' })}
+          incoming={!!commModal.incoming}
+          onClose={() => setCommModal({ visible: false, mode: 'CHAT', incoming: false })}
           rideId={activeRide.id}
           role="RIDER"
           peerName={activeRide.driver_name}

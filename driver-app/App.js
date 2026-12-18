@@ -490,7 +490,7 @@ function DriverMainApp() {
       if (appStateRef.current !== 'active') showOverlayOfferNow(ride);
     });
     socket.on('ride_offer_cancelled', ({ id }) => { setAvailableRides((prev) => prev.filter((r) => r.id !== id)); });
-    socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL' }));
+    socket.on('online_call_incoming', () => setCommModal({ visible: true, mode: 'CALL', incoming: true }));
     socket.on('bid_accepted', (ride) => { stopRingtone(); FloatingBubble?.hideRideOffer?.(); setActiveRide(ride); setAvailableRides([]); setSkippedIds([]); showToast('Bid Accepted!', 'Rider chose your bid!', 'checkmark-circle'); });
     socket.on('fare_proposal_responded', (d) => {
       if (d?.ride) setActiveRide((prev) => ({ ...(prev || {}), ...d.ride }));
@@ -1195,7 +1195,8 @@ function DriverMainApp() {
         <RideCommModal
           visible={commModal.visible}
           mode={commModal.mode}
-          onClose={() => setCommModal({ visible: false, mode: 'CHAT' })}
+          incoming={!!commModal.incoming}
+          onClose={() => setCommModal({ visible: false, mode: 'CHAT', incoming: false })}
           rideId={activeRide.id}
           role="DRIVER"
           peerName={activeRide.rider_name}
