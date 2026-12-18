@@ -881,6 +881,22 @@ useEffect(() => {
             )}
           </View>
         )}
+        {activeRide && (
+        <RideCommModal
+          visible={commModal.visible}
+          mode={commModal.mode}
+          onClose={() => setCommModal({ visible: false, mode: 'CHAT' })}
+          rideId={activeRide.id}
+          role="RIDER"
+          peerName={activeRide.driver_name}
+          peerAvatar={activeRide.driver_avatar}
+          peerPhone={activeRide.driver_phone}
+          token={token}
+          API={API}
+          socket={commSocket}
+          lang={lang}
+        />
+      )}
 
         <Modal visible={!!fareProposal} transparent animationType="fade">
           <View style={styles.modalBg}><View style={[styles.cancelCard, { padding: 22, borderRadius: 24, margin: 16 }]}>
