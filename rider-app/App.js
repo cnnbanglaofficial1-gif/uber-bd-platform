@@ -19,6 +19,7 @@ import AccountModal from './AccountModal';
 import ServicesModal from './ServicesModal';
 import WalletModal from './WalletModal';
 import LocalBusModal from './LocalBusModal';
+import RideCommModal from './RideCommModal';
 import BloodHospitalModal from './BloodHospitalModal';
 import SupportAndSafetyModal from './SupportAndSafetyModal';
 import SplashScreen from './SplashScreen';
@@ -169,6 +170,13 @@ function RiderMainApp() {
   const [pubSettings, setPubSettings] = useState({});
   const [walletModal, setWalletModal] = useState(false);
 const [busModal, setBusModal] = useState(false);
+const [commModal, setCommModal] = useState({ visible: false, mode: 'CHAT' });
+  useEffect(() => {
+    if (!socket) return;
+    const onIncoming = () => setCommModal({ visible: true, mode: 'CALL' });
+    socket.on('online_call_incoming', onIncoming);
+    return () => socket.off('online_call_incoming', onIncoming);
+  }, [socket]);
 const [walletBal, setWalletBal] = useState(0);
 useEffect(() => {
   if (!token) return;
@@ -846,8 +854,23 @@ useEffect(() => {
                 <TouchableOpacity style={styles.driverStrip} onPress={() => setModalMode('DRIVER_PROFILE')}>
                   {activeRide.driver_avatar ? <Image source={{ uri: activeRide.driver_avatar }} style={styles.drvImg} /> : <View style={styles.drvImgPlaceholder}><Ionicons name="person" size={24} color="#00D2B8" /></View>}
                   <View style={{ flex: 1 }}><Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>{activeRide.driver_name} • {activeRide.driver_rating || '4.9'} ★</Text><Text style={{ fontSize: 12, fontWeight: '700', color: '#00D2B8' }}>{activeRide.plate_number}</Text></View>
-                  <TouchableOpacity style={styles.callCircle} onPress={() => Linking.openURL(`tel:${activeRide.driver_phone}`)}><Ionicons name="call" size={18} color="#0F172A" /></TouchableOpacity>
-                  <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#0F172A' }]} onPress={openRiderNavigation}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
+                {/* 1. Free Online Audio Call (Indigo) */}
+              <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#6366F1' }]} onPress={() => setCommModal({ visible: true, mode: 'CALL' })}>
+                <Ionicons name="call" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+              {/* 2. In-App Live Chat (Teal) */}
+              <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#00D2B8' }]} onPress={() => setCommModal({ visible: true, mode: 'CHAT' })}>
+                <Ionicons name="chatbubble-ellipses" size={18} color="#0F172A" />
+              </TouchableOpacity>
+              {/* 3. Regular SIM Call (Lime Green) */}
+              <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.driver_phone}`)}>
+                <Ionicons name="call" size={18} color="#0F172A" />
+              </TouchableOpacity>
+              {/* 4. Navigation (Dark) */}
+              <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#0F172A' }]} onPress={openRiderNavigation}>
+                <Ionicons name="navigate" size={18} color="#00D2B8" />
+              </TouchableOpacity>
+                <TouchableOpacity style={[styles.callCircle, { backgroundColor: '#0F172A' }]} onPress={openRiderNavigation}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity>
                 </TouchableOpacity>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <TouchableOpacity style={[styles.grayPillBtn, { flex: 1 }]} onPress={() => Share.share({ message: `Zoddir Trip: ${activeRide.driver_name} (${activeRide.plate_number})` })}><Ionicons name="share-social" size={16} color="#0F172A" /><Text style={{ fontWeight: '700', fontSize: 13 }}>{t.shareTrip}</Text></TouchableOpacity>
@@ -1009,6 +1032,7 @@ useEffect(() => {
       <AccountModal visible={!!modalMode} mode={modalMode} onClose={() => setModalMode(null)} user={user} token={token} API={API} onUpdateUser={(u) => { setUser(u); saveSession(token, u); }} onLogout={clearSession} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} promoCode={promoCode} setPromoCode={setPromoCode} driverInfo={activeRide} lang={lang} setLang={setLang} pubSettings={pubSettings} />
       <WalletModal visible={walletModal} onClose={() => setWalletModal(false)} token={token} API={API} lang={lang} onBalanceUpdated={(b) => setWalletBal(b)} />
 <LocalBusModal visible={busModal} onClose={() => setBusModal(false)} token={token} API={API} lang={lang} onOpenWallet={() => setWalletModal(true)} onBalanceUpdated={(b) => setWalletBal(b)} />
+      {activeRide && <RideCommModal visible={commModal.visible} mode={commModal.mode} onClose={() => setCommModal({ visible: false, mode: 'CHAT' })} rideId={activeRide.id} role="RIDER" peerName={activeRide.driver_name} peerAvatar={activeRide.driver_avatar} peerPhone={activeRide.driver_phone} token={token} API={API} socket={socket} lang={lang} />}
       <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
     </View>
   );

@@ -21,6 +21,7 @@ import SplashScreen from './SplashScreen';
 import ZoddirLogo from './ZoddirLogo';
 import { PaymentLogo } from './BrandIcons';
 import { STRINGS } from './i18n';
+import RideCommModal from './RideCommModal';
 
 function getGoogleSignin() {
   try {
@@ -270,6 +271,13 @@ function DriverMainApp() {
   const [offerSec, setOfferSec] = useState(10); const [bidAmount, setBidAmount] = useState(''); const [bidNote, setBidNote] = useState('');
   const [proposeAmt, setProposeAmt] = useState('');
   const [activeRide, setActiveRide] = useState(null); const [queuedRide, setQueuedRide] = useState(null);
+  const [commModal, setCommModal] = useState({ visible: false, mode: 'CHAT' });
+  useEffect(() => {
+    if (!socket) return;
+    const onIncoming = () => setCommModal({ visible: true, mode: 'CALL' });
+    socket.on('online_call_incoming', onIncoming);
+    return () => socket.off('online_call_incoming', onIncoming);
+  }, [socket]);
   const activeRideRef = useRef(null); const queuedRideRef = useRef(null); const isOnlineRef = useRef(false);
   const tokenRef = useRef(''); const appStateRef = useRef(AppState.currentState);
   const currentOfferRef = useRef(null);
@@ -994,7 +1002,24 @@ function DriverMainApp() {
                           <View style={styles.routeIconRow}><View style={styles.sqNavy} /><Text style={{ fontSize: 12, color: themeTxt, fontWeight: '800', flex: 1 }} numberOfLines={2}>Drop: {activeRide.drop_address}</Text></View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}><PaymentLogo method={activeRide.payment_method} size={22} /><Text style={{ fontSize: 14, fontWeight: '900', color: '#10b981' }}>৳{Number(activeRide.final_fare) > 0 ? activeRide.final_fare : activeRide.estimated_fare}</Text></View>
                         </View>
-                        <View style={{ gap: 6, marginLeft: 8 }}><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}><Ionicons name="call" size={18} color="#0F172A" /></TouchableOpacity><TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={openGoogleMapsNav}><Ionicons name="navigate" size={18} color="#00D2B8" /></TouchableOpacity></View>
+                        <View style={{ gap: 6, marginLeft: 8 }}>
+                        {/* 1. Free Online Audio Call (Indigo) */}
+                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#6366F1' }]} onPress={() => setCommModal({ visible: true, mode: 'CALL' })}>
+                      <Ionicons name="call" size={18} color="#FFFFFF" />
+                    </TouchableOpacity>
+                    {/* 2. In-App Live Chat (Teal) */}
+                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#00D2B8' }]} onPress={() => setCommModal({ visible: true, mode: 'CHAT' })}>
+                      <Ionicons name="chatbubble-ellipses" size={18} color="#0F172A" />
+                    </TouchableOpacity>
+                    {/* 3. Regular SIM Call (Lime Green) */}
+                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#A3E635' }]} onPress={() => Linking.openURL(`tel:${activeRide.rider_phone}`)}>
+                      <Ionicons name="call" size={18} color="#0F172A" />
+                    </TouchableOpacity>
+                    {/* 4. Navigation (Dark) */}
+                    <TouchableOpacity style={[styles.roundIcon, { backgroundColor: '#0F172A' }]} onPress={() => openGoogleMapsNav()}>
+                      <Ionicons name="navigate" size={18} color="#00D2B8" />
+                    </TouchableOpacity>
+                        </View>
                       </View>
                       {activeRide.status === 'ACCEPTED' && (
               <View style={{ gap: 8 }}>
@@ -1170,6 +1195,22 @@ function DriverMainApp() {
 
       <DriverMenus screen={menuScreen} setScreen={setMenuScreen} onClose={() => setMenuScreen(null)} user={user} token={token} API={API} onRefreshUser={() => refreshProfile()} onLogout={clearSession} wallet={wallet} txns={txns} withdraws={withdraws} duePayments={duePayments} onReloadWallet={loadWallet} lang={lang} setLang={setLang} nightMode={nightMode} setNightMode={setNightMode} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} onOpenSafety={() => setSsModal('SAFETY')} onOpenSupport={() => setSsModal('SUPPORT')} />
       <SupportAndSafetyModal visible={!!ssModal} mode={ssModal} onClose={() => setSsModal(null)} token={token} API={API} lang={lang} recordOnTrip={recordOnTrip} setRecordOnTrip={setRecordOnTrip} savedTripAudioUri={savedTripAudioUri} />
+      {activeRide && (
+        <RideCommModal
+          visible={commModal.visible}
+          mode={commModal.mode}
+          onClose={() => setCommModal({ visible: false, mode: 'CHAT' })}
+          rideId={activeRide.id}
+          role="DRIVER"
+          peerName={activeRide.rider_name}
+          peerAvatar={activeRide.rider_avatar}
+          peerPhone={activeRide.rider_phone}
+          token={token}
+          API={API}
+          socket={socket}
+          lang={lang}
+        />
+      )}
     </View>
   );
 }
