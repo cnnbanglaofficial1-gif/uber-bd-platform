@@ -116,7 +116,6 @@ function makeToneWavB64(isIncoming) {
   }
   return out;
 }
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as FileSystem from 'expo-file-system/legacy';
 
 export default function RideCommModal({
