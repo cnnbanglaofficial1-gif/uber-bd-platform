@@ -11,7 +11,14 @@ const WEBRTC_AUDIO_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/></h
 <audio id="remoteAudio" autoplay playsinline></audio>
 <script>
   let pc = null, localStream = null;
-  const cfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+  const cfg = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:openrelay.metered.ca:80' },
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelay', credential: 'openrelay' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelay', credential: 'openrelay' }
+    ]
+  };
   function post(type, payload) { window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload })); }
 
   async function getStream() {
@@ -172,6 +179,7 @@ export default function RideCommModal({
     if (callState === 'CONNECTED') {
       stopRing();
       setCallSec(0);
+      setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldRouteThroughEarpiece: false }).catch(() => {});
       timerRef.current = setInterval(() => setCallSec(s => s + 1), 1000);
       const waveLoop = Animated.loop(
         Animated.sequence([
@@ -283,16 +291,18 @@ export default function RideCommModal({
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* Hidden Native WebRTC Audio Engine */}
-        <View style={{ width: 0, height: 0, opacity: 0, position: 'absolute' }}>
+        <View style={{ width: 1, height: 1, opacity: 0.01, position: 'absolute' }}>
           <WebView
             ref={webRtcRef}
-            source={{ html: WEBRTC_AUDIO_HTML }}
+            source={{ html: WEBRTC_AUDIO_HTML, baseUrl: 'https://uber-bd-platform.onrender.com' }}
             onMessage={onWebRtcBridgeMessage}
             mediaCapturePermissionGrantType="grant"
             onPermissionRequest={(req) => req.grant(req.getResources())}
             allowsInlineMediaPlayback={true}
+            mediaPlaybackRequiresUserAction={false}
             javaScriptEnabled={true}
             domStorageEnabled={true}
+            mixedContentMode="always"
           />
         </View>
 
