@@ -5,85 +5,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
-import axios from 'axios';
 import { AudioModule, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-
-const WEBRTC_AUDIO_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/></head><body>
-<audio id="remoteAudio" autoplay playsinline></audio>
-<script>
-  let pc = null, localStream = null;
-  const cfg = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:openrelay.metered.ca:80' },
-      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelay', credential: 'openrelay' },
-      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelay', credential: 'openrelay' }
-    ]
-  };
-  function post(type, payload) { window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload })); }
-
-  async function getStream() {
-    if (!localStream) {
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false
-      });
-    }
-    return localStream;
-  }
-
-  function setupPeer() {
-    if (pc) return pc;
-    pc = new RTCPeerConnection(cfg);
-    pc.ontrack = (e) => {
-      const el = document.getElementById('remoteAudio');
-      if (el && e.streams[0]) { el.srcObject = e.streams[0]; el.play().catch(()=>{}); }
-    };
-    pc.onicecandidate = (e) => { if (e.candidate) post('ICE', e.candidate); };
-    return pc;
-  }
-
-  window.startCallOffer = async function() {
-    try {
-      const s = await getStream();
-      const p = setupPeer();
-      s.getTracks().forEach(t => p.addTrack(t, s));
-      const off = await p.createOffer();
-      await p.setLocalDescription(off);
-      post('OFFER', off);
-    } catch (e) { post('ERR', e.message); }
-  };
-
-  window.handleOffer = async function(off) {
-    try {
-      const s = await getStream();
-      const p = setupPeer();
-      s.getTracks().forEach(t => p.addTrack(t, s));
-      await p.setRemoteDescription(new RTCSessionDescription(off));
-      const ans = await p.createAnswer();
-      await p.setLocalDescription(ans);
-      post('ANSWER', ans);
-    } catch (e) { post('ERR', e.message); }
-  };
-
-  window.handleAnswer = async function(ans) {
-    try { if (pc) await pc.setRemoteDescription(new RTCSessionDescription(ans)); } catch (e) {}
-  };
-
-  window.handleIce = async function(cand) {
-    try { if (pc) await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
-  };
-
-  window.setMicMuted = function(muted) {
-    if (localStream) localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
-  };
-
-  window.closeCall = function() {
-    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-    if (pc) { pc.close(); pc = null; }
-    const el = document.getElementById('remoteAudio');
-    if (el) el.srcObject = null;
-  };
-</script></body></html>`;
+import * as FileSystem from 'expo-file-system/legacy';
+import axios from 'axios';
 
 function makeToneWavB64(isIncoming) {
   const sr = 8000, dur = isIncoming ? 1.4 : 1.6, n = Math.floor(sr * dur);
@@ -116,7 +40,6 @@ function makeToneWavB64(isIncoming) {
   }
   return out;
 }
-import * as FileSystem from 'expo-file-system/legacy';
 
 export default function RideCommModal({
   visible, mode = 'CHAT', incoming = false, onClose, rideId, role,
@@ -128,13 +51,16 @@ export default function RideCommModal({
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [callState, setCallState] = useState('IDLE'); // 'IDLE' | 'DIALING' | 'INCOMING' | 'CONNECTED'
+  const [callState, setCallState] = useState('IDLE');
   const [callSec, setCallSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(true);
   const [audioStatus, setAudioStatus] = useState('');
 
   const webRtcRef = useRef(null);
+  const webReadyRef = useRef(false);
+  const isCallerRef = useRef(false);
+  const offerSentRef = useRef(false);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const flatListRef = useRef(null);
   const timerRef = useRef(null);
@@ -147,13 +73,40 @@ export default function RideCommModal({
     try { Vibration.cancel(); } catch {}
   };
 
+  const triggerOffer = () => {
+    if (!isCallerRef.current || offerSentRef.current) return;
+    offerSentRef.current = true;
+    setAudioStatus('Starting mic...');
+    setTimeout(() => {
+      webRtcRef.current?.injectJavaScript?.(
+        'window.startCallOffer ? window.startCallOffer() : window.ReactNativeWebView.postMessage(JSON.stringify({type:"ERR",payload:"Page not loaded"})); true;'
+      );
+    }, 350);
+  };
+
+  const resetCallRefs = () => {
+    stopRing();
+    isCallerRef.current = false;
+    offerSentRef.current = false;
+    setIsMuted(false);
+    setAudioStatus('');
+    webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;');
+  };
+
   useEffect(() => {
     setActiveTab(mode);
-    if (visible && incoming) { setCallState('INCOMING'); setActiveTab('CALL'); }
-    if (!visible) { stopRing(); webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;'); }
+    if (visible && incoming) {
+      isCallerRef.current = false;
+      offerSentRef.current = false;
+      setCallState('INCOMING');
+      setActiveTab('CALL');
+    }
+    if (!visible) {
+      resetCallRefs();
+      setCallState('IDLE');
+    }
   }, [mode, visible, incoming]);
 
-  // Ringtone / Dial tone loop
   useEffect(() => {
     if (visible && (callState === 'INCOMING' || callState === 'DIALING')) {
       (async () => {
@@ -175,19 +128,16 @@ export default function RideCommModal({
     }
   }, [visible, callState]);
 
-  // Connected Timer & Voice Waves
   useEffect(() => {
     if (callState === 'CONNECTED') {
       stopRing();
       setCallSec(0);
       setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldRouteThroughEarpiece: false }).catch(() => {});
       timerRef.current = setInterval(() => setCallSec(s => s + 1), 1000);
-      const waveLoop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.28, duration: 650, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 650, useNativeDriver: true })
-        ])
-      );
+      const waveLoop = Animated.loop(Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1.28, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 650, useNativeDriver: true })
+      ]));
       waveLoop.start();
       return () => { clearInterval(timerRef.current); waveLoop.stop(); };
     } else {
@@ -195,7 +145,17 @@ export default function RideCommModal({
     }
   }, [callState]);
 
-  // Socket listener for Chat & Real-Time WebRTC Call
+  const loadChat = async () => {
+    if (!rideId || !token) return;
+    try {
+      setLoading(true);
+      const res = await axios.get(`${API}/api/rides/${rideId}/chat`, { headers: { Authorization: `Bearer ${token}` } });
+      setMessages(res.data?.messages || []);
+    } catch {} finally { setLoading(false); }
+  };
+
+  useEffect(() => { if (visible && activeTab === 'CHAT') loadChat(); }, [visible, activeTab, rideId]);
+
   useEffect(() => {
     if (!socket) return;
     const onMsg = (msg) => {
@@ -205,22 +165,25 @@ export default function RideCommModal({
       }
     };
     const onCallIn = (d) => {
-      if (Number(d.rideId) === Number(rideId)) { setCallState('INCOMING'); setActiveTab('CALL'); }
+      if (Number(d.rideId) === Number(rideId)) {
+        isCallerRef.current = false;
+        offerSentRef.current = false;
+        setCallState('INCOMING');
+        setActiveTab('CALL');
+      }
     };
     const onCallAns = (d) => {
       if (Number(d.rideId) === Number(rideId)) {
-        setCallState('CONNECTED');
         stopRing();
+        setCallState('CONNECTED');
         setAudioStatus('Connecting audio...');
-        setTimeout(() => {
-          AudioModule.requestRecordingPermissionsAsync().catch(() => {});
-          webRtcRef.current?.injectJavaScript?.('window.startCallOffer && window.startCallOffer(); true;');
-        }, 300);
+        AudioModule.requestRecordingPermissionsAsync().catch(() => {});
+        if (webReadyRef.current) triggerOffer();
       }
     };
     const onCallEnd = (d) => {
       if (Number(d.rideId) === Number(rideId)) {
-        webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;');
+        resetCallRefs();
         setCallState('IDLE');
         if (activeTab === 'CALL') onClose();
       }
@@ -246,7 +209,6 @@ export default function RideCommModal({
       socket.off('online_call_signal', onSignal);
     };
   }, [socket, rideId, activeTab]);
-
   const onWebRtcBridgeMessage = (e) => {
     try {
       const data = JSON.parse(e.nativeEvent.data);
@@ -260,20 +222,27 @@ export default function RideCommModal({
     } catch {}
   };
 
-  const startOnlineCall = () => {
+  const startOnlineCall = async () => {
+    isCallerRef.current = true;
+    offerSentRef.current = false;
+    setAudioStatus('');
+    try { await AudioModule.requestRecordingPermissionsAsync(); } catch {}
     setCallState('DIALING');
     socket?.emit('online_call_ring', { rideId, fromRole: role, toRole: peerRole, fromName: role === 'RIDER' ? 'Rider' : 'Driver' });
   };
+
   const acceptCall = async () => {
+    isCallerRef.current = false;
+    offerSentRef.current = false;
     try { await AudioModule.requestRecordingPermissionsAsync(); } catch {}
     stopRing();
     setAudioStatus('Connecting audio...');
     setCallState('CONNECTED');
     socket?.emit('online_call_answer', { rideId, toRole: peerRole });
   };
+
   const endCall = () => {
-    webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;');
-    stopRing();
+    resetCallRefs();
     setCallState('IDLE');
     socket?.emit('online_call_end', { rideId, toRole: peerRole });
     if (activeTab === 'CALL') onClose();
@@ -303,14 +272,19 @@ export default function RideCommModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* Hidden Native WebRTC Audio Engine */}
         <View style={{ width: 1, height: 1, opacity: 0.01, position: 'absolute' }}>
           <WebView
             ref={webRtcRef}
             source={{ uri: `${API}/webrtc-call.html` }}
+            originWhitelist={['*']}
             onMessage={onWebRtcBridgeMessage}
+            onLoadEnd={() => {
+              webReadyRef.current = true;
+              if (isCallerRef.current && callState === 'CONNECTED') triggerOffer();
+            }}
+            onError={(e) => setAudioStatus('⚠️ WebErr: ' + (e.nativeEvent?.description || 'Failed'))}
+            onHttpError={(e) => setAudioStatus('⚠️ HTTP ' + e.nativeEvent?.statusCode)}
             mediaCapturePermissionGrantType="grant"
-            onPermissionRequest={(req) => req.grant(req.getResources())}
             allowsInlineMediaPlayback={true}
             mediaPlaybackRequiresUserAction={false}
             javaScriptEnabled={true}
@@ -336,7 +310,6 @@ export default function RideCommModal({
           <View style={{ width: 40 }} />
         </View>
 
-        {/* 1. REAL-TIME TWO-WAY HANDS-FREE WEBRTC CALL SCREEN */}
         {activeTab === 'CALL' ? (
           <View style={styles.callContainer}>
             <View style={styles.callAvatarWrap}>
@@ -354,13 +327,15 @@ export default function RideCommModal({
               {callState === 'DIALING' && (bn ? 'কল হচ্ছে... (Ringing)' : 'Ringing...')}
               {callState === 'INCOMING' && (bn ? 'ইনকামিং অনলাইন কল...' : 'Incoming Online Call...')}
               {callState === 'CONNECTED' && `Connected • ${formatSec(callSec)}`}
-              {callState === 'CONNECTED' && !!audioStatus && (
-              <Text style={{ color: audioStatus.includes('⚠️') ? '#FB7185' : '#00D2B8', fontSize: 12, fontWeight: '700', marginTop: 6 }}>{audioStatus}</Text>
-            )}
               {callState === 'IDLE' && (bn ? 'অনলাইন অডিও কল' : 'Zoddir Audio Call')}
             </Text>
+            {callState === 'CONNECTED' && !!audioStatus && (
+              <Text style={[styles.audioStatusTxt, { color: audioStatus.includes('⚠️') ? '#FB7185' : '#00D2B8' }]}>
+                {audioStatus}
+              </Text>
+            )}
 
-            <View style={{ height: 60 }} />
+            <View style={{ height: 52 }} />
 
             {callState === 'INCOMING' ? (
               <View style={styles.incomingBtnRow}>
@@ -395,7 +370,6 @@ export default function RideCommModal({
             )}
           </View>
         ) : (
-          /* 2. IN-APP CHAT SCREEN */
           <View style={styles.chatContainer}>
             {loading ? (
               <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator size="small" color="#00D2B8" /></View>
@@ -426,7 +400,6 @@ export default function RideCommModal({
                 }
               />
             )}
-
             <View style={styles.chipsWrap}>
               <FlatList
                 horizontal showsHorizontalScrollIndicator={false} data={quickReplies} keyExtractor={(item) => item}
@@ -436,7 +409,6 @@ export default function RideCommModal({
                 contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}
               />
             </View>
-
             <View style={styles.inputBar}>
               <TextInput
                 style={styles.chatInput} value={inputText} onChangeText={setInputText}
@@ -470,7 +442,8 @@ const styles = StyleSheet.create({
   callPeerName: { color: '#FFFFFF', fontSize: 24, fontWeight: '900', marginTop: 4 },
   ratingBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#1E293B', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, marginTop: 6 },
   ratingTxt: { color: '#FACC15', fontWeight: '800', fontSize: 12 },
-  callStatusTxt: { color: '#A3E635', fontSize: 16, fontWeight: '800', marginTop: 18 },
+  callStatusTxt: { color: '#A3E635', fontSize: 16, fontWeight: '800', marginTop: 18, textAlign: 'center' },
+  audioStatusTxt: { fontSize: 12, fontWeight: '700', marginTop: 8, textAlign: 'center' },
   startCallBigBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#6366F1', paddingHorizontal: 32, paddingVertical: 16, borderRadius: 24, elevation: 6 },
   startCallBigTxt: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
   incomingBtnRow: { flexDirection: 'row', gap: 48, alignItems: 'center' },
