@@ -4,9 +4,78 @@ import {
   ActivityIndicator, Alert, StyleSheet, KeyboardAvoidingView, Platform, Animated, Vibration
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, createAudioPlayer } from 'expo-audio';
-import * as FileSystem from 'expo-file-system/legacy';
+import { WebView } from 'react-native-webview';
 import axios from 'axios';
+
+const WEBRTC_AUDIO_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/></head><body>
+<audio id="remoteAudio" autoplay playsinline></audio>
+<script>
+  let pc = null, localStream = null;
+  const cfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+  function post(type, payload) { window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload })); }
+
+  async function getStream() {
+    if (!localStream) {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false
+      });
+    }
+    return localStream;
+  }
+
+  function setupPeer() {
+    if (pc) return pc;
+    pc = new RTCPeerConnection(cfg);
+    pc.ontrack = (e) => {
+      const el = document.getElementById('remoteAudio');
+      if (el && e.streams[0]) { el.srcObject = e.streams[0]; el.play().catch(()=>{}); }
+    };
+    pc.onicecandidate = (e) => { if (e.candidate) post('ICE', e.candidate); };
+    return pc;
+  }
+
+  window.startCallOffer = async function() {
+    try {
+      const s = await getStream();
+      const p = setupPeer();
+      s.getTracks().forEach(t => p.addTrack(t, s));
+      const off = await p.createOffer();
+      await p.setLocalDescription(off);
+      post('OFFER', off);
+    } catch (e) { post('ERR', e.message); }
+  };
+
+  window.handleOffer = async function(off) {
+    try {
+      const s = await getStream();
+      const p = setupPeer();
+      s.getTracks().forEach(t => p.addTrack(t, s));
+      await p.setRemoteDescription(new RTCSessionDescription(off));
+      const ans = await p.createAnswer();
+      await p.setLocalDescription(ans);
+      post('ANSWER', ans);
+    } catch (e) { post('ERR', e.message); }
+  };
+
+  window.handleAnswer = async function(ans) {
+    try { if (pc) await pc.setRemoteDescription(new RTCSessionDescription(ans)); } catch (e) {}
+  };
+
+  window.handleIce = async function(cand) {
+    try { if (pc) await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+  };
+
+  window.setMicMuted = function(muted) {
+    if (localStream) localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+  };
+
+  window.closeCall = function() {
+    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+    if (pc) { pc.close(); pc = null; }
+    const el = document.getElementById('remoteAudio');
+    if (el) el.srcObject = null;
+  };
+</script></body></html>`;
 
 function makeToneWavB64(isIncoming) {
   const sr = 8000, dur = isIncoming ? 1.4 : 1.6, n = Math.floor(sr * dur);
@@ -39,6 +108,8 @@ function makeToneWavB64(isIncoming) {
   }
   return out;
 }
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import * as FileSystem from 'expo-file-system/legacy';
 
 export default function RideCommModal({
   visible, mode = 'CHAT', incoming = false, onClose, rideId, role,
@@ -50,14 +121,12 @@ export default function RideCommModal({
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [callState, setCallState] = useState('IDLE');
+  const [callState, setCallState] = useState('IDLE'); // 'IDLE' | 'DIALING' | 'INCOMING' | 'CONNECTED'
   const [callSec, setCallSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(true);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [recChatVoice, setRecChatVoice] = useState(false);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const webRtcRef = useRef(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const flatListRef = useRef(null);
   const timerRef = useRef(null);
@@ -73,9 +142,10 @@ export default function RideCommModal({
   useEffect(() => {
     setActiveTab(mode);
     if (visible && incoming) { setCallState('INCOMING'); setActiveTab('CALL'); }
-    if (!visible) stopRing();
+    if (!visible) { stopRing(); webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;'); }
   }, [mode, visible, incoming]);
 
+  // Ringtone / Dial tone loop
   useEffect(() => {
     if (visible && (callState === 'INCOMING' || callState === 'DIALING')) {
       (async () => {
@@ -97,107 +167,77 @@ export default function RideCommModal({
     }
   }, [visible, callState]);
 
+  // Connected Timer & Voice Waves
   useEffect(() => {
-    if (callState === 'DIALING' || callState === 'INCOMING') {
-      const loop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.25, duration: 800, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true })
-      ]));
-      loop.start();
-      return () => loop.stop();
-    } else if (callState === 'CONNECTED') {
-      pulseAnim.setValue(1);
+    if (callState === 'CONNECTED') {
+      stopRing();
       setCallSec(0);
       timerRef.current = setInterval(() => setCallSec(s => s + 1), 1000);
-      return () => clearInterval(timerRef.current);
+      const waveLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, { toValue: 1.28, duration: 650, useNativeDriver: true }),
+          Animated.timing(pulseAnim, { toValue: 1, duration: 650, useNativeDriver: true })
+        ])
+      );
+      waveLoop.start();
+      return () => { clearInterval(timerRef.current); waveLoop.stop(); };
     } else {
-      pulseAnim.setValue(1);
       clearInterval(timerRef.current);
     }
   }, [callState]);
 
-  const playBase64Audio = async (b64) => {
-    if (!b64) return;
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      const uri = `${FileSystem.cacheDirectory}rx_${Date.now()}.m4a`;
-      await FileSystem.writeAsStringAsync(uri, b64, { encoding: 'base64' });
-      const player = createAudioPlayer({ uri });
-      player.play();
-    } catch {}
-  };
-
-  const loadChat = async () => {
-    if (!rideId || !token) return;
-    try {
-      setLoading(true);
-      const res = await axios.get(`${API}/api/rides/${rideId}/chat`, { headers: { Authorization: `Bearer ${token}` } });
-      setMessages(res.data?.messages || []);
-    } catch {} finally { setLoading(false); }
-  };
-
-  useEffect(() => { if (visible && activeTab === 'CHAT') loadChat(); }, [visible, activeTab, rideId]);
-
+  // Socket listener for Chat & Real-Time WebRTC Call
   useEffect(() => {
     if (!socket) return;
     const onMsg = (msg) => {
       if (Number(msg.ride_id) === Number(rideId)) {
         setMessages(prev => [...prev.filter(m => m.id !== msg.id), msg]);
-        if (msg.msg_type === 'VOICE' && msg.sender_role !== role && msg.audio_b64) playBase64Audio(msg.audio_b64);
         setTimeout(() => flatListRef.current?.scrollToEnd?.({ animated: true }), 150);
       }
     };
-    const onCallIn = (d) => { if (Number(d.rideId) === Number(rideId)) { setCallState('INCOMING'); setActiveTab('CALL'); } };
-    const onCallAns = (d) => { if (Number(d.rideId) === Number(rideId)) setCallState('CONNECTED'); };
-    const onCallEnd = (d) => { if (Number(d.rideId) === Number(rideId)) { setCallState('IDLE'); if (activeTab === 'CALL') onClose(); } };
-    const onVoice = (d) => { if (Number(d.rideId) === Number(rideId) && d.audio_b64 && !isMuted) playBase64Audio(d.audio_b64); };
+    const onCallIn = (d) => {
+      if (Number(d.rideId) === Number(rideId)) { setCallState('INCOMING'); setActiveTab('CALL'); }
+    };
+    const onCallAns = (d) => {
+      if (Number(d.rideId) === Number(rideId)) {
+        setCallState('CONNECTED');
+        webRtcRef.current?.injectJavaScript?.('window.startCallOffer && window.startCallOffer(); true;');
+      }
+    };
+    const onCallEnd = (d) => {
+      if (Number(d.rideId) === Number(rideId)) {
+        webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;');
+        setCallState('IDLE');
+        if (activeTab === 'CALL') onClose();
+      }
+    };
+    const onSignal = (d) => {
+      if (Number(d.rideId) === Number(rideId)) {
+        if (d.type === 'OFFER') webRtcRef.current?.injectJavaScript?.(`window.handleOffer && window.handleOffer(${JSON.stringify(d.payload)}); true;`);
+        else if (d.type === 'ANSWER') webRtcRef.current?.injectJavaScript?.(`window.handleAnswer && window.handleAnswer(${JSON.stringify(d.payload)}); true;`);
+        else if (d.type === 'ICE') webRtcRef.current?.injectJavaScript?.(`window.handleIce && window.handleIce(${JSON.stringify(d.payload)}); true;`);
+      }
+    };
 
     socket.on('ride_chat_message', onMsg);
     socket.on('online_call_incoming', onCallIn);
     socket.on('online_call_answered', onCallAns);
     socket.on('online_call_ended', onCallEnd);
-    socket.on('online_call_voice_chunk', onVoice);
+    socket.on('online_call_signal', onSignal);
     return () => {
       socket.off('ride_chat_message', onMsg);
       socket.off('online_call_incoming', onCallIn);
       socket.off('online_call_answered', onCallAns);
       socket.off('online_call_ended', onCallEnd);
-      socket.off('online_call_voice_chunk', onVoice);
+      socket.off('online_call_signal', onSignal);
     };
-  }, [socket, rideId, activeTab, isMuted]);
+  }, [socket, rideId, activeTab]);
 
-  const sendMessage = async (txt) => {
-    const content = (txt || inputText).trim();
-    if (!content) return;
-    setInputText('');
+  const onWebRtcBridgeMessage = (e) => {
     try {
-      await axios.post(`${API}/api/rides/${rideId}/chat`, { msg_type: 'TEXT', content }, { headers: { Authorization: `Bearer ${token}` } });
-    } catch (e) { Alert.alert('Error', e.response?.data?.error || e.message || 'Message not sent'); }
-  };
-
-  const startVoiceRec = async (forCall = true) => {
-    try {
-      const p = await AudioModule.requestRecordingPermissionsAsync();
-      if (!p.granted) return Alert.alert('Mic Permission', bn ? 'কথা বলতে মাইক্রোফোনের অনুমতি দিন' : 'Allow microphone permission');
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      if (forCall) setIsSpeaking(true); else setRecChatVoice(true);
-    } catch {}
-  };
-
-  const stopVoiceRecAndSend = async (forCall = true) => {
-    try {
-      if (forCall) setIsSpeaking(false); else setRecChatVoice(false);
-      await recorder.stop();
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      if (!recorder.uri) return;
-      const b64 = await FileSystem.readAsStringAsync(recorder.uri, { encoding: 'base64' });
-      if (!b64) return;
-      if (forCall) {
-        socket?.emit('online_call_voice', { rideId, toRole: peerRole, audio_b64: b64 });
-      } else {
-        await axios.post(`${API}/api/rides/${rideId}/chat`, { msg_type: 'VOICE', content: '🎤 Voice message', audio_b64: b64 }, { headers: { Authorization: `Bearer ${token}` } });
+      const data = JSON.parse(e.nativeEvent.data);
+      if (data.type === 'OFFER' || data.type === 'ANSWER' || data.type === 'ICE') {
+        socket?.emit('online_call_signal', { rideId, toRole: peerRole, type: data.type, payload: data.payload });
       }
     } catch {}
   };
@@ -211,9 +251,26 @@ export default function RideCommModal({
     socket?.emit('online_call_answer', { rideId, toRole: peerRole });
   };
   const endCall = () => {
+    webRtcRef.current?.injectJavaScript?.('window.closeCall && window.closeCall(); true;');
+    stopRing();
     setCallState('IDLE');
     socket?.emit('online_call_end', { rideId, toRole: peerRole });
     if (activeTab === 'CALL') onClose();
+  };
+
+  const toggleMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    webRtcRef.current?.injectJavaScript?.(`window.setMicMuted && window.setMicMuted(${next}); true;`);
+  };
+
+  const sendMessage = async (txt) => {
+    const content = (txt || inputText).trim();
+    if (!content) return;
+    setInputText('');
+    try {
+      await axios.post(`${API}/api/rides/${rideId}/chat`, { msg_type: 'TEXT', content }, { headers: { Authorization: `Bearer ${token}` } });
+    } catch (e) { Alert.alert('Error', e.response?.data?.error || 'Message not sent'); }
   };
 
   const quickReplies = role === 'RIDER'
@@ -221,9 +278,24 @@ export default function RideCommModal({
     : ['আমি ২ মিনিটে আসছি', 'রাস্তায় একটু জ্যাম আছে', 'আমি লোকেশনে পৌঁছে গেছি', 'ঠিক আছে ভাই'];
 
   const formatSec = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* Hidden Native WebRTC Audio Engine */}
+        <View style={{ width: 0, height: 0, opacity: 0, position: 'absolute' }}>
+          <WebView
+            ref={webRtcRef}
+            source={{ html: WEBRTC_AUDIO_HTML }}
+            onMessage={onWebRtcBridgeMessage}
+            mediaCapturePermissionGrantType="grant"
+            onPermissionRequest={(req) => req.grant(req.getResources())}
+            allowsInlineMediaPlayback={true}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+          />
+        </View>
+
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
             <Ionicons name="close" size={24} color="#0F172A" />
@@ -241,39 +313,28 @@ export default function RideCommModal({
           <View style={{ width: 40 }} />
         </View>
 
+        {/* 1. REAL-TIME TWO-WAY HANDS-FREE WEBRTC CALL SCREEN */}
         {activeTab === 'CALL' ? (
           <View style={styles.callContainer}>
             <View style={styles.callAvatarWrap}>
-              <Animated.View style={[styles.callPulseHalo, { transform: [{ scale: pulseAnim }], opacity: callState === 'CONNECTED' ? 0.3 : 0.65 }]} />
-              <View style={styles.callAvatarCore}><Ionicons name="person" size={54} color="#00D2B8" /></View>
+              <Animated.View style={[styles.callPulseHalo, { transform: [{ scale: pulseAnim }], borderColor: callState === 'CONNECTED' ? '#10B981' : '#6366F1' }]} />
+              <View style={[styles.callAvatarCore, callState === 'CONNECTED' && { borderColor: '#10B981' }]}>
+                <Ionicons name="person" size={54} color={callState === 'CONNECTED' ? '#10B981' : '#00D2B8'} />
+              </View>
             </View>
             <Text style={styles.callPeerName}>{peerName || 'User'}</Text>
             <View style={styles.ratingBadge}>
               <Ionicons name="star" size={12} color="#FACC15" />
               <Text style={styles.ratingTxt}>{peerRating}</Text>
             </View>
-            <Text style={styles.callStatusTxt}>
+            <Text style={[styles.callStatusTxt, callState === 'CONNECTED' && { color: '#10B981' }]}>
               {callState === 'DIALING' && (bn ? 'কল হচ্ছে... (Ringing)' : 'Ringing...')}
               {callState === 'INCOMING' && (bn ? 'ইনকামিং অনলাইন কল...' : 'Incoming Online Call...')}
-              {callState === 'CONNECTED' && (bn ? `কথা চলছে • ${formatSec(callSec)}` : `Connected • ${formatSec(callSec)}`)}
+              {callState === 'CONNECTED' && `Connected • ${formatSec(callSec)}`}
               {callState === 'IDLE' && (bn ? 'অনলাইন অডিও কল' : 'Zoddir Audio Call')}
             </Text>
 
-            {callState === 'CONNECTED' && (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPressIn={() => startVoiceRec(true)}
-                onPressOut={() => stopVoiceRecAndSend(true)}
-                style={[styles.pttBtn, isSpeaking && { backgroundColor: '#10B981', borderColor: '#FFFFFF' }]}
-              >
-                <Ionicons name="mic" size={26} color="#FFFFFF" />
-                <Text style={styles.pttTxt}>
-                  {isSpeaking ? (bn ? 'কথা শোনা যাচ্ছে...' : 'Speaking... Release to Send') : (bn ? 'চেপে ধরে কথা বলুন' : 'Hold to Speak')}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            <View style={{ height: 28 }} />
+            <View style={{ height: 60 }} />
 
             {callState === 'INCOMING' ? (
               <View style={styles.incomingBtnRow}>
@@ -293,21 +354,22 @@ export default function RideCommModal({
               </TouchableOpacity>
             ) : (
               <View style={styles.inCallControlsRow}>
-                <TouchableOpacity onPress={() => setIsMuted(!isMuted)} style={[styles.smallCtrlBtn, isMuted && { backgroundColor: '#E11D48' }]}>
-                  <Ionicons name={isMuted ? 'volume-mute' : 'volume-high'} size={22} color="#FFFFFF" />
-                  <Text style={styles.smallCtrlTxt}>{isMuted ? 'Muted' : 'Audio'}</Text>
+                <TouchableOpacity onPress={toggleMute} style={[styles.smallCtrlBtn, isMuted && { backgroundColor: '#E11D48' }]}>
+                  <Ionicons name={isMuted ? 'mic-off' : 'mic'} size={24} color="#FFFFFF" />
+                  <Text style={styles.smallCtrlTxt}>{isMuted ? 'Muted' : 'Mute'}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={endCall} style={[styles.callCircleBtn, { backgroundColor: '#E11D48', width: 68, height: 68, borderRadius: 34 }]}>
                   <Ionicons name="call" size={32} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setIsSpeaker(!isSpeaker)} style={[styles.smallCtrlBtn, isSpeaker && { backgroundColor: '#6366F1' }]}>
-                  <Ionicons name="headset" size={22} color="#FFFFFF" />
-                  <Text style={styles.smallCtrlTxt}>{isSpeaker ? 'Speaker' : 'Phone'}</Text>
+                  <Ionicons name="volume-high" size={24} color="#FFFFFF" />
+                  <Text style={styles.smallCtrlTxt}>{isSpeaker ? 'Speaker' : 'Earpiece'}</Text>
                 </TouchableOpacity>
               </View>
             )}
           </View>
         ) : (
+          /* 2. IN-APP CHAT SCREEN */
           <View style={styles.chatContainer}>
             {loading ? (
               <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator size="small" color="#00D2B8" /></View>
@@ -322,14 +384,7 @@ export default function RideCommModal({
                   return (
                     <View style={[styles.msgRow, isMine ? { justifyContent: 'flex-end' } : { justifyContent: 'flex-start' }]}>
                       <View style={[styles.msgBubble, isMine ? styles.msgBubbleMine : styles.msgBubblePeer]}>
-                        {item.msg_type === 'VOICE' ? (
-                          <TouchableOpacity onPress={() => playBase64Audio(item.audio_b64)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Ionicons name="play-circle" size={24} color={isMine ? '#00D2B8' : '#6366F1'} />
-                            <Text style={[styles.msgText, isMine ? styles.msgTextMine : styles.msgTextPeer]}>{bn ? 'ভয়েস মেসেজ (শুনতে চাপুন)' : 'Voice Note (Tap to play)'}</Text>
-                          </TouchableOpacity>
-                        ) : (
-                          <Text style={[styles.msgText, isMine ? styles.msgTextMine : styles.msgTextPeer]}>{item.content}</Text>
-                        )}
+                        <Text style={[styles.msgText, isMine ? styles.msgTextMine : styles.msgTextPeer]}>{item.content}</Text>
                         <Text style={[styles.msgTime, isMine ? { color: '#94A3B8' } : { color: '#64748B' }]}>
                           {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </Text>
@@ -357,16 +412,9 @@ export default function RideCommModal({
             </View>
 
             <View style={styles.inputBar}>
-              <TouchableOpacity
-                onPressIn={() => startVoiceRec(false)}
-                onPressOut={() => stopVoiceRecAndSend(false)}
-                style={[styles.micBtn, recChatVoice && { backgroundColor: '#E11D48' }]}
-              >
-                <Ionicons name="mic" size={20} color="#FFFFFF" />
-              </TouchableOpacity>
               <TextInput
                 style={styles.chatInput} value={inputText} onChangeText={setInputText}
-                placeholder={recChatVoice ? (bn ? 'ভয়েস রেকর্ড হচ্ছে...' : 'Recording voice...') : (bn ? 'মেসেজ লিখুন...' : 'Type a message...')}
+                placeholder={bn ? 'মেসেজ লিখুন...' : 'Type a message...'}
                 placeholderTextColor="#94A3B8"
               />
               <TouchableOpacity onPress={() => sendMessage()} style={[styles.sendBtn, !inputText.trim() && { backgroundColor: '#E2E8F0' }]} disabled={!inputText.trim()}>
@@ -391,14 +439,12 @@ const styles = StyleSheet.create({
   tabPillTxtActive: { color: '#FFFFFF', fontWeight: '900' },
   callContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#0B0F17' },
   callAvatarWrap: { width: 130, height: 130, alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
-  callPulseHalo: { position: 'absolute', width: 130, height: 130, borderRadius: 65, backgroundColor: 'rgba(99, 102, 241, 0.25)', borderWidth: 2, borderColor: '#6366F1' },
+  callPulseHalo: { position: 'absolute', width: 130, height: 130, borderRadius: 65, backgroundColor: 'rgba(99, 102, 241, 0.25)', borderWidth: 2.5 },
   callAvatarCore: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#0F172A', borderWidth: 2.5, borderColor: '#00D2B8', alignItems: 'center', justifyContent: 'center' },
   callPeerName: { color: '#FFFFFF', fontSize: 24, fontWeight: '900', marginTop: 4 },
   ratingBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#1E293B', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, marginTop: 6 },
   ratingTxt: { color: '#FACC15', fontWeight: '800', fontSize: 12 },
   callStatusTxt: { color: '#A3E635', fontSize: 16, fontWeight: '800', marginTop: 18 },
-  pttBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 22, backgroundColor: '#6366F1', paddingHorizontal: 24, paddingVertical: 14, borderRadius: 26, borderWidth: 2, borderColor: '#818CF8' },
-  pttTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
   startCallBigBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#6366F1', paddingHorizontal: 32, paddingVertical: 16, borderRadius: 24, elevation: 6 },
   startCallBigTxt: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
   incomingBtnRow: { flexDirection: 'row', gap: 48, alignItems: 'center' },
@@ -406,7 +452,7 @@ const styles = StyleSheet.create({
   callBtnSubTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', marginTop: 3 },
   inCallControlsRow: { flexDirection: 'row', alignItems: 'center', gap: 28 },
   smallCtrlBtn: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center' },
-  smallCtrlTxt: { color: '#CBD5E1', fontSize: 10, fontWeight: '700', marginTop: 2 },
+  smallCtrlTxt: { color: '#CBD5E1', fontSize: 10, fontWeight: '700', marginTop: 4 },
   chatContainer: { flex: 1, backgroundColor: '#F8FAFC' },
   msgRow: { flexDirection: 'row', marginBottom: 10 },
   msgBubble: { maxWidth: '78%', padding: 12, borderRadius: 18 },
@@ -420,7 +466,6 @@ const styles = StyleSheet.create({
   chipBtn: { backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#CBD5E1', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 },
   chipTxt: { color: '#0F172A', fontSize: 12, fontWeight: '700' },
   inputBar: { flexDirection: 'row', alignItems: 'center', padding: 10, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 8 },
-  micBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#6366F1', alignItems: 'center', justifyContent: 'center' },
   chatInput: { flex: 1, backgroundColor: '#F1F5F9', borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, color: '#0F172A' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' }
 });

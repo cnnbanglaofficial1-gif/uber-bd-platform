@@ -82,6 +82,9 @@ function registerRideChatRoutes(app, { pool, io, auth }) {
       const rm = await getTargetRoom(d);
       if (rm) io.to(rm).emit('online_call_voice_chunk', d);
     });
+    socket.on('online_call_signal', async (d) => {
+      const rm = await getTargetRoom(d); if (rm) io.to(rm).emit('online_call_signal', d);
+    });
   });
 }
 
