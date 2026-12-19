@@ -5,17 +5,23 @@
 <audio id="remoteAudio" autoplay playsinline></audio>
 <script>
   let pc = null, localStream = null, pendingIce = [];
-  const cfg = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun.relay.metered.ca:80' },
-      { urls: 'turn:global.relay.metered.ca:80', username: '981a1f51a9d899eba89867e0', credential: 'pHrzlJ2eeyy0GUSO' },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: '981a1f51a9d899eba89867e0', credential: 'pHrzlJ2eeyy0GUSO' },
-      { urls: 'turn:global.relay.metered.ca:443', username: '981a1f51a9d899eba89867e0', credential: 'pHrzlJ2eeyy0GUSO' },
-      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '981a1f51a9d899eba89867e0', credential: 'pHrzlJ2eeyy0GUSO' }
-    ]
-  };
-  function post(type, payload) { window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload })); }
+  let cfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  let cfgReady = null;
+
+  function post(type, payload) {
+    window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload }));
+  }
+
+  async function loadIceConfig() {
+    try {
+      const r = await fetch('/api/webrtc/ice');
+      const d = await r.json();
+      if (Array.isArray(d?.iceServers) && d.iceServers.length) {
+        cfg = { iceServers: d.iceServers };
+      }
+    } catch {}
+  }
+  cfgReady = loadIceConfig();
 
   async function getStream() {
     if (!localStream) {
@@ -63,6 +69,7 @@
 
   window.startCallOffer = async function() {
     try {
+      if (cfgReady) await cfgReady;
       const s = await getStream();
       const p = setupPeer();
       if (p.getSenders().length === 0) s.getTracks().forEach(t => p.addTrack(t, s));
@@ -75,6 +82,7 @@
 
   window.handleOffer = async function(off) {
     try {
+      if (cfgReady) await cfgReady;
       const s = await getStream();
       const p = setupPeer();
       if (p.getSenders().length === 0) s.getTracks().forEach(t => p.addTrack(t, s));
